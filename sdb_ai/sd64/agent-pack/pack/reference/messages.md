@@ -1847,10 +1847,10 @@ Could not %1 the backup directory (%2)
 ```
 
 ### msg:12011
-> kind=message tier=reference since=- src=sdsys/messages/12011:1#23f40cee
+> kind=message tier=reference since=- src=sdsys/messages/12011:1#4372d9af
 
 ```
-The OpenSSH server was removed. It is gone now and no restart is needed.\n\nC:\ProgramData\ssh is left in place. It holds the host keys and sshd_config,\nand the OpenSSH uninstaller does not remove it. That matters for ONE thing:\nrunning the SD INSTALLER on this machine again. Setup compares sshd_config\nagainst the copy the server ships, sshd_config_default, and that copy went with\nthe server, so Setup cannot tell whether the configuration has been edited and\nstops rather than guess. "ssh.server install" is NOT affected: it puts the\nserver back, and sshd_config_default comes back with it. Remove that directory\ntoo if you do not intend to run an ssh server on this machine again.
+The OpenSSH server was removed. It is gone now and no restart is needed.\n\nC:\ProgramData\ssh is left in place. It holds the host keys and sshd_config,\nand removing the server does not remove it. That matters for ONE thing:\nrunning the SD INSTALLER on this machine again. Setup compares sshd_config\nagainst the copy the server ships, sshd_config_default, and that copy went with\nthe server, so Setup cannot tell whether the configuration has been edited and\nstops rather than guess. "ssh.server install" is NOT affected: it puts the\nserver back, and sshd_config_default comes back with it. Remove that directory\ntoo if you do not intend to run an ssh server on this machine again.
 ```
 
 cited by: `sshsrvr`
@@ -9290,6 +9290,24 @@ cited by: `login`
 ```
 
 cited by: `login`
+
+### msg:12990
+> kind=message tier=reference since=- src=sdsys/messages/12990:1#34f8ca89
+
+```
+The Windows OpenSSH Server feature was removed, or will be at the next restart,\nbut the sshd service of the OpenSSH server from Microsoft's OpenSSH installer is\nnot back as it was. ssh into this computer may not work until it is.\n\nAfter any restart, in an elevated PowerShell, repair that server and set its\nprivileges again:\n\n  $c = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -ceq 'OpenSSH').PSChildName\n  Start-Process msiexec.exe -ArgumentList '/fa',$c,'/qn' -Wait\n  sc.exe privs sshd SeAssignPrimaryTokenPrivilege/SeTcbPrivilege/SeBackupPrivilege/SeRestorePrivilege/SeImpersonatePrivilege\n  Restart-Service sshd\n\nThe repair opens the OpenSSH firewall rule again; set it with remote.ssh on or\nremote.ssh off.
+```
+
+cited by: `sshsrvr`
+
+### msg:12991
+> kind=message tier=reference since=- src=sdsys/messages/12991:1#4b78e583
+
+```
+The Windows OpenSSH Server feature was removed. The OpenSSH server from\nMicrosoft's OpenSSH installer is kept: its sshd service was put back with every\nsetting it had, and started again if it was running. No restart is needed.
+```
+
+cited by: `sshsrvr`
 
 ### msg:12992
 > kind=message tier=reference since=- src=sdsys/messages/12992:1#fdc1a758

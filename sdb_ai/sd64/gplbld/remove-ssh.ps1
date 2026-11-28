@@ -4,9 +4,25 @@
 #   powershell -ExecutionPolicy Bypass -File remove-ssh.ps1 -Show     report, change nothing
 #   powershell -ExecutionPolicy Bypass -File remove-ssh.ps1           remove the capability
 #
-# Exit 0 removed (see the restart note below), 1 the removal failed, 2 the
-# question could not be answered or there was nothing to remove, 3 removed AT ONCE
-# (a server that came from the OpenSSH MSI: msiexec /x, no restart - RELEASE_1.1 121).
+# Exit 0 removal staged behind a restart (see the restart note below), 1 the removal
+# failed, 2 the question could not be answered or there was nothing to remove, 3 removed
+# AT ONCE (the OpenSSH MSI's server by msiexec /x - RELEASE_1.1 121 - or the capability
+# when Windows needed no restart - RELEASE_1.1 399), 4 the capability was removed and the
+# OpenSSH MSI's server beside it was kept, its sshd service put back exactly as it was,
+# 5 the capability was removed (or staged) but the MSI's sshd service is not back as it
+# was (RELEASE_1.1 399; SSHSRVR shows 12991 for 4 and 12990 for 5).
+#
+# 28 Nov 26 - RELEASE_1.1 399.  BOTH SERVERS ON ONE MACHINE, AND THE CAPABILITY TAKES THE
+# MSI'S SERVICE WITH IT.  Windows Update (KB5132061) completed the OpenSSH.Server capability
+# on a machine whose server came from the OpenSSH MSI: two sshd.exe, one sshd service, the
+# MSI's.  Removing the capability (owner: "remove the capability, keep the MSI") removed
+# System32\OpenSSH AND deleted the sshd service although it pointed at Program Files
+# (measured on ACEVM: "after sshd.exe=False service=ABSENT", port 22 dark).  msiexec /fa
+# re-created the service but without RequiredPrivileges (its SetPrivilegesOnSshd action is
+# skipped on a repair) and re-wrote the MSI's firewall rule open to any address.  So, when
+# the sshd service is the MSI's, this script records the service first (every registry
+# value and the security descriptor), removes the capability, puts the service back with
+# New-Service and sc.exe, and compares every value with the record before it says kept.
 #
 # THE MIRROR OF install-ssh.ps1, and it uses the same capability name -
 # OpenSSH.Server~~~~0.0.1.0.  The CLIENT capability is a different one and is
@@ -51,6 +67,147 @@ $Sshd    = Join-Path $env:SystemRoot 'System32\OpenSSH\sshd.exe'
 $SshDir  = Join-Path $env:ProgramData 'ssh'
 
 function Say([string]$t) { Write-Output ("remove-ssh: " + $t) }
+# Say for a function that returns a value: Write-Output there would become part of what it returns
+# (test-psreturn-units.ps1; memory ps-function-output-trap), so these lines go to the console directly.
+function Note([string]$t) { [Console]::Out.WriteLine("remove-ssh: " + $t) }
+
+$Sc = Join-Path $env:SystemRoot 'System32\sc.exe'
+
+# ---- RELEASE_1.1 399: the MSI's sshd service, recorded and put back -------------------------
+# Format-RegValue, Compare-SvcSnapshot and ConvertFrom-FailureActions touch nothing; the unit
+# guard test-removessh-units.ps1 takes them out of this file by its syntax tree and drives them.
+function Format-RegValue([string]$Kind, $Value) {
+    switch ($Kind) {
+        'Binary'      { return ('binary:' + ((@($Value) | ForEach-Object { ([byte]$_).ToString('x2') }) -join '')) }
+        'MultiString' { return ('multi:' + (@($Value) -join '|')) }
+        default       { return ($Kind + ':' + [string]$Value) }
+    }
+}
+
+# Every difference between two records, as text; a record that holds nothing is itself a
+# difference, so a restore can never be called exact against an empty record.  The items are
+# returned one by one (no "return ,$d"), so @(Compare-SvcSnapshot ...) counts differences, not
+# the one list: with the comma an identical pair counted 1 (probe on ACEVM's sshd, 28 Nov).
+function Compare-SvcSnapshot($Before, $After) {
+    $d = New-Object System.Collections.ArrayList
+    if ($null -eq $Before -or $Before.Text.Count -eq 0) { $null = $d.Add('nothing was recorded before the removal'); return $d.ToArray() }
+    if ($null -eq $After) { $null = $d.Add('the sshd service is not there'); return $d.ToArray() }
+    foreach ($n in $Before.Text.Keys) {
+        if (-not $After.Text.Contains($n))        { $null = $d.Add($n + ': was ' + $Before.Text[$n] + ', now missing') }
+        elseif ($After.Text[$n] -cne $Before.Text[$n]) { $null = $d.Add($n + ': was ' + $Before.Text[$n] + ', now ' + $After.Text[$n]) }
+    }
+    foreach ($n in $After.Text.Keys) {
+        if (-not $Before.Text.Contains($n)) { $null = $d.Add($n + ': not there before, now ' + $After.Text[$n]) }
+    }
+    return $d.ToArray()
+}
+
+# FailureActions as the service manager stores it (SERVICE_FAILURE_ACTIONS: reset period at 0,
+# action count at 12, the actions' offset at 16, then type/delay pairs).  Only "none" and
+# "restart" can be put back from here (reboot needs its message, run its command), so any other
+# action gives $null and the restore says so rather than set something different.
+function ConvertFrom-FailureActions([byte[]]$Bytes) {
+    if ($null -eq $Bytes -or $Bytes.Length -lt 20) { return $null }
+    $reset = [BitConverter]::ToUInt32($Bytes, 0)
+    $count = [BitConverter]::ToUInt32($Bytes, 12)
+    $off   = [BitConverter]::ToUInt32($Bytes, 16)
+    if ($count -lt 1 -or $count -gt 16 -or $Bytes.Length -lt ($off + 8 * $count)) { return $null }
+    $acts = @()
+    for ($i = 0; $i -lt $count; $i++) {
+        $t  = [BitConverter]::ToUInt32($Bytes, $off + 8 * $i)
+        $ms = [BitConverter]::ToUInt32($Bytes, $off + 8 * $i + 4)
+        if ($t -eq 0)     { $acts += ('/' + $ms) }
+        elseif ($t -eq 1) { $acts += ('restart/' + $ms) }
+        else              { return $null }
+    }
+    return @{ Reset = $reset; Actions = ($acts -join '/') }
+}
+
+# The service's own path, unquoted and without arguments, or '' when there is no such service.
+function Get-SvcImage([string]$Name) {
+    $img = (Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $Name) -Name ImagePath -ErrorAction SilentlyContinue).ImagePath
+    if (-not $img) { return '' }
+    $b = $img.Trim()
+    if ($b.StartsWith('"')) { $b = ($b -split '"')[1] } else { $b = ($b -split ' ')[0] }
+    return [Environment]::ExpandEnvironmentVariables($b)
+}
+
+# Every value of the service's key (Raw for the restore, Text to compare and print) and its
+# security descriptor.  $null when the service is not there.
+function Get-SvcSnapshot([string]$Name) {
+    $path = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $Name
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    $key  = Get-Item -LiteralPath $path
+    $raw  = @{}
+    $text = [ordered]@{}
+    foreach ($v in @($key.GetValueNames() | Sort-Object)) {
+        $kind = [string]$key.GetValueKind($v)
+        $val  = $key.GetValue($v, $null, 'DoNotExpandEnvironmentNames')
+        $raw[$v]  = @{ Kind = $kind; Value = $val }
+        $text[$v] = Format-RegValue $kind $val
+    }
+    $ErrorActionPreference = 'Continue'            # as Invoke-Sc
+    $sd = (@(& $Sc sdshow $Name 2>$null) | Where-Object { $_ -match '^\s*[DOGS]:' }) -join ''
+    $text['(security descriptor)'] = $sd.Trim()
+    $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    return @{ Raw = $raw; Text = $text; Running = ($svc -and $svc.Status -eq 'Running') }
+}
+
+function Show-SvcSnapshot([string]$Label, $Snap) {
+    if ($null -eq $Snap) { Say ($Label + ' sshd service: ABSENT'); return }
+    Say ($Label + ' sshd service (' + $(if ($Snap.Running) { 'running' } else { 'not running' }) + '):')
+    foreach ($n in $Snap.Text.Keys) { Say ('    ' + $n + ' = ' + $Snap.Text[$n]) }
+}
+
+# sc.exe, judged on its own success line ("[SC] ... SUCCESS") as well as its exit code.
+function Invoke-Sc([string[]]$ScArgs) {
+    $ErrorActionPreference = 'Continue'            # 5.1: sc.exe's stderr under 'Stop' would end the script here
+    $o = @(& $Sc @ScArgs 2>&1 | ForEach-Object { [string]$_ })
+    $ok = ($LASTEXITCODE -eq 0) -and (@($o | Where-Object { $_ -match '^\[SC\] .*SUCCESS' }).Count -gt 0)
+    Note ('  $ sc.exe ' + ($ScArgs -join ' ') + '  ->  ' + $(if ($ok) { 'SUCCESS' } else { 'FAILED: ' + (($o | Where-Object { $_ -ne '' }) -join ' ') }))
+    return $ok
+}
+
+# Puts the sshd service back from the record.  Returns '' when every step reported success,
+# otherwise why not.  Exactness is decided afterwards, by Compare-SvcSnapshot.
+function Restore-SvcFromSnapshot($Snap) {
+    $r = $Snap.Raw
+    foreach ($need in 'ImagePath', 'DisplayName', 'Start', 'ObjectName', 'Type', 'ErrorControl') {
+        if (-not $r.ContainsKey($need)) { return ('the record has no ' + $need) }
+    }
+    if ([int]$r['Type'].Value -ne 16)              { return ('the service was of type ' + $r['Type'].Value + ', not a program of its own') }
+    if ([string]$r['ObjectName'].Value -ne 'LocalSystem') { return ('the service ran as ' + $r['ObjectName'].Value + ', which cannot be set again without its password') }
+    $startMap = @{ 2 = 'Automatic'; 3 = 'Manual'; 4 = 'Disabled' }
+    $errMap   = @{ 0 = 'ignore'; 1 = 'normal'; 2 = 'severe'; 3 = 'critical' }
+    if (-not $startMap.ContainsKey([int]$r['Start'].Value))      { return ('start type ' + $r['Start'].Value + ' is not one this script sets') }
+    if (-not $errMap.ContainsKey([int]$r['ErrorControl'].Value)) { return ('error control ' + $r['ErrorControl'].Value + ' is not one this script sets') }
+    $fa = $null
+    if ($r.ContainsKey('FailureActions')) {
+        $fa = ConvertFrom-FailureActions ([byte[]]$r['FailureActions'].Value)
+        if ($null -eq $fa) { return 'its failure actions are not ones this script can set again' }
+    }
+    $p = @{ Name = 'sshd'; BinaryPathName = [string]$r['ImagePath'].Value; DisplayName = [string]$r['DisplayName'].Value
+            StartupType = $startMap[[int]$r['Start'].Value] }
+    if ($r.ContainsKey('Description')) { $p.Description = [string]$r['Description'].Value }
+    Note ('  New-Service -Name sshd -BinaryPathName ' + $p.BinaryPathName + ' -StartupType ' + $p.StartupType)
+    try { $null = New-Service @p -ErrorAction Stop } catch { return ('New-Service failed: ' + $_.Exception.Message) }
+    if (-not (Invoke-Sc @('config', 'sshd', 'error=', $errMap[[int]$r['ErrorControl'].Value]))) { return 'sc.exe config error= failed' }
+    if ($r.ContainsKey('DelayedAutostart') -and [int]$r['DelayedAutostart'].Value -eq 1) {
+        if (-not (Invoke-Sc @('config', 'sshd', 'start=', 'delayed-auto'))) { return 'sc.exe config start= delayed-auto failed' }
+    }
+    if ($r.ContainsKey('RequiredPrivileges')) {
+        if (-not (Invoke-Sc @('privs', 'sshd', ((@($r['RequiredPrivileges'].Value)) -join '/')))) { return 'sc.exe privs failed' }
+    }
+    if ($fa) {
+        if (-not (Invoke-Sc @('failure', 'sshd', 'reset=', [string]$fa.Reset, 'actions=', $fa.Actions))) { return 'sc.exe failure failed' }
+    }
+    $sd = $Snap.Text['(security descriptor)']
+    if ($sd) { if (-not (Invoke-Sc @('sdset', 'sshd', $sd))) { return 'sc.exe sdset failed' } }
+    if ($Snap.Running) {
+        try { Start-Service -Name sshd -ErrorAction Stop; Note '  sshd started again' } catch { return ('sshd did not start: ' + $_.Exception.Message) }
+    }
+    return ''
+}
 
 function Report([string]$label) {
     $svc = Get-Service -Name sshd -ErrorAction SilentlyContinue
@@ -162,6 +319,16 @@ Say ("state      : " + $state)
 # "before"/"after" on the acting paths untouched.
 Report $(if ($Show) { 'machine' } else { 'before' })
 
+# 28 Nov 26 - RELEASE_1.1 399.  Is the sshd service the OpenSSH MSI's, beside the capability?
+$svcImage = Get-SvcImage 'sshd'
+$msiHere  = Test-Path -LiteralPath $MsiSshd
+$keepMsi  = $msiHere -and ($svcImage -ne '') -and ($svcImage -ieq $MsiSshd)
+if ($msiHere) {
+    Say ('also here  : ' + $MsiSshd + ' (the OpenSSH MSI''s server)')
+    Say ('sshd runs  : ' + $(if ($svcImage) { $svcImage } else { '(no sshd service)' }))
+    if ($keepMsi) { Say 'removing the capability keeps the MSI''s server: its sshd service is recorded first and put back after' }
+}
+
 if ($Show) { exit 0 }
 
 # NOT INSTALLED IS NOT A FAILURE, but it is not a removal either, and it must
@@ -170,6 +337,18 @@ if ($Show) { exit 0 }
 if ($state -ne 'Installed') {
     Say 'it is not installed, so there is nothing to remove'
     exit 2
+}
+
+# THE RECORD COMES BEFORE ANYTHING CHANGES.  A record that cannot be made stops the run here, with
+# nothing removed: removing the capability without it is the 28 Nov outcome, a server with no service.
+$before = $null
+if ($keepMsi) {
+    $before = Get-SvcSnapshot 'sshd'
+    if ($null -eq $before -or $before.Text.Count -lt 2 -or -not $before.Text['(security descriptor)']) {
+        Say 'the MSI''s sshd service could not be recorded in full, so nothing was removed'
+        exit 1
+    }
+    Show-SvcSnapshot 'recorded' $before
 }
 
 $r = Invoke-Dism -DismArgs '/Remove-Capability', ('/CapabilityName:' + $CapName), '/NoRestart'
@@ -181,11 +360,42 @@ if ($r.Code -ne 0 -and $r.Code -ne $DismRestartNeeded) {
 
 Report 'after'
 
+if ($keepMsi) {
+    $staged = ($r.Code -eq $DismRestartNeeded) -or (Test-Path -LiteralPath $Sshd)
+    $now = Get-SvcSnapshot 'sshd'
+    if ($staged) {
+        # Windows finishes the removal at the restart, and may delete the service then, where this
+        # script cannot follow.  The record is printed above so it can be put back by hand.
+        Say 'ACCEPTED, BUT A RESTART IS NEEDED. Windows has staged the removal; the MSI''s sshd'
+        Say 'service may be deleted with it at the restart, and is NOT put back by this script.'
+        exit 5
+    }
+    if ($null -eq $now) {
+        Say 'the capability took the MSI''s sshd service with it; putting it back:'
+        $why = Restore-SvcFromSnapshot $before
+        if ($why) { Say ('NOT PUT BACK: ' + $why); exit 5 }
+        $now = Get-SvcSnapshot 'sshd'
+    } else {
+        Say 'the MSI''s sshd service is still here'
+    }
+    Show-SvcSnapshot 'now' $now
+    $diff = @(Compare-SvcSnapshot $before $now)
+    if ($diff.Count -gt 0) {
+        Say 'NOT AS IT WAS:'
+        foreach ($x in $diff) { Say ('    ' + $x) }
+        exit 5
+    }
+    if ($before.Running -and -not $now.Running) { Say 'NOT AS IT WAS: sshd was running and is not'; exit 5 }
+    Say ('the capability is removed; the MSI''s sshd service is as it was (' + $before.Text.Count + ' values and the security descriptor compared)')
+    exit 4
+}
+
 # ***THE READ-BACK, AND IT IS EXPECTED TO DISAGREE WITH THE SUCCESS.***  On a
 # machine that needs a restart, sshd.exe is still on disk here and the service
 # is still Running - that is not a failure and must not be reported as one.
 # What is reported is the truth: the removal is accepted and incomplete.
-if ($r.Code -eq $DismRestartNeeded -or (Test-Path -LiteralPath $Sshd)) {
+$atOnce = -not ($r.Code -eq $DismRestartNeeded -or (Test-Path -LiteralPath $Sshd))
+if (-not $atOnce) {
     Say 'ACCEPTED, BUT A RESTART IS NEEDED. Windows has staged the removal; the'
     Say 'ssh server is still on this machine and still running until you reboot.'
 } else {
@@ -224,4 +434,7 @@ if (Test-Path -LiteralPath $SshDir) {
     Say 'ssh server on this machine again, remove that directory as well.'
 }
 
+# 28 Nov 26 - RELEASE_1.1 399: gone now is 3, as the MSI branch, so SSHSRVR does not show 10148's
+# "completes when Windows next restarts" about a removal that needed no restart (ACEVM, 28 Nov).
+if ($atOnce) { exit 3 }
 exit 0

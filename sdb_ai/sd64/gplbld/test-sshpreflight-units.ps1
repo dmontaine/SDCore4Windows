@@ -11,11 +11,19 @@
 #   P4 stock + the SHUT fence ("DenyUsers *") gives the same list (remote.sdsys off leaves it; only the uninstall removes it)
 #   P5 CONTROL: a directive somebody else added outside both blocks is still seen
 #   P6 CONTROL: a directive after the fence's END is still seen (the fence closes)
+# and Select-SshDir, which folder's stock configuration is compared (RELEASE_1.1 399):
+#   S1 both servers, the sshd service the MSI's: Program Files (ACEVM, 28 Nov)
+#   S2 both servers, the sshd service the capability's: System32
+#   S3 both, no sshd service: System32, the first, as before
+#   S4 only the MSI's: Program Files     S5 neither: System32 (the one named)
+#   S6 a service path in neither folder: the first present one
+#   S7 MUTANT: the old "first folder that has sshd.exe" picks System32 for S1 and is caught
 # Exit 0 all pass, 1 a row failed, 2 could not run.
 #
 # START-HISTORY:
 # 15 Nov 26  New (RELEASE_1.1 316): VM sit3 step 9, a reinstall over an install with remote administration opened, was refused
 #            "configured by somebody" on remote administration's own fence.
+# 28 Nov 26  S1-S7 (RELEASE_1.1 399): with the capability beside the OpenSSH MSI, the folder of the sshd that runs is compared.
 # END-HISTORY
 
 $ErrorActionPreference = 'Stop'
@@ -37,6 +45,10 @@ if ($fn.Count -ne 1 -or $assigns.Count -ne $want.Count) { [Console]::Out.WriteLi
 
 foreach ($a in $assigns) { Invoke-Expression $a.Extent.Text }
 Invoke-Expression $fn[0].Extent.Text
+$sel = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Select-SshDir' }, $true))
+[Console]::Out.WriteLine("  found: Select-SshDir x$($sel.Count)")
+if ($sel.Count -ne 1) { [Console]::Out.WriteLine('CANNOT RUN: Select-SshDir is missing'); exit 2 }
+Invoke-Expression $sel[0].Extent.Text
 
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ('sshpreflight-units-' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $scratch
@@ -66,6 +78,23 @@ try {
     $rows += , @('P5 CONTROL a directive somebody else added outside both blocks is seen', ($r -match 'PermitRootLogin yes'), $r)
     $r = Get-For 'after' ($stock + $open + @('Match Group developers', '    ForceCommand none'))
     $rows += , @('P6 CONTROL a directive after the fence''s END is seen', (($r -match 'Match Group developers') -and ($r -match 'ForceCommand none')), $r)
+
+    $sys = 'C:\WINDOWS\System32\OpenSSH'; $pf = 'C:\Program Files\OpenSSH'; $dirs = @($sys, $pf)
+    $r = Select-SshDir $dirs ($pf + '\sshd.exe') @($sys, $pf);  $rows += , @('S1 both, the service the MSI''s: Program Files', ($r -eq $pf), $r)
+    $r = Select-SshDir $dirs ($sys + '\sshd.exe') @($sys, $pf); $rows += , @('S2 both, the service the capability''s: System32', ($r -eq $sys), $r)
+    $r = Select-SshDir $dirs '' @($sys, $pf);                   $rows += , @('S3 both, no sshd service: System32 as before', ($r -eq $sys), $r)
+    $r = Select-SshDir $dirs ($pf + '\sshd.exe') @($pf);        $rows += , @('S4 only the MSI''s: Program Files', ($r -eq $pf), $r)
+    $r = Select-SshDir $dirs '' @();                            $rows += , @('S5 neither: System32, the one named', ($r -eq $sys), $r)
+    $r = Select-SshDir $dirs 'C:\Other\sshd.exe' @($pf);        $rows += , @('S6 a service path in neither folder: the first present', ($r -eq $pf), $r)
+    # S7: the selection this replaced - the first folder that has sshd.exe, the service ignored.
+    $old = $sel[0].Extent.Text -replace '(?s)if \(\$ServiceImage\) \{.*?\n    \}\r?\n', ''
+    if ($old -eq $sel[0].Extent.Text) { $rows += , @('S7 MUTANT applied', $false, 'the service branch was not found to remove') }
+    else {
+        Invoke-Expression $old
+        $r = Select-SshDir $dirs ($pf + '\sshd.exe') @($sys, $pf)
+        $rows += , @('S7 MUTANT the old first-folder choice gives System32 for S1 and is caught', ($r -ne $pf), $r)
+        Invoke-Expression $sel[0].Extent.Text
+    }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -76,6 +105,6 @@ foreach ($row in $rows) {
     if (-not $ok) { $bad++ }
     [Console]::Out.WriteLine(('  [{0}] {1}{2}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $row[0], $(if ($ok) { '' } else { '   <- ' + $row[2] })))
 }
-if ($rows.Count -ne 6) { [Console]::Out.WriteLine("CANNOT RUN: expected 6 rows, made $($rows.Count)"); exit 2 }
+if ($rows.Count -ne 13) { [Console]::Out.WriteLine("CANNOT RUN: expected 13 rows, made $($rows.Count)"); exit 2 }
 [Console]::Out.WriteLine("test-sshpreflight-units: $($rows.Count - $bad) of $($rows.Count) passed")
 if ($bad) { exit 1 } else { exit 0 }

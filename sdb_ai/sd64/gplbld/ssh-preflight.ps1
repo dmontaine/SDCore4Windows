@@ -89,8 +89,27 @@ $ErrorActionPreference = 'Continue'
 $MsSshDirSys = Join-Path $env:SystemRoot 'System32\OpenSSH'
 $MsSshDirPf  = Join-Path $(if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }) 'OpenSSH'
 $MsSshDirs   = @($MsSshDirSys, $MsSshDirPf)
-$MsSshDir    = $MsSshDirSys                       # the one named when neither server is here
-foreach ($d in $MsSshDirs) { if (Test-Path -LiteralPath (Join-Path $d 'sshd.exe')) { $MsSshDir = $d; break } }
+
+# 28 Nov 26 - RELEASE_1.1 399.  BOTH CAN BE HERE AT ONCE: Windows Update completed the capability on a
+# machine whose server was the MSI's (ACEVM, KB5132061), and taking the first folder read System32's
+# sshd_config_default against the MSI's sshd.  The server that runs is the one the sshd service starts,
+# so its folder is used; with no sshd service, the first folder that has sshd.exe, as before.
+# Select-SshDir touches nothing; test-sshpreflight-units.ps1 drives it.
+function Select-SshDir([string[]]$Dirs, [string]$ServiceImage, [string[]]$Present) {
+    if ($ServiceImage) {
+        foreach ($d in $Dirs) { if (($Present -contains $d) -and ($ServiceImage -ieq (Join-Path $d 'sshd.exe'))) { return $d } }
+    }
+    foreach ($d in $Dirs) { if ($Present -contains $d) { return $d } }
+    return $Dirs[0]                                # the one named when neither server is here
+}
+$sshdPresent = @($MsSshDirs | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'sshd.exe') })
+$sshdSvcImage = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\sshd' -Name ImagePath -ErrorAction SilentlyContinue).ImagePath
+if ($sshdSvcImage) {
+    $sshdSvcImage = $sshdSvcImage.Trim()
+    if ($sshdSvcImage.StartsWith('"')) { $sshdSvcImage = ($sshdSvcImage -split '"')[1] } else { $sshdSvcImage = ($sshdSvcImage -split ' ')[0] }
+    $sshdSvcImage = [Environment]::ExpandEnvironmentVariables($sshdSvcImage)
+}
+$MsSshDir    = Select-SshDir $MsSshDirs $sshdSvcImage $sshdPresent
 $MsSshd    = Join-Path $MsSshDir 'sshd.exe'
 $LiveCfg   = Join-Path $env:ProgramData 'ssh\sshd_config'
 $StockCfg  = Join-Path $MsSshDir 'sshd_config_default'
@@ -134,6 +153,10 @@ $elevated = ([Security.Principal.WindowsPrincipal] `
 Say 'ssh-preflight: checking whether this machine has an ssh server SD does not own.'
 Say ('  Windows'' own ssh server would be at : ' + $MsSshd)
 Say ('  present                            : ' + (Test-Path -LiteralPath $MsSshd))
+if ($sshdPresent.Count -gt 1) {
+    Say ('  ALSO HERE                          : ' + (@($sshdPresent | Where-Object { $_ -ne $MsSshDir } | ForEach-Object { Join-Path $_ 'sshd.exe' }) -join ', '))
+    Say ('  the sshd service runs              : ' + $(if ($sshdSvcImage) { $sshdSvcImage } else { '(no sshd service)' }) + ' - its folder''s stock configuration is the one compared')
+}
 Say ('  running elevated                   : ' + $elevated)
 if (-not $elevated) {
     Say '  NOTE: without elevation the full path of a system process cannot be read.'

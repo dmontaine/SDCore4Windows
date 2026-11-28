@@ -1,6 +1,24 @@
-WC2.0-0 - in progress
---------------
-Changes since W1.1-3.  NOTHING IN THIS SECTION HAS BEEN RELEASED.  (This section was W1.2-0 until 10 Nov 26: the next release of
+After WC2.0-0 - in progress
+---------------------------
+Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
+
+28 Nov 26  SSH.SERVER REMOVE KEEPS THE OPENSSH SERVER FROM MICROSOFT'S INSTALLER.
+
+             What        - When the Windows feature "OpenSSH Server" and the OpenSSH server from Microsoft's OpenSSH
+                           installer (the one SD's installer offers) are both on the computer, ssh.server remove takes
+                           away the Windows feature and keeps the other server: it records that server's sshd service
+                           first, puts it back with every setting it had, and says so.  If it cannot, it says what to
+                           run.  The installer's check of the ssh configuration now compares it with the copy that
+                           belongs to the server that actually runs.  ssh.server remove no longer says a removal
+                           completes at the next restart when Windows needed no restart.
+             Why         - A Windows update can add the Windows feature beside that server.  Removing the feature then
+                           also deleted the other server's service, so nobody could connect over ssh, and the installer
+                           compared the configuration with the feature's copy instead.
+
+
+WC2.0-0 - released 23 November 2026
+-----------------------------------
+Changes since W1.1-3.  (This section was W1.2-0 until 10 Nov 26: the next release of
 both Windows products is 2.0-0, as all four SD Core versions will be.  It was W2.0-0 until 22 Nov 26: SD Core for Windows is
 WC2.0-0 and SD Core Solo for Windows WS2.0-0, and SD shows that number wherever it names its version.)
 

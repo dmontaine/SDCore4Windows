@@ -24,6 +24,11 @@
 *           so, instead of 10148's "completes when Windows next restarts".  And
 *           INSTALL asks install-ssh.ps1 -Show where the server would come from:
 *           the download warning (10163) is only for a download.
+* 28 Nov 26 Windows port - RELEASE_1.1 399.  With the OpenSSH MSI's server beside the
+*           Windows capability, REMOVE takes the capability and keeps the MSI's
+*           server: remove-ssh.ps1 exits 4 when its sshd service is back as it was
+*           (12991) and 5 when it is not (12990, the steps to put it back).  A
+*           capability removal that needed no restart now exits 3 (12011), not 0.
 * END-HISTORY
 *
 *
@@ -189,6 +194,17 @@ $include err.h
 *  from the OpenSSH MSI: gone now, nothing staged.  10148 would say the opposite.
    if rc = 3 and action = 'REMOVE' then
       crt sysmsg(12011)  ;* The OpenSSH server was removed; it is gone now, no restart needed
+      stop
+   end
+
+*  28 Nov 26 - RELEASE_1.1 399.  4: the capability went and the MSI's server beside it was
+*  kept, its sshd service back as it was.  5: it was not put back; 12990 gives the steps.
+   if rc = 4 and action = 'REMOVE' then
+      crt sysmsg(12991)  ;* Capability removed; the MSI's OpenSSH server kept, its service as before
+      stop
+   end
+   if rc = 5 and action = 'REMOVE' then
+      crt sysmsg(12990)  ;* Capability removed; the MSI's sshd service is not back - the steps
       stop
    end
 
