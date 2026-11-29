@@ -27,6 +27,9 @@
 #               sibling SDCore4WindowsDocs (found beside this repository, not by a Linux absolute path), the product is SD Core
 #               for Windows, and the command is "python" (Windows has no python3 by that name).  Nothing else changes: the
 #               rosters are computed from this tree, so the pack is this tree's, not a copy of Linux's.
+# 28 Nov 26 Windows port - from Linux f4d6e1dc: the changelog's section headers are read with the product's letters
+#               (WC2.0-0, W1.1-3) and the open section as "After <release> - in progress".  No Windows header had matched
+#               "L<n>.<n>-<n>", so no item ever had a Windows "since" and sys:releases listed upstream's sections only.
 # END-HISTORY
 
 import argparse
@@ -177,8 +180,10 @@ def changelog_sections(ctx):
     cur = None
     in_title = False
     for ln in ctx.lines(rel):
-        m = re.match(r"^(Next release)\b.*", ln)
-        m2 = re.match(r"^(L\d+\.\d+-\d+)\s+-\s", ln)
+        # 28 Nov 26 - from Linux f4d6e1dc: "After <release> - ... in progress" is the open section now, and a release header
+        # carries the product's letters (WC2.0-0, WS2.0-0, W1.1-3; Linux LC/LS) - before, no Windows header was read at all.
+        m = re.match(r"^(Next release\b|After \S+ - .*in progress)", ln)
+        m2 = re.match(r"^([LW][A-Z]?\d+\.\d+-\d+)\s+-\s", ln)
         m3 = re.match(r"^Version\s+(\S+)", ln)
         if m:
             cur = ("next", [])
@@ -1032,7 +1037,7 @@ def system_chunks(ctx, since, mentions):
     rel = "sdsys/changelog"
     heads = []
     for i, ln in enumerate(ctx.lines(rel), 1):
-        if re.match(r"^(Next release\b|L\d+\.\d+-\d+\s+-\s|Version\s+\S+)", ln):
+        if re.match(r"^(Next release\b|After \S+ - .*in progress|[LW][A-Z]?\d+\.\d+-\d+\s+-\s|Version\s+\S+)", ln):
             heads.append((i, ln.strip()))
     body = ["The sections of `sdsys/changelog`, newest first (the first is the tree you are reading; entries inside a section are not listed here):", ""]
     body += ["- %s" % h for _i, h in heads[:12]]
@@ -1268,7 +1273,7 @@ def build(tree, docs, product="SD Core for Windows"):
         k["h"].update(normalize(c.render().encode("utf-8")))
     manifest = {
         "pack_format": PACK_FORMAT, "product": product, "rev_stamp": stamp, "release_record": rec,
-        "development": "the changelog's 'Next release - in progress' section is part of this tree",
+        "development": "the changelog's open section ('After <release> - in progress') is part of this tree",
         "generator": "agent-pack/mkpack.py", "regenerate": REGEN,
         "since_rule": "the oldest changelog section whose entry titles name the item; only names that cannot be plain English count; '-' = not found",
         "line_numbers": "src line numbers are locators and may lag; the 8-hex hash of the cited line is the identity",

@@ -192,7 +192,7 @@
 "basic:func:catalogued": {
 "kind": "basic.function",
 "part": "reference/basic-functions.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 12
 },
@@ -276,7 +276,7 @@
 "basic:func:collection": {
 "kind": "basic.function",
 "part": "reference/basic-functions.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 14
 },
@@ -892,7 +892,7 @@
 "basic:func:list.common": {
 "kind": "basic.internal",
 "part": "reference/basic-functions.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 27
 },
@@ -983,7 +983,7 @@
 "basic:func:matchfield": {
 "kind": "basic.function",
 "part": "reference/basic-functions.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 14
 },
@@ -1053,7 +1053,7 @@
 "basic:func:mvdate.time": {
 "kind": "basic.function",
 "part": "reference/basic-functions.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 12
 },
@@ -1312,7 +1312,7 @@
 "basic:func:recordlocked": {
 "kind": "basic.function",
 "part": "reference/basic-functions.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 21
 },
@@ -1480,7 +1480,7 @@
 "basic:func:select.socket": {
 "kind": "basic.function",
 "part": "reference/basic-functions.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 19
 },
@@ -1515,7 +1515,7 @@
 "basic:func:set.socket.mode": {
 "kind": "basic.function",
 "part": "reference/basic-functions.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 14
 },
@@ -1872,7 +1872,7 @@
 "basic:mode:debug.equates": {
 "kind": "basic.mode",
 "part": "reference/basic-modes.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 53
 },
@@ -1900,7 +1900,7 @@
 "basic:mode:partial.expressions": {
 "kind": "basic.mode",
 "part": "reference/basic-modes.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 49
 },
@@ -1942,7 +1942,7 @@
 "basic:option:dir.dtm": {
 "kind": "basic.option",
 "part": "reference/basic-modes.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 32
 },
@@ -1963,7 +1963,7 @@
 "basic:option:inherit.ownership": {
 "kind": "basic.option",
 "part": "reference/basic-modes.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 31
 },
@@ -1984,7 +1984,7 @@
 "basic:option:spool.command": {
 "kind": "basic.option",
 "part": "reference/basic-modes.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 28
 },
@@ -2264,7 +2264,7 @@
 "basic:stmt:create.file": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 17
 },
@@ -2285,7 +2285,7 @@
 "basic:stmt:csv.mode": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 19
 },
@@ -2390,7 +2390,7 @@
 "basic:stmt:delimiter": {
 "kind": "basic.clause",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 41
 },
@@ -2502,7 +2502,7 @@
 "basic:stmt:fileunlock": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 16
 },
@@ -2530,7 +2530,7 @@
 "basic:stmt:flush.dh.cache": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 15
 },
@@ -2698,14 +2698,14 @@
 "basic:stmt:inputnull": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 13
 },
 "basic:stmt:inputtrap": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 26
 },
@@ -2852,7 +2852,7 @@
 "basic:stmt:matwritecsv": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 31
 },
@@ -2901,7 +2901,7 @@
 "basic:stmt:no.echo": {
 "kind": "basic.clause",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 28
 },
@@ -2964,7 +2964,7 @@
 "basic:stmt:os.execute": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 17
 },
@@ -2999,7 +2999,7 @@
 "basic:stmt:overwrite": {
 "kind": "basic.clause",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 23
 },
@@ -3300,7 +3300,7 @@
 "basic:stmt:restricted": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 32
 },
@@ -3314,7 +3314,7 @@
 "basic:stmt:returning": {
 "kind": "basic.clause",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 29
 },
@@ -3391,14 +3391,14 @@
 "basic:stmt:selectindex": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 19
 },
 "basic:stmt:selectindexv": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 26
 },
@@ -3503,14 +3503,14 @@
 "basic:stmt:set.timezone": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 8
 },
 "basic:stmt:set.trigger": {
 "kind": "basic.restricted",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 36
 },
@@ -3629,7 +3629,7 @@
 "basic:stmt:stacklist": {
 "kind": "basic.clause",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 29
 },
@@ -3699,7 +3699,7 @@
 "basic:stmt:transaction": {
 "kind": "basic.statement",
 "part": "reference/basic-statements.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 19
 },
@@ -26234,7 +26234,7 @@
 "part": "reference/system.md",
 "since": "-",
 "tier": "reference",
-"words": 67
+"words": 86
 },
 "sys:syntax:accounts": {
 "kind": "sys.syntax",
@@ -26330,7 +26330,7 @@
 "sys:word:files-off": {
 "kind": "sys.word",
 "part": "reference/system.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 27
 },
@@ -26519,7 +26519,7 @@
 "sys:word:suspended": {
 "kind": "sys.word",
 "part": "reference/system.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 18
 },
@@ -26659,7 +26659,7 @@
 "tcl:analyse.index": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 45
 },
@@ -26897,7 +26897,7 @@
 "tcl:clean.account": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 31
 },
@@ -27023,7 +27023,7 @@
 "tcl:collection": {
 "kind": "tcl.keyword",
 "part": "reference/tcl-keywords.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 38
 },
@@ -27037,7 +27037,7 @@
 "tcl:command.logging": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 38
 },
@@ -27051,14 +27051,14 @@
 "tcl:compare.files": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 40
 },
 "tcl:compile.dict": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 43
 },
@@ -27086,7 +27086,7 @@
 "tcl:convert.data": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 48
 },
@@ -27107,7 +27107,7 @@
 "tcl:copy.list": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 40
 },
@@ -27121,7 +27121,7 @@
 "tcl:count.sup": {
 "kind": "tcl.keyword",
 "part": "reference/tcl-keywords.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 52
 },
@@ -27142,7 +27142,7 @@
 "tcl:create.file": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 46
 },
@@ -27233,7 +27233,7 @@
 "tcl:decatalog": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 41
 },
@@ -27261,14 +27261,14 @@
 "tcl:delete.account": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 34
 },
 "tcl:delete.catalog": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 37
 },
@@ -27282,7 +27282,7 @@
 "tcl:delete.file": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 37
 },
@@ -27296,7 +27296,7 @@
 "tcl:delete.list": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 33
 },
@@ -27310,7 +27310,7 @@
 "tcl:delete.server": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 32
 },
@@ -27324,7 +27324,7 @@
 "tcl:delimiter": {
 "kind": "tcl.keyword",
 "part": "reference/tcl-keywords.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 56
 },
@@ -27366,7 +27366,7 @@
 "tcl:disable.index": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 42
 },
@@ -27527,14 +27527,14 @@
 "tcl:find.file": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 37
 },
 "tcl:find.program": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 37
 },
@@ -27611,7 +27611,7 @@
 "tcl:fstat.user": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 40
 },
@@ -27632,7 +27632,7 @@
 "tcl:get.list": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 36
 },
@@ -27737,7 +27737,7 @@
 "tcl:id.sup": {
 "kind": "tcl.keyword",
 "part": "reference/tcl-keywords.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 54
 },
@@ -27758,28 +27758,28 @@
 "tcl:immediate": {
 "kind": "tcl.keyword",
 "part": "reference/tcl-keywords.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 55
 },
 "tcl:import.csv": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 54
 },
 "tcl:import.json": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 47
 },
 "tcl:import.xml": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 46
 },
@@ -27800,7 +27800,7 @@
 "tcl:inhibit.login": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 34
 },
@@ -27912,7 +27912,7 @@
 "tcl:list.common": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 34
 },
@@ -27961,14 +27961,14 @@
 "tcl:list.readu": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.1-0",
 "tier": "reference",
 "words": 37
 },
 "tcl:list.servers": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 32
 },
@@ -27982,14 +27982,14 @@
 "tcl:list.term.types": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 39
 },
 "tcl:list.triggers": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 41
 },
@@ -28031,7 +28031,7 @@
 "tcl:load.examples": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 55
 },
@@ -28066,7 +28066,7 @@
 "tcl:lock.tracer": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 40
 },
@@ -28150,7 +28150,7 @@
 "tcl:merge.list": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 38
 },
@@ -28206,7 +28206,7 @@
 "tcl:modify.password": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 35
 },
@@ -28290,7 +28290,7 @@
 "tcl:no.catalog": {
 "kind": "tcl.keyword",
 "part": "reference/tcl-keywords.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 36
 },
@@ -28325,7 +28325,7 @@
 "tcl:no.page": {
 "kind": "tcl.keyword",
 "part": "reference/tcl-keywords.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 66
 },
@@ -28381,7 +28381,7 @@
 "tcl:not.in": {
 "kind": "tcl.keyword",
 "part": "reference/tcl-keywords.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 62
 },
@@ -28402,7 +28402,7 @@
 "tcl:num.sup": {
 "kind": "tcl.keyword",
 "part": "reference/tcl-keywords.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 39
 },
@@ -28668,7 +28668,7 @@
 "tcl:rebuild.all.indices": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 39
 },
@@ -28703,7 +28703,7 @@
 "tcl:remote.api": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 46
 },
@@ -28717,14 +28717,14 @@
 "tcl:remote.ssh": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 41
 },
 "tcl:remove.examples": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 61
 },
@@ -28752,7 +28752,7 @@
 "tcl:reporting": {
 "kind": "tcl.keyword",
 "part": "reference/tcl-keywords.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 51
 },
@@ -28787,7 +28787,7 @@
 "tcl:restore.account": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.1-3",
 "tier": "reference",
 "words": 58
 },
@@ -28822,7 +28822,7 @@
 "tcl:run.in": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 149
 },
@@ -28850,14 +28850,14 @@
 "tcl:save.list": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 36
 },
 "tcl:save.stack": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 33
 },
@@ -28913,14 +28913,14 @@
 "tcl:select.dir": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 40
 },
 "tcl:selectindex": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 45
 },
@@ -28941,14 +28941,14 @@
 "tcl:set.ai": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 106
 },
 "tcl:set.backup.directory": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.1-3",
 "tier": "reference",
 "words": 41
 },
@@ -28962,7 +28962,7 @@
 "tcl:set.config": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 57
 },
@@ -28983,14 +28983,14 @@
 "tcl:set.file": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 41
 },
 "tcl:set.job": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 88
 },
@@ -29004,7 +29004,7 @@
 "tcl:set.server": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 44
 },
@@ -29025,7 +29025,7 @@
 "tcl:set.trigger": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 35
 },
@@ -29067,7 +29067,7 @@
 "tcl:show.list": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 39
 },
@@ -29095,7 +29095,7 @@
 "tcl:sort.item": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 34
 },
@@ -29109,7 +29109,7 @@
 "tcl:sort.list": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 44
 },
@@ -29130,7 +29130,7 @@
 "tcl:sp.view": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 32
 },
@@ -29172,7 +29172,7 @@
 "tcl:ssh.server": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 41
 },
@@ -29270,7 +29270,7 @@
 "tcl:tool.accounts": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 92
 },
@@ -29284,7 +29284,7 @@
 "tcl:tool.audit": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 79
 },
@@ -29298,7 +29298,7 @@
 "tcl:tool.bulk": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 106
 },
@@ -29312,7 +29312,7 @@
 "tcl:tool.config": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 99
 },
@@ -29326,7 +29326,7 @@
 "tcl:tool.entries": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 160
 },
@@ -29340,21 +29340,21 @@
 "tcl:tool.gates": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 100
 },
 "tcl:tool.jobs": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 98
 },
 "tcl:tool.keys": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 39
 },
@@ -29375,14 +29375,14 @@
 "tcl:tool.remote": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 125
 },
 "tcl:tool.sessions": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "WC2.0-0",
 "tier": "reference",
 "words": 64
 },
@@ -29445,7 +29445,7 @@
 "tcl:update.accounts": {
 "kind": "tcl.verb",
 "part": "reference/tcl-verbs.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "reference",
 "words": 40
 },
@@ -29557,21 +29557,21 @@
 "voc:entry:$acc": {
 "kind": "voc.entry",
 "part": "examples/voc-entries.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "examples",
 "words": 49
 },
 "voc:entry:$hold": {
 "kind": "voc.entry",
 "part": "examples/voc-entries.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "examples",
 "words": 18
 },
 "voc:entry:$map": {
 "kind": "voc.entry",
 "part": "examples/voc-entries.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "examples",
 "words": 51
 },
@@ -29599,14 +29599,14 @@
 "voc:entry:bp.out": {
 "kind": "voc.entry",
 "part": "examples/voc-entries.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "examples",
 "words": 18
 },
 "voc:entry:dict.dict": {
 "kind": "voc.entry",
 "part": "examples/voc-entries.md",
-"since": "-",
+"since": "W1.0-0",
 "tier": "examples",
 "words": 52
 },

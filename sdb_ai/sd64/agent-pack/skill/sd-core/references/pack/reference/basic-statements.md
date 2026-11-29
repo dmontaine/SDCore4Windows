@@ -315,7 +315,7 @@ clause of `execute` and `os.execute` — take the output
 - docs: `User/markdown/16a-sd-basic-status-and-the-machine.md` line 211
 
 ### basic:stmt:create.file
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:479#2dfd1c3c src2=docs:tools/syntax-shapes.txt:47#3bac6c7b
+> kind=basic.statement tier=reference since=W1.0-0 src=sdsys/gpl.bp/bcomp:479#2dfd1c3c src2=docs:tools/syntax-shapes.txt:47#3bac6c7b
 
 `create.file` *name* {`directory`} {`on error` …}
 
@@ -339,7 +339,7 @@ clause of `execute` and `os.execute` — take the output
 - docs: `User/markdown/12-sd-basic-terminal-input-and-output.md` line 26
 
 ### basic:stmt:csv.mode
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:479#2dfd1c3c src2=docs:tools/syntax-shapes.txt:299#0266bc5d
+> kind=basic.statement tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:479#2dfd1c3c src2=docs:tools/syntax-shapes.txt:299#0266bc5d
 
 `csv.mode` *mode* {, *delimiter* {, *quote* {, *escape*}}}
 
@@ -457,7 +457,7 @@ clause of `execute` — run at the current command level ***(clause word)***
 - docs: `User/markdown/38-sd-glossary.md` line 126
 
 ### basic:stmt:delimiter
-> kind=basic.clause tier=reference since=- src=sdsys/gpl.bp/bcomp:9393#360206a9 src2=docs:tools/syntax-shapes.txt:277#49f9fdbe
+> kind=basic.clause tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:9393#360206a9 src2=docs:tools/syntax-shapes.txt:277#49f9fdbe
 
 `for each` *var* `in` *string* {`delimiter` *d*} … `next` *var*; also a clause of `readcsv`, `matreadcsv`, `writecsv` and `matwritecsv` ***(clause word)***
 
@@ -584,7 +584,7 @@ clause of `if`, and of every statement that has a `then`
 - docs: `User/markdown/07a-sd-basic-locking-and-asking-about-a-file.md` line 56
 
 ### basic:stmt:fileunlock
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:486#055cf47a src2=docs:tools/syntax-shapes.txt:85#679c92b1
+> kind=basic.statement tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:486#055cf47a src2=docs:tools/syntax-shapes.txt:85#679c92b1
 
 `fileunlock` *file.var* {`on error` …}
 
@@ -616,7 +616,7 @@ clause of `if`, and of every statement that has a `then`
 - docs: `User/markdown/10-sd-basic-sequential-files.md` line 99
 
 ### basic:stmt:flush.dh.cache
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:487#cb280ab5 src2=docs:tools/syntax-shapes.txt:300#4ccea512
+> kind=basic.statement tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:487#cb280ab5 src2=docs:tools/syntax-shapes.txt:300#4ccea512
 
 `flush.dh.cache` {`local` \| `no.wait`}
 
@@ -808,7 +808,7 @@ clause of `find`, `findstr` and `locate`
 - docs: `User/markdown/12-sd-basic-terminal-input-and-output.md` line 191
 
 ### basic:stmt:inputnull
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:494#40d6943a src2=docs:tools/syntax-shapes.txt:302#67e3b232
+> kind=basic.statement tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:494#40d6943a src2=docs:tools/syntax-shapes.txt:302#67e3b232
 
 `inputnull` *char*
 
@@ -816,7 +816,7 @@ clause of `find`, `findstr` and `locate`
 - docs: `User/markdown/12-sd-basic-terminal-input-and-output.md` line 212
 
 ### basic:stmt:inputtrap
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:494#40d6943a src2=docs:tools/syntax-shapes.txt:303#506007c1
+> kind=basic.statement tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:494#40d6943a src2=docs:tools/syntax-shapes.txt:303#506007c1
 
 `inputtrap` *chars* `goto` *label* {, *label* …}   ·   `inputtrap` *chars* `gosub` *label* {, *label* …}
 
@@ -980,7 +980,7 @@ clause of `readu`, `readl`, `readvu`, `readvl`, `matreadu`, `matreadl`, `fileloc
 - docs: `User/markdown/07-sd-basic-file-handling.md` line 118
 
 ### basic:stmt:matwritecsv
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:533#5c987e2b src2=docs:tools/syntax-shapes.txt:348#c57cd2f3
+> kind=basic.statement tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:533#5c987e2b src2=docs:tools/syntax-shapes.txt:348#c57cd2f3
 
 `matwritecsv` *matrix* `to` *file.var* {`delimiter` *d*} {`quote` *q*} {`escape` *e*} `then` … `else` … — ***no `encoding`, no `on error`***
 
@@ -1035,7 +1035,7 @@ clause of `readu`, `readl`, `readvu`, `readvl`, `matreadu`, `matreadl`, `fileloc
 - docs: `User/markdown/07-sd-basic-file-handling.md` line 168
 
 ### basic:stmt:no.echo
-> kind=basic.clause tier=reference since=- src=sdsys/gpl.bp/bcomp:10385#7502bc52 src2=docs:tools/syntax-shapes.txt:304#72982e23
+> kind=basic.clause tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:10385#7502bc52 src2=docs:tools/syntax-shapes.txt:304#72982e23
 
 clause of `input` and `input @` — show nothing of what is typed
 
@@ -1105,7 +1105,7 @@ clause of `input` and `input @` — show nothing of what is typed
 - docs: `User/markdown/07-sd-basic-file-handling.md` line 55
 
 ### basic:stmt:os.execute
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:502#269986c6 src2=docs:tools/syntax-shapes.txt:148#62128763
+> kind=basic.statement tier=reference since=W1.0-0 src=sdsys/gpl.bp/bcomp:502#269986c6 src2=docs:tools/syntax-shapes.txt:148#62128763
 
 `os.execute` *command* {`capturing` *var* or `silent`}
 
@@ -1145,7 +1145,7 @@ clause of `input` — type over what is already there
 - docs: `User/markdown/24c-sd-tcl-the-ide-other-files-and-options.md` line 137
 
 ### basic:stmt:overwrite
-> kind=basic.clause tier=reference since=- src=sdsys/gpl.bp/bcomp:11822#58a91974 src2=docs:tools/syntax-shapes.txt:150#83abfd0b
+> kind=basic.clause tier=reference since=W1.0-0 src=sdsys/gpl.bp/bcomp:11822#58a91974 src2=docs:tools/syntax-shapes.txt:150#83abfd0b
 
 clause of `openseq`
 
@@ -1485,7 +1485,7 @@ clause of `open`, `openpath` and `openseq`
 - docs: `User/markdown/12-sd-basic-terminal-input-and-output.md` line 146
 
 ### basic:stmt:restricted
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:544#0e29ff12 src2=docs:tools/syntax-shapes.txt:188#10b7c8cf
+> kind=basic.statement tier=reference since=W1.0-0 src=sdsys/gpl.bp/bcomp:544#0e29ff12 src2=docs:tools/syntax-shapes.txt:188#10b7c8cf
 
 `restricted` *var* {`readonly`}, …   ·   `restricted subroutine` *name*{(*args*)} … `end`   ·   `restricted function` *name*{(*args*)} … `end` — in a class module
 
@@ -1501,7 +1501,7 @@ clause of `open`, `openpath` and `openseq`
 - docs: `User/markdown/01-sd-basic-program-structure.md` line 24
 
 ### basic:stmt:returning
-> kind=basic.clause tier=reference since=- src=sdsys/gpl.bp/bcomp:8677#8b8e3202 src2=docs:tools/syntax-shapes.txt:190#72acc080
+> kind=basic.clause tier=reference since=W1.0-0 src=sdsys/gpl.bp/bcomp:8677#8b8e3202 src2=docs:tools/syntax-shapes.txt:190#72acc080
 
 clause of `execute` — take the command's error text
 
@@ -1587,7 +1587,7 @@ clause of `execute` — take the list the command left
 - a statement of SD BASIC
 
 ### basic:stmt:selectindex
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:516#2fb07f30 src2=docs:tools/syntax-shapes.txt:200#a21a6c86
+> kind=basic.statement tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:516#2fb07f30 src2=docs:tools/syntax-shapes.txt:200#a21a6c86
 
 `selectindex` *index* {, *value*} `from` *file.var* {`to` *list.no*}
 
@@ -1595,7 +1595,7 @@ clause of `execute` — take the list the command left
 - docs: `User/markdown/08-sd-basic-select-lists.md` line 42
 
 ### basic:stmt:selectindexv
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:534#f8eb30b2 src2=docs:tools/syntax-shapes.txt:363#5e3d1797
+> kind=basic.statement tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:534#f8eb30b2 src2=docs:tools/syntax-shapes.txt:363#5e3d1797
 
 `selectindexv` *index* {, *value*} `from` *file.var* `to` *list.var* — list 10 is its scratch list
 
@@ -1714,14 +1714,14 @@ clause of `execute` — take the list the command left
 - docs: `User/markdown/16a-sd-basic-status-and-the-machine.md` line 213
 
 ### basic:stmt:set.timezone
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:533#5c987e2b src2=docs:tools/syntax-shapes.txt:367#e1888632
+> kind=basic.statement tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:533#5c987e2b src2=docs:tools/syntax-shapes.txt:367#e1888632
 
 `set.timezone` *zone*
 
 - a statement of SD BASIC
 
 ### basic:stmt:set.trigger
-> kind=basic.restricted tier=reference since=- src=sdsys/gpl.bp/bcomp:561#2516df0c src2=docs:tools/syntax-shapes.txt:212#ce1d03dd
+> kind=basic.restricted tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:561#2516df0c src2=docs:tools/syntax-shapes.txt:212#ce1d03dd
 
 `set.trigger` *file.var*, *mode*, *program* {, *modes*}
 
@@ -1856,7 +1856,7 @@ clause of `execute`, `phantom` and `os.execute` — run the command and throw it
 - docs: `User/markdown/08-sd-basic-select-lists.md` line 41
 
 ### basic:stmt:stacklist
-> kind=basic.clause tier=reference since=- src=sdsys/gpl.bp/bcomp:8677#8b8e3202 src2=docs:tools/syntax-shapes.txt:307#d97580b5
+> kind=basic.clause tier=reference since=WC2.0-0 src=sdsys/gpl.bp/bcomp:8677#8b8e3202 src2=docs:tools/syntax-shapes.txt:307#d97580b5
 
 clause of `execute` — keep the active select list and put it back afterwards
 
@@ -1935,7 +1935,7 @@ clause of `open`, `for`, `equate`, `readcsv`, `select`, `savelist`, `writecsv`
 - docs: `User/markdown/01-sd-basic-program-structure.md` line 166
 
 ### basic:stmt:transaction
-> kind=basic.statement tier=reference since=- src=sdsys/gpl.bp/bcomp:523#947699b4 src2=docs:tools/syntax-shapes.txt:236#16926c82
+> kind=basic.statement tier=reference since=W1.0-0 src=sdsys/gpl.bp/bcomp:523#947699b4 src2=docs:tools/syntax-shapes.txt:236#16926c82
 
 `transaction start`   ·   `transaction commit`   ·   `transaction abort`
 
