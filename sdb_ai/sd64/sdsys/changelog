@@ -2,6 +2,14 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+30 Nov 26  THE REMOTE ADMINISTRATION GREETING NAMES THE COMPUTER IN WORDS.
+
+             What        - When SDRADMIN signs in over ssh, the greeting says "signed in over ssh from
+                           this computer" for a connection from the same computer, and "from the
+                           computer at 192.168.0.10" (its address) for any other, instead of a bare
+                           address such as ::1.
+             Does NOT    - Change the audit trail, which still records the address.
+
 30 Nov 26  THE INSTALLER ASKS THREE QUESTIONS FEWER: PATH, PYTHON AND AN SSH SERVER THAT IS ALREADY THERE.
 
              What        - There is no "Add SD Core to the system PATH" box: every first install puts SD Core on the

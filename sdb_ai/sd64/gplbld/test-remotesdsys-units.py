@@ -203,8 +203,12 @@ def checks(raw):
        "radmin.rec = 'V' : @fm : 'CA' : @fm : '$radmin'" in lg
        and "radmin.names = 'create.account' : @fm : 'delete.account' : @fm : 'modify.account' : @fm : 'modify.password' : @fm : 'remote.sdsys'\n      radmin.names := @fm : 'remote.ssh' : @fm : 'remote.api'\n      for radmin.i = 1 to dcount(radmin.names, @fm)" in lg
        and re.search(r"if radmin\.login then\s*\n\s*radmin\.rec = ", lg) is not None, "")
-    ck("L4", "the remote session says what it is (12800, the client address) on a terminal only, and the audit says where from; no password is asked of it (require.credential is for elevated sessions)",
-       "display sysmsg(12800, radmin.from)" in lg and "void kernel(K$AUDIT, 'remote administration login from=' : radmin.from)" in lg
+    # 30 Nov 26: the screen says "this computer" for a loopback address, "the computer at <address>" otherwise (owner: "the ::1
+    # verbiage is probably unknown to most folks"); the audit keeps the raw address.
+    ck("L4", "the remote session says what it is (12800, the computer in words: loopback = this computer) on a terminal only, and the audit says where from (the address); no password is asked of it (require.credential is for elevated sessions)",
+       "display sysmsg(12800, radmin.where)" in lg and "void kernel(K$AUDIT, 'remote administration login from=' : radmin.from)" in lg
+       and "case radmin.from = '::1' or radmin.from[1,4] = '127.' or downcase(radmin.from[1,11]) = '::ffff:127.'\n            radmin.where = 'this computer'" in lg
+       and "radmin.where = 'the computer at ' : radmin.from" in lg
        and "if kernel(K$ADMINISTRATOR,-1) and kernel(K$TTY,0) # '' and batch.command = '' then\n         gosub require.credential" in lg, "")
     lt = block(cp, "int.logto")
     ck("C1", "LOGTO is refused to SDRADMIN (12847) and audited", re.search(r"if upcase\(@logname\) = 'SDRADMIN' then\s*\n\s*display sysmsg\(12847, 'logto'\)", lt) is not None
@@ -299,7 +303,9 @@ MUTANTS = [
     ("the remote session sends remote.api nowhere", "R6", sub("radmin", "      case verb = 'remote.ssh' or verb = 'remote.api'", "      case verb = 'remote.ssh'")),
     ("LOGIN points only the five names", "L3", sub("login", "      radmin.names := @fm : 'remote.ssh' : @fm : 'remote.api'\n", "")),
     ("the VOC names point elsewhere", "L3", sub("login", "radmin.rec = 'V' : @fm : 'CA' : @fm : '$radmin'", "radmin.rec = 'V' : @fm : 'CA' : @fm : '$createa'")),
-    ("the session is not announced", "L4", sub("login", "         display sysmsg(12800, radmin.from)", "         null")),
+    ("the session is not announced", "L4", sub("login", "         display sysmsg(12800, radmin.where)", "         null")),
+    ("the banner shows the raw address again", "L4", sub("login", "         display sysmsg(12800, radmin.where)", "         display sysmsg(12800, radmin.from)")),
+    ("::1 is not called this computer", "L4", sub("login", "case radmin.from = '::1' or radmin.from[1,4] = '127.'", "case radmin.from[1,4] = '127.'")),
     ("SDRADMIN may LOGTO", "C1", sub("cproc", "   if upcase(@logname) = 'SDRADMIN' then\n      display sysmsg(12847, 'logto')", "   if 0 then\n      display sysmsg(12847, 'logto')")),
     ("MODIFY.ACCOUNT reaches SDRADMIN", "A1", sub("modifya", "   if acc.name = 'sdradmin' then\n      stop sysmsg(12704)", "   if 0 then\n      stop sysmsg(12704)")),
     ("DELETE.ACCOUNT takes SDRADMIN while open", "A1", sub("delacc", "      if radmin_open(0) then stop sysmsg(12704)", "      null")),
@@ -307,7 +313,8 @@ MUTANTS = [
     ("the installer asks about remote administration again", "I1", sub("iss", "  WizardForm.TasksList.MinItemHeight := WizardForm.TasksList.MinItemHeight + ScaleY(6);\n", "  WizardForm.TasksList.MinItemHeight := WizardForm.TasksList.MinItemHeight + ScaleY(6);\n  RemoteAdminPage := CreateInputOptionPage(wpSelectTasks, 'Remote administration', '', '', False, False);\n")),
     ("Setup hands the finishing window -RemoteAdmin again", "I1", sub("iss", "          ' -AttachCode ' + IntToStr(AttachCode);\n", "          ' -AttachCode ' + IntToStr(AttachCode) + ' -RemoteAdmin';\n")),
     ("an upgrade shuts remote administration (against the owner's ruling)", "I1", sub("iss", "  Script := ExpandConstant('{app}\\remote-admin.ps1');\n  if not FileExists(Script) then\n    Exit;\n", "  Script := ExpandConstant('{app}\\remote-admin.ps1');\n  if not FileExists(Script) then\n    Exit;\n  Exec(Ps, '-File \"' + Script + '\" -Off', '', SW_HIDE, ewWaitUntilTerminated, Code);\n")),
-    ("the uninstaller leaves remote administration", "I1", sub("iss", "    RemoveScheduledJobs;\n    RemoveRemoteAdmin;\n", "    RemoveScheduledJobs;\n")),
+    # 30 Nov 26: re-aimed - since 21 Nov (row 369) SaveRadminNote stands between RemoveScheduledJobs and RemoveRemoteAdmin
+    ("the uninstaller leaves remote administration", "I1", sub("iss", "BEFORE RemoveRemoteAdmin, which takes the state file away }\n    RemoveRemoteAdmin;\n", "BEFORE RemoveRemoteAdmin, which takes the state file away }\n")),
     ("the finishing window opens remote administration again", "I2", sub("finish", "# 13 Nov 26 - RELEASE_1.1 282: the install no longer opens remote administration", "if ($RemoteAdmin) { $null = 'REMOTE.SDSYS' }\n# 13 Nov 26 - RELEASE_1.1 282: the install no longer opens remote administration")),
     ("a script does not ship", "I3", sub("stage", "'remote-admin.ps1', 'sd-radmin.ps1', 'sd-radmin-client.ps1',", "'remote-admin.ps1', 'sd-radmin.ps1',")),
 ]

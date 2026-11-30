@@ -240,6 +240,9 @@
 *                      gate, sd_admin_tier and peer.local.test are gone with
 *                      the tiers; the suspension test reads ACC$SUSPENDED and
 *                      get.acc.tier is deleted with the tier fields.
+* 30 Nov 26 Windows port - the SDRADMIN banner (12800) says "this computer" for
+*                      a loopback address and "the computer at <address>"
+*                      otherwise; the audit trail keeps the raw address.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -1238,8 +1241,18 @@ deffun radmin_open(arg) calling '!radmin_open'
       radmin.from = field(env('SSH_CONNECTION'), ' ', 1)
       if radmin.from = '' then radmin.from = 'unknown'
       void kernel(K$AUDIT, 'remote administration login from=' : radmin.from)
+* 30 Nov 26 Windows port - the screen names the computer in words (owner: "the ::1 verbiage is probably unknown to most folks"): a loopback
+*   address (::1, 127.x, ::ffff:127.x) is "this computer", any other "the computer at <address>".  The audit line above keeps the address.
+      begin case
+         case radmin.from = '::1' or radmin.from[1,4] = '127.' or downcase(radmin.from[1,11]) = '::ffff:127.'
+            radmin.where = 'this computer'
+         case radmin.from = 'unknown'
+            radmin.where = 'an unknown computer'
+         case 1
+            radmin.where = 'the computer at ' : radmin.from
+      end case
       if kernel(K$TTY, 0) # '' and not(bitand(kernel(K$COMMAND.OPTIONS, 0), CMD.QUIET)) then
-         display sysmsg(12800, radmin.from) ;* SD remote administration: this session is SDRADMIN, signed in over ssh from %1
+         display sysmsg(12800, radmin.where) ;* SD remote administration: this session is SDRADMIN, signed in over ssh from %1
       end
    end
    close acc.f
