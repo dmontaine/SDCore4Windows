@@ -2,6 +2,25 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+29 Nov 26  THE ADMINISTRATOR PAGES NO LONGER ASK YOU TO TYPE A NAME: RUN IN THE BOX IS THE ONE STEP.
+
+             What        - Every full-screen administrator page shows the exact command (or the record it will write
+                           or delete) in its box, with what it does, and runs it when you choose Run, by its letter,
+                           by a click or by moving to it. The second box that asked you to type a name, a word or a
+                           number before it would run is gone everywhere: deleting an account, a file, a dictionary
+                           item, an index, a VOC entry, a catalog entry, a record, a saved query or a job; clearing
+                           a file; logging a session out; restoring a backup; a bulk update and its undo; opening the
+                           API, ssh or the remote administration door to other computers; adding a local SDSYS user;
+                           turning on a gate that reaches beyond SD; turning on an account's AI; choosing the AI
+                           provider, Custom or a certificate file; and turning the Terminal tile off. Deleting an
+                           account is the plain Run / Cancel box.
+             Why         - The owner wanted one step to confirm an action, not two.
+             Does NOT    - Make Run the default: Cancel is still the button Enter chooses, and Esc still cancels, so
+                           Enter alone never runs anything. It does not change what any command does, the checks a
+                           page makes before it shows the box, or the commands typed at the prompt. A program that
+                           calls !tkconfirm keeps its seven arguments; the third (the name) is now ignored.
+                           Messages 12815 and 12818 are deleted.
+
 28 Nov 26  SSH.SERVER REMOVE KEEPS THE OPENSSH SERVER FROM MICROSOFT'S INSTALLER.
 
              What        - When the Windows feature "OpenSSH Server" and the OpenSSH server from Microsoft's OpenSSH

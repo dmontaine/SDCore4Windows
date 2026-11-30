@@ -6,6 +6,7 @@
 * START-HISTORY:
 * 25 Oct 26 Windows port - from Linux 04f1eaa - the toolkit base and tool.keys (S.75 TK-0.1 to TK-1)
 * 22 Oct 26 dm  New (S.75, TK-0.4).
+* 29 Nov 26 dm  S.314: typed no longer means a name is asked for; it is the beyond-SD flag only (the confirm box asks no name).
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -18,9 +19,9 @@
 *            what it allows (on) or still allows (off), when the change reaches a person, the core-direction line when a gate delivered off is
 *            being turned on (and the one for a gate delivered on being turned off), and the warning for a gate that reaches beyond SD.  Null for an
 *            id that is not in the table or a planned gate (nothing can be run for it).
-*     typed  returned: 1 when the person must type the account's name before the command runs (turning ON a gate that reaches beyond SD, the
-*            owner's D21), else 0.  The gate table marks beyond SD (TK.G.BEYOND); it marks files and files-admin as well as the gates D21 names,
-*            which asks for the name in MORE places, not fewer.
+*     typed  returned: 1 when the change turns ON a gate that reaches beyond SD (TK.G.BEYOND), else 0.  Since S.314 (29 Nov 26, the owner: "drop
+*            the typed names") no name is typed: the flag only says the gate reaches beyond SD, which lines already says.  The name is kept so
+*            that no caller changes.
 *
 *   Nothing is read from the register or the machine and nothing is written: the screen of an app shows what it is about to do, and the verb is
 *   the authority for what it does.

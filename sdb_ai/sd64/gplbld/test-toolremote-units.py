@@ -11,11 +11,14 @@ ON makes the account SDRADMIN and asks its Windows password; F (OFF) runs throug
 18 Nov 26 Windows port - RELEASE_1.1 339 (Linux S.267): RM3, RM5 and RM12 take the fifth command (local.sdsys), the fourth report and the three keys
 U, X and C of the remote administration view.  Linux's RM17-RM19 (the two fields' rules) are test-localsdsys-units.py's here.  The guide is SD Core for Windows' own, in the SDCore4WindowsDocs clone beside this repository (SD_DOCS_ADMIN to
 point elsewhere).
+29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314, the owner: "drop the typed names"): Run in the box is the one step.  RM3 holds that both boxes pass ''
+and nothing sets typed; RM6 and RM16 hold that open is no longer typed while the box still says what opening means (U's name, Linux's RM19, is
+test-localsdsys-units.py's here); the mutants that took a word away now bring one back.  RM16 keeps the Windows hand-over for ON.
 
 WHAT THIS IS, AND WHAT IT IS NOT.  It reads the page's BASIC as text, with comments removed.  ***IT RUNS NOTHING, SO IT CANNOT SAY THAT A DOOR OPENS OR THAT A SERVER IS DEFINED***: opening the API's
 socket and the firewall is SDSYS's elevated helper's, which no free check is; that is a cycle and the page on a real install.  What a text check is for: the properties that make the page a FRONT END -
 it opens the base for the administrator before it reads, the reports are the two verbs with NO keyword (they report and change nothing), a change is a keyword the page checked, behind a box,
-and turning a door ON wants a word typed, DELETE.SERVER is asked of a server that is in the list under a name that passed the same test as the routine, SET.SERVER is built from fields checked in
+and turning a door ON is Run in that box with what it opens said there (no word typed, S.314), DELETE.SERVER is asked of a server that is in the list under a name that passed the same test as the routine, SET.SERVER is built from fields checked in
 the order that keeps a bad one out of the sentence and is run by the verb on the terminal (never with NO.QUERY, so that its own questions are asked of a person), the page writes nothing itself and
 reads the netservers file only through !netdefs READ.  Those are ORDER and ABSENCE, and an edit that moves one still compiles.
 
@@ -96,10 +99,12 @@ def checks(raw):
     cr = block(pg, "confirm.and.run")
     ch = block(pg, "confirm.and.hand.over")
     ck("RM3", "the routine runs remote.api, remote.ssh, delete.server, remote.sdsys and local.sdsys (one allow list) and nothing else: $tk_run directly after the confirm box guarded by res = 'run', and in run.report for the four reports; "
-       "the one other way a verb is run is the terminal hand-over (`execute sent` once, after the box and after $tk_close); no $tk_runx, os.execute, perform or chain",
+       "the one other way a verb is run is the terminal hand-over (`execute sent` once, after the box and after $tk_close); no $tk_runx, os.execute, perform or chain; "
+       "(S.314) Run in the box is the one step: both boxes pass '' for the name and nothing sets typed",
        re.findall(r"\ballow = '([^']*)'", pg) == ["remote.api remote.ssh delete.server remote.sdsys local.sdsys"] and pg.count("call $tk_run(allow,") == 2 and "$tk_runx" not in pg
-       and re.search(r"call \$tk_confirm\(sent, el, typed, res, cmsg\)\s*\n\s*if res = 'run' then\s*\n\s*msg = sysmsg\(15172\)\s*\n\s*call \$tk_frame\(ctx, keys, panes<view>, msg\)\s*\n\s*call \$tk_run\(allow, sent, out, stat, err\)", cr) is not None   # 18 Nov 26 (Linux 10767826): the status line says 15172 first
-       and len(re.findall(r"\bexecute\b", pg)) == 1 and re.search(r"call \$tk_confirm\(sent, el, typed, res, cmsg\)\s*\n\s*if res # 'run' then\s*\n\s*msg = cmsg\s*\n\s*return\s*\n\s*end\s*\n\s*call \$tk_close\(ctx\)\s*\n\s*execute sent", ch) is not None
+       and re.findall(r"call \$tk_confirm\([^,]*,[^,]*,([^,]*),", pg) == [" ''", " ''"] and not re.search(r"\btyped\s*=", pg)
+       and re.search(r"call \$tk_confirm\(sent, el, '', res, cmsg\)\s*\n\s*if res = 'run' then\s*\n\s*msg = sysmsg\(15172\)\s*\n\s*call \$tk_frame\(ctx, keys, panes<view>, msg\)\s*\n\s*call \$tk_run\(allow, sent, out, stat, err\)", cr) is not None   # 18 Nov 26 (Linux 10767826): the status line says 15172 first
+       and len(re.findall(r"\bexecute\b", pg)) == 1 and re.search(r"call \$tk_confirm\(sent, el, '', res, cmsg\)\s*\n\s*if res # 'run' then\s*\n\s*msg = cmsg\s*\n\s*return\s*\n\s*end\s*\n\s*call \$tk_close\(ctx\)\s*\n\s*execute sent", ch) is not None
        and not re.search(r"\b(os\.execute|perform|chain)\b", pg), "")
     ck("RM4", "THE PAGE WRITES NOTHING ITSELF: no write, delete, writeseq, openseq, matwrite; the servers file is read only through !netdefs READ (no other operation of it), and the register only to list names",
        not re.search(r"^\s*(write|writeseq|writeseqf|writev|writeu|delete|deleteseq|openseq|matwrite|matwriteu)\b", pg, re.M) and set(re.findall(r"call !netdefs\('([A-Z]+)'", pg)) == {"READ"}
@@ -115,8 +120,8 @@ def checks(raw):
     # Restart|Not now option"): the form asks only for the door (starting on off); REMOTE.API is run with NO.RESTART through the routine, and when
     # its words carry 10136 (the listener moved, SD not restarted) $tk_restart's box asks.  The terminal is never given to it.  Linux restarts a socket unit.
     ck("RM6", "A and S choose, never type (S.244 (1)): A is one form with the door a choice of on, local or off STARTING ON OFF, checked against those words before the sentence, "
-       "which always carries no.restart; when the verb answered 10136, $tk_restart's box asks Restart or Not now (RELEASE_1.1 382); S picks on or off from a list starting on off; turning a door on wants the word open typed "
-       "(S.244 (5) lower case), and the box says what on opens; A's box says a restart ends every session; BOTH run through the routine and neither gives the terminal to the verb",
+       "which always carries no.restart; when the verb answered 10136, $tk_restart's box asks Restart or Not now (RELEASE_1.1 382); S picks on or off from a list starting on off; (S.314) turning a door on is Run in its box, no word typed "
+       "(nothing in do.api or do.ssh names typed), and the box says what on opens: every address and other computers for the API, other computers for ssh; A's box says a restart ends every session; BOTH run through the routine and neither gives the terminal to the verb",
        "screen ask" not in da and "screen ask" not in ds and "screen pick" not in da
        and "spec<-1> = 'door' : @vm : 'API' : @vm : '' : @vm : '' : @vm : 2 : @vm : '' : @vm : 'on' : @sm : 'local' : @sm : 'off'" in da
        and "'Restart SD if needed'" not in da
@@ -124,8 +129,10 @@ def checks(raw):
        and "sent = 'remote.api ' : aw : ' no.restart'" in da
        and 0 < da.find("gosub confirm.and.run") < da.find("sysmsg(10136)") < da.find("call $tk_restart(ctx, why, rres, rmsg)") < da.find("if rres = 'failed' then gosub take.screen")
        and "sw = (if pk = 1 then 'on' else 'off')" in ds and "if pk < 1 or pk > 2 then" in ds and "default 2 returning pk" in ds
-       and da.count("typed = 'open'") == 1 and ds.count("typed = 'open'") == 1 and "'OPEN'" not in pg
-       and re.search(r"case aw = 'on'\s*\n\s*typed = 'open'", da) is not None and re.search(r"if sw = 'on' then\s*\n\s*typed = 'open'", ds) is not None
+       # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): no word typed; the box's own words for on are held instead (Windows' ssh sentence, not Linux's)
+       and "typed" not in da and "typed" not in ds and "'OPEN'" not in pg
+       and re.search(r"case aw = 'on'\s*\n\s*el<-1> = 'SD listens on port 4247 on EVERY address and the firewall is opened for it: other computers may connect", da) is not None
+       and re.search(r"if sw = 'on' then\s*\n\s*el<-1> = 'The firewall rule for the ssh server lets other computers on the network connect", ds) is not None
        and 0 < da.find("call $tk_form('close'") < da.find("if aw # 'on'") < da.find("sent = ") and 0 < ds.find("if pk < 1") < ds.find("sent = ")
        and "other computers may connect to the API" in da and "firewall" in ds and "ends every session" in da   # 17 Nov 26 (audit round 1, P-3477): Linux's words
        and da.count("gosub confirm.and.run") == 1 and "confirm.and.hand.over" not in da
@@ -163,10 +170,12 @@ def checks(raw):
        and "case nm = 'a' and view = 1" in pg and "case nm = 's' and view = 1" in pg and "case nm = 'x' and view = 3" in pg
        and "case nm = 'n' and view = 3" in pg and "case (nm = 'o' or nm = 'f') and view = 6" in pg and "case nm >= '1' and nm <= '6' and len(nm) = 1" in pg and "case nm = 'f1' or nm = '?'" in pg, " ".join(acts))
     dsd = block(pg, "do.sdsys")
-    ck("RM16", "RELEASE_1.1 202, the remote administration view (Linux S.106): the two sentences are FIXED words (nothing typed reaches them); ON, which loosens, wants open typed (S.244 (5) lower case) and GIVES THE TERMINAL to the verb "
+    ck("RM16", "RELEASE_1.1 202, the remote administration view (Linux S.106): the two sentences are FIXED words (nothing typed reaches them); ON, which loosens, is Run in its box with no word typed (S.314) and its box says that nothing but "
+       "the password then stands between the network and those commands, and GIVES THE TERMINAL to the verb "
        "(WINDOWS: the first ON makes SDRADMIN and asks its password); OFF runs through the routine after its box; the page parses no secret=, recovery= or authenticator line",
-       sorted(re.findall(r"sent = '([^']*)'", dsd)) == ["remote.sdsys off", "remote.sdsys on"] and dsd.count("sent = ") == 2 and dsd.count("typed = 'open'") == 1
-       and re.search(r"sent = 'remote.sdsys on'\s*\n\s*typed = 'open'", dsd) is not None and dsd.count("gosub confirm.and.hand.over") == 1 and dsd.count("gosub confirm.and.run") == 1
+       sorted(re.findall(r"sent = '([^']*)'", dsd)) == ["remote.sdsys off", "remote.sdsys on"] and dsd.count("sent = ") == 2 and "typed" not in dsd
+       and re.search(r"sent = 'remote.sdsys on'\s*\n\s*el<-1> = 'sshd is opened for SDRADMIN[^\n]*\n\s*el<-1> = 'Nothing but that password stands between the network and those commands", dsd) is not None
+       and dsd.count("gosub confirm.and.hand.over") == 1 and dsd.count("gosub confirm.and.run") == 1
        and 0 < dsd.find("sent = 'remote.sdsys on'") < dsd.find("gosub confirm.and.hand.over") < dsd.find("sent = 'remote.sdsys off'") < dsd.find("gosub confirm.and.run")
        and "view = 6" in pg and not re.search(r"secret=|recovery=|authenticator", pg.lower()), dsd[:200])
     ck("RM13", "the page waits for a key with no timeout and reads again only when it opens, on F5 and after a command or a hand-over",
@@ -226,8 +235,11 @@ MUTANTS = [
     ("an ordinary account gets the verb", "RM1", setkey("newvoc_has", "1")),
     ("the page may run another command", "RM3", sub("page", "allow = 'remote.api remote.ssh delete.server remote.sdsys local.sdsys'", "allow = 'remote.api remote.ssh delete.server remote.sdsys local.sdsys set.server'")),
     ("the page runs with the loose routine", "RM3", sub("page", "      call $tk_run(allow, sent, out, stat, err)\n      gosub read.all", "      call $tk_runx(allow, sent, out, stat, err)\n      gosub read.all")),
-    ("the box is skipped", "RM3", sub("page", "   call $tk_confirm(sent, el, typed, res, cmsg)\n   if res = 'run' then", "   res = 'run'\n   if res = 'run' then")),
-    ("the terminal is handed over before the box", "RM3", sub("page", "   call $tk_confirm(sent, el, typed, res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   call $tk_close(ctx)\n   execute sent", "   call $tk_close(ctx)\n   execute sent")),
+    ("the box is skipped", "RM3", sub("page", "   call $tk_confirm(sent, el, '', res, cmsg)\n   if res = 'run' then", "   res = 'run'\n   if res = 'run' then")),
+    ("the terminal is handed over before the box", "RM3", sub("page", "   call $tk_confirm(sent, el, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   call $tk_close(ctx)\n   execute sent", "   call $tk_close(ctx)\n   execute sent")),
+    # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): a name or word brought back into either box must be caught
+    ("the box is given a name to type again (S.314)", "RM3", sub("page", "   call $tk_confirm(sent, el, '', res, cmsg)\n   if res = 'run' then", "   call $tk_confirm(sent, el, typed, res, cmsg)\n   if res = 'run' then")),
+    ("the hand-over box is given a word to type (S.314)", "RM3", sub("page", "   call $tk_confirm(sent, el, '', res, cmsg)\n   if res # 'run' then", "   call $tk_confirm(sent, el, 'open', res, cmsg)\n   if res # 'run' then")),
     ("a second execute", "RM3", sub("page", "   keys = ''\n", "   execute 'who' capturing xx\n   keys = ''\n")),
     ("the page writes a record", "RM4", sub("page", "   keys = ''\n", "   write 'x' to acc.f, 'y'\n   keys = ''\n")),
     ("the page rewrites the servers", "RM4", sub("page", "   call !netdefs('READ', defs, nderr)", "   call !netdefs('WRITE', defs, nderr)")),
@@ -242,9 +254,11 @@ MUTANTS = [
     ("A gives the terminal to the verb again", "RM6", sub("page", "which ends every session.'\n   gosub confirm.and.run",
                                                            "which ends every session.'\n   gosub confirm.and.hand.over")),
     ("A no longer says a restart ends every session", "RM6", sub("page", "whether to restart SD now, which ends every session.'", "whether to restart SD now.'")),
-    ("on needs no typed word", "RM6", sub("page", "      case aw = 'on'\n         typed = 'open'", "      case aw = 'on'\n         typed = ''")),
-    ("ssh on needs no typed word", "RM6", sub("page", "   if sw = 'on' then\n      typed = 'open'", "   if sw = 'on' then\n      typed = ''")),
-    ("the word is upper case again", "RM6", sub("page", "      case aw = 'on'\n         typed = 'open'", "      case aw = 'on'\n         typed = 'OPEN'")),
+    # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): the mutants that took the word open away now bring it back, and the box's words are held instead
+    ("API on wants open typed again", "RM6", sub("page", "      case aw = 'on'\n", "      case aw = 'on'\n         typed = 'open'\n")),
+    ("ssh on wants open typed again", "RM6", sub("page", "   if sw = 'on' then\n", "   if sw = 'on' then\n      typed = 'open'\n")),
+    ("the API box no longer says every address", "RM6", sub("page", "SD listens on port 4247 on EVERY address and the firewall", "SD listens on port 4247 and the firewall")),
+    ("the ssh box no longer says other computers may connect", "RM6", sub("page", "'The firewall rule for the ssh server lets other computers on the network connect", "'The firewall rule for the ssh server lets connections")),
     ("S hands the terminal over", "RM6", sub("page", "takes effect at once.'\n   gosub confirm.and.run", "takes effect at once.'\n   gosub confirm.and.hand.over")),
     ("X deletes without a server under the cursor", "RM7", sub("page", "   if nsrv = 0 or ci < 1 or ci > nsrv then\n      msg = 'there is no server to delete'\n      return\n   end\n", "")),
     ("X sends the first server", "RM7", sub("page", "   d = defs<ci>\n   word = d<1, 1>\n   gosub plain.word", "   d = defs<1>\n   word = d<1, 1>\n   gosub plain.word")),
@@ -263,7 +277,9 @@ MUTANTS = [
     ("O and F act on every view", "RM12", sub("page", "      case (nm = 'o' or nm = 'f') and view = 6\n", "      case (nm = 'o' or nm = 'f')\n")),
     ("the sixth view key is lost", "RM12", sub("page", "      case nm >= '1' and nm <= '6' and len(nm) = 1", "      case nm >= '1' and nm <= '5' and len(nm) = 1")),
     ("the login view's report is run with a keyword", "RM5", sub("page", "   cmd = 'remote.sdsys'\n", "   cmd = 'remote.sdsys on'\n")),
-    ("remote administration is opened with no typed word", "RM16", sub("page", "      sent = 'remote.sdsys on'\n      typed = 'open'\n", "      sent = 'remote.sdsys on'\n      typed = ''\n")),
+    # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): the mutant that took open away now brings it back; the box's warning is held instead
+    ("remote administration on wants open typed again (S.314)", "RM16", sub("page", "      sent = 'remote.sdsys on'\n", "      sent = 'remote.sdsys on'\n      typed = 'open'\n")),
+    ("the remote administration box no longer says only the password stands in the way (S.314)", "RM16", sub("page", "'Nothing but that password stands between the network and those commands: ", "'")),
     ("ON runs through the routine, where its password prompt has nobody to answer it", "RM16", sub("page", "Shut again with F.'\n      gosub confirm.and.hand.over", "Shut again with F.'\n      gosub confirm.and.run")),
     ("OFF is handed the terminal", "RM16", sub("page", "as delivered.'\n      gosub confirm.and.run", "as delivered.'\n      gosub confirm.and.hand.over")),
     ("the sentence takes a typed word", "RM16", sub("page", "      sent = 'remote.sdsys off'\n", "      sent = 'remote.sdsys ' : sw\n")),

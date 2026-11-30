@@ -30,6 +30,7 @@
 * 9 Nov 26 dm  S.186: View > Mouse and Ctrl-O (the log of the commands run), the same on every page (the cases act:std.mouse and ctrl-o, through $tk_std).
 * 15 Nov 26 dm  S.244 (2), the owner: "Every field" opens empty.  ask.form's entry opens empty with the value in force beside it (Ctrl-R puts it in); for a condition's
 *              value and the sentence an empty entry keeps it (af.keep), for the heading, footing and sample empty is still an answer.
+* 29 Nov 26 dm  S.314, the owner: "drop the typed names" - replacing and deleting a saved query run on Run in their box; the name is not typed.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -43,7 +44,7 @@
 *
 *   THE SENTENCE is always on the screen, in a box of its own.  R runs it and shows what it printed in a box of its own (the output goes nowhere else; 2000 lines are kept, and the box says
 *   how many there were); E edits it as text; S saves the query in the file &QUERIES& of the account (made when the first query is saved, after a box that shows the command); L shows the
-*   saved queries in the pick window (typing narrows it), Enter loads one, Del deletes one (with its name typed).  The page changes nothing but that one file.
+*   saved queries in the pick window (typing narrows it), Enter loads one, Del deletes one (after a box).  The page changes nothing but that one file.
 *
 *   INJECTION SAFETY is the core of the page.  A sentence it runs is made of: a first word that is one of LIST, SORT, COUNT or SUM; the chosen file's name; words from a fixed list (with and or
 *   by by.dsnd break.on total id.sup det.sup heading footing no.page sample and a few more); operators from a fixed list; the item names of the file's dictionary; numbers; and values in
@@ -1566,7 +1567,7 @@ strip.esc:
 * ------------------------------------------------------------------------------------------------- saved queries: the file &queries& of the account, and nothing else
 
 * L: the saved queries (up to 100, in name order) in the toolkit's pick window (3 Nov 26, "Extend the picker"): the columns file, report and the sentence when it was saved; typing
-* narrows the list.  Enter loads the query (load.selected, every part checked as before); Del names one for delete.selected, which asks its own box with the name typed.  THE WINDOW
+* narrows the list.  Enter loads the query (load.selected, every part checked as before); Del names one for delete.selected, which asks its own box.  THE WINDOW
 * CHANGES NOTHING.  After either, or Esc, the page is shown again with what happened on the status line (L opens the list again).
 do.list.saved:
    gosub read.saved
@@ -1896,7 +1897,7 @@ do.save:
    if exists then
       lines = 'Replaces the saved query ' : qname : ' (on the file ' : old.file : ') with the one on the screen.  This is not a command: the page writes that one record of your file &queries& itself, and nothing else.'
 *     26 Oct 26: the box is about a record, not a command: "Write this record?" (12957)
-      call $tk_confirm(wsent, lines, qname, res, cmsg, sysmsg(12957))
+      call $tk_confirm(wsent, lines, '', res, cmsg, sysmsg(12957))
    end else
       lines = 'Saves the query on the screen as the record ' : qname : ' of your file &queries&.  This is not a command: the page writes that one record itself, and nothing else.'
       call $tk_confirm(wsent, lines, '', res, cmsg, sysmsg(12957))
@@ -1973,7 +1974,7 @@ check.delete:
    end
    return
 
-* Del in the list (the pick window): the record is deleted from &queries& after a box, with its name typed
+* Del in the list (the pick window): the record is deleted from &queries& after a box (S.314: Run is the one step)
 delete.selected:
    if nsv < 1 then return
    lname = sv.ids<svc>
@@ -1987,7 +1988,7 @@ delete.selected:
    dsent = 'delete ' : lname : ' from &queries&'
    lines = 'Deletes the saved query ' : lname : ' from your file &queries&.  This is not a command: the page deletes that one record itself.  The query on the screen is not touched.'
 *  26 Oct 26: "Delete this record?" (12958)
-   call $tk_confirm(dsent, lines, lname, res, cmsg, sysmsg(12958))
+   call $tk_confirm(dsent, lines, '', res, cmsg, sysmsg(12958))
    if res # 'run' then
       msg = cmsg
       return

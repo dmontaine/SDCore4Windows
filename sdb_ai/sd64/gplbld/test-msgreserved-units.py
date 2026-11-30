@@ -174,6 +174,13 @@ COLLISION = {
 # passwd(1); they are not claimed and were never ours.
 FREE_BOTH_SIDES = ("10175",)
 
+# RETIRED: numbers of this port's blocks whose message was deleted.  A deleted number is never reused, so the record
+# must stay absent here.  29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): 12815 and 12818 (Linux 11810, 11813)
+# went with the typed-name step of the confirm box (the owner: "drop the typed names").  Linux's guard keeps a longer
+# RETIRED set of its own; this table starts with the two this carry deleted.  Add a number here in the change that
+# deletes its file.
+RETIRED = {"12815", "12818"}
+
 # CARRIED UNDER THE OTHER PORT'S OWN ID: id -> the other port's text, byte for
 # byte (typed in from its commit, never read from the clone - the rule above).
 # The record must be here and must say exactly this; a different word under a
@@ -338,6 +345,13 @@ check("an id recorded as free on both sides really is free here (%s)"
       all(i not in present for i in FREE_BOTH_SIDES),
       "one of them has acquired a record here - it is no longer free, and the "
       "other port is still being told that it is")
+back = reallocated(RETIRED, present)
+check("no RETIRED number has a record here again (%s)" % ", ".join(sorted(RETIRED)),
+      back == [],
+      "back: " + ", ".join(back) + " - a deleted message's number is never reused; take the next free one")
+check("MUTANT: a retired number given a record again is caught",
+      reallocated(RETIRED, present | RETIRED) == sorted(RETIRED),
+      "the retired check would miss a number brought back")
 
 # --- mutants, on synthetic lists: the live tree is never written -----------
 # ***THE MUTANT DRIVES A SYNTHETIC TABLE, NOT THE LIVE ONE, AND THE REASON IS

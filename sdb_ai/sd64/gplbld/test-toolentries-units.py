@@ -99,7 +99,8 @@ def checks(src, voc, helps):
        adm is not None and refused is not None and adm < refused < first_open, "admin %s stop %s first openpath %s" % (adm, refused, first_open))
     forbidden = [(n, s) for n, s in lines if re.search(r"(^|[\s;(])(writev|writeu|deletes|chain|perform|osexecute|os\.execute)\s", unquote(s) + " ")
                  or re.search(r"\$tk_run|\$tk_confirm|K\$MASTERS|!acc_|sd-elevate|modify\.account|set\.batch|run\.in", unquote(s))]
-    GC_ALLOWED = ("call $tk_confirm(dsent, dlines, eid, res, cmsg, sysmsg(12958))",          # M3: D's one confirm box, held by T18
+    # 29 Nov 26: S.314, the owner: "drop the typed names" - D's box asks no id (typed argument ''); Run is the one step (T18, T21).
+    GC_ALLOWED = ("call $tk_confirm(dsent, dlines, '', res, cmsg, sysmsg(12958))",           # M3: D's one confirm box, held by T18
                   "call $tk_confirm(gsent, glines, '', res, cmsg, sysmsg(12959))",           # G's preview (T24)
                   "call $tk_confirm(usent, ulines, '', res, cmsg)",                          # the box that shows create.file of the undo file
                   "call $tk_confirm(usent, ulines, '', res, cmsg, sysmsg(12960))",           # U's box (T27)
@@ -215,12 +216,12 @@ def checks(src, voc, helps):
        and "case nm = 'e'\ngosub do.edit" in txt and "case nm = 'n'\ngosub do.new" in txt)
     def at2(t):
         return dr.find(t)
-    i_lk, i_cf, i_cancel, i_del, i_bad, i_daud = (at2("readu dold from tf, eid locked"), at2("call $tk_confirm(dsent, dlines, eid, res, cmsg, sysmsg(12958))"), at2("if res # 'run' then"),
+    i_lk, i_cf, i_cancel, i_del, i_bad, i_daud = (at2("readu dold from tf, eid locked"), at2("call $tk_confirm(dsent, dlines, '', res, cmsg, sysmsg(12958))"), at2("if res # 'run' then"),
                                                    at2("delete tf, eid on error delok = @false"), at2("if not(delok) then"), at2("void kernel(K$AUDIT, 'master delete account="))
     i_branch = at("if emode = 'delete' then\ngosub delete.reached\nreturn\nend")
     ck("T18 D (M3) goes E's whole way and only then deletes: do.delete takes the row as E does (Entries only, every kind - the programs too since M6a -, a hit in its own account) and calls edit.record with "
        "emode 'delete'; edit.record branches to delete.reached AFTER both refusals of the opened file and BEFORE E's audit line, and keeps tf open only for D; delete.reached takes the "
-       "record's update lock (a held lock refuses), asks the confirm box with the id to be TYPED and the title 'Delete this record?' (12958), does nothing unless the answer is run, deletes "
+       "record's update lock (a held lock refuses), asks the confirm box with NO id to type (S.314: Run is the one step) and the title 'Delete this record?' (12958), does nothing unless the answer is run, deletes "
        "through tf, gives the pointer back on each of its five ways out (M6a: the program's object refused is the fifth), and writes 'master delete' only after a delete that worked",
        "if pane # 2 then" in dd and "if kind = 3 then" not in dd and "ea = hacc<ec> ; eid = hid<ec> ; efl = hfile<ec>" in dd and "ea = anm<ac> ; eid = enm<ec> ; efl = efile<ec>" in dd
        and "emode = 'delete'\ngosub edit.record" in dd and "emode = 'edit'\ngosub edit.record" in de and "emode = 'edit'\ngosub edit.record" in dn
@@ -284,7 +285,7 @@ def checks(src, voc, helps):
        "before it reads it; the object is deleted only after the program's delete worked, through that file; 'master delete ... kind=bp ... object=' is written after; the box says "
        "a catalogue entry is left (no run.in, no DECATALOG, no DELETE.CATALOG is run)",
        "if isprog then read dorr from rvf, efl : '.out' else dorr = ''" in er and er.find("read dorr from rvf") < er.find("close rvf")
-       and 0 <= at3("readu dold from tf, eid locked") < at3("gosub object.judge") < at3("call $tk_confirm(dsent, dlines, eid, res, cmsg, sysmsg(12958))")
+       and 0 <= at3("readu dold from tf, eid locked") < at3("gosub object.judge") < at3("call $tk_confirm(dsent, dlines, '', res, cmsg, sysmsg(12958))")
        and "dohave = 0\nif isprog then\ngosub object.judge\nif not(dook) then\nclose tf\ngosub drop.pointer\nreturn\nend" in dro
        and "dop = parse.pathname.tokens(trim(dorr<2>))" in oj and "if not(dop matches abs.pat) then dop = ap.f : @ds : dop" in oj and "dop = tp : '.out'" in oj
        and "doid = downcase(eid)" in oj
@@ -523,7 +524,7 @@ MUTANTS = [
     ("a slash is a word character", "src", "   good = 'abcdefghijklmnopqrstuvwxyz0123456789._-'\n   for cwq", "   good = 'abcdefghijklmnopqrstuvwxyz0123456789._-/'\n   for cwq"),
     ("E works in Accounts", "src", "   if pane # 2 then\n      msg = 'F6 to the entries first, then E'\n      return\n   end\n", ""),
     ("the pointer is left when SD cannot follow it", "src", "   open dfl, qn to tf else\n      gosub drop.pointer\n", "   open dfl, qn to tf else\n"),
-    ("D deletes without the id typed", "src", "call $tk_confirm(dsent, dlines, eid, res, cmsg, sysmsg(12958))", "call $tk_confirm(dsent, dlines, '', res, cmsg, sysmsg(12958))"),
+    ("D asks for the id typed again (S.314)", "src", "call $tk_confirm(dsent, dlines, '', res, cmsg, sysmsg(12958))", "call $tk_confirm(dsent, dlines, eid, res, cmsg, sysmsg(12958))"),
     ("D deletes on Cancel", "src", "   if res # 'run' then\n      close tf", "   if 0 then\n      close tf"),
     ("D ignores another session's lock", "src", "   readu dold from tf, eid locked\n", "   read dold from tf, eid locked\n"),
     ("D has no branch (it would audit an edit and open the IDE)", "src", "   if emode = 'delete' then\n      gosub delete.reached\n      return\n   end\n", ""),

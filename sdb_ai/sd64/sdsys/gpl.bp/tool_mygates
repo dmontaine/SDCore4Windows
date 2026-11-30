@@ -21,6 +21,7 @@
 * 17 Nov 26 Windows port - from Linux 1557e270 (S.62 LC3): the key sign-in gate (kind 'nokey'): ON when the person's login name is NOT in sdsshnokey, read only for a
 *               Windows user SD made (!is_sd_user); for one SD did not make it shows 'own' and is not counted as on.  Nineteen gates: the gate box is 24 rows and the
 *               row box 9, so every gate still shows on one screen.
+* 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): a gate beyond SD no longer says the administrator types your account name (the pages ask no name now).
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -291,7 +292,7 @@ draw.row:
             end else
                lines<-1> = gti<k> : ' [' : gids<k> : ']  -  off for you.  You cannot ' : gall<k> : '.'
                lines<-1> = 'What you can still do: ' : gstill<k> : '.'
-               lines<-1> = 'The administrator gives it with: modify.account ' : @who : ' ' : gon<k> : (if gbey<k> = 1 then '  (it reaches beyond SD, so the administrator is asked to type your account name)' else '')
+               lines<-1> = 'The administrator gives it with: modify.account ' : @who : ' ' : gon<k> : (if gbey<k> = 1 then '  (it reaches beyond SD)' else '')
             end
             lines<-1> = 'As delivered it is ' : gdef<k> : '.  A change reaches you: ' : gwhen<k> : '.'
             if gkind<k> = 'group' then

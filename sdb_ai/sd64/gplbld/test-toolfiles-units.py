@@ -6,7 +6,7 @@
 WHAT THIS IS, AND WHAT IT IS NOT.  It reads the page's BASIC as text, with comments removed.  ***IT RUNS NOTHING, SO IT CANNOT SAY THAT A FILE IS MADE, CLEARED OR DELETED***: that is
 `sandbox-tool-files.py` (a private SD, ordinary sessions on a pseudo-terminal, the disk and a separate session's count as the evidence).  What a text check is for: the properties that make
 the page a FRONT END for an account holder - it is a USER app (any account, no administrator test), it opens the base before it reads anything, the only commands it runs are six verbs and
-it runs them through the one place that runs commands, a command that changes something runs only after the box was answered Run, Clear and Delete ask for the file's name typed, and the
+it runs them through the one place that runs commands, a command that changes something runs only after the box was answered Run, Run in that box is the one step (S.314: no name is typed), and the
 characters it puts in a command are the characters $tk_run lets through - which are mostly ORDER and ABSENCE, and an edit that moves one still compiles.
 
 --selftest breaks each invariant in the way an edit plausibly would and requires a check to notice; a mutant that nothing catches is a failure of the self-test.
@@ -106,9 +106,11 @@ def checks(raw):
     cl = block(pg, "do.clear")
     de = block(pg, "do.delete")
     ne = block(pg, "do.new")
-    ck("TF5", "CLEAR and DELETE ask for the file's name typed (the box's typed argument is the file) and run only when the box answers Run, before which nothing is sent; the box runs after the name was checked",
-       all("call $tk_confirm(sent, lines, fn, res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent" in b for b in (cl, de))
-       and all(b.find("gosub check.name") < b.find("call $tk_confirm") < b.find("gosub run.sent") for b in (cl, de)), "")
+    # S.314, 29 Nov 2026 (the owner: "drop the typed names"): TF5 holds that no name is typed - Run in the box is the one step.
+    ck("TF5", "S.314: CLEAR and DELETE ask no name typed (the box's typed argument is '', in every box of the page, and the page does not say a name is typed) and run only when the box answers Run, before which nothing is sent; the box runs after the name was checked",
+       all("call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent" in b for b in (cl, de))
+       and len(re.findall(r"call \$tk_confirm\(", pg)) == pg.count("call $tk_confirm(sent, lines, '', res, cmsg)") and "typed" not in pg
+       and all(0 <= b.find("gosub check.name") < b.find("call $tk_confirm") < b.find("gosub run.sent") for b in (cl, de)), "")
     ck("TF6", "NEW asks no typed name (it destroys nothing) but is still behind the box, after the name was checked; the command is create.file with the name, and directory only when that was chosen",
        "call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent" in ne and ne.find("gosub check.name") < ne.find("call $tk_confirm")
        and "sent = 'create.file ' : fn : (if b = 2 then ' directory' else '')" in ne and "if b # 1 and b # 2 then" in ne, "")
@@ -181,12 +183,14 @@ MUTANTS = [
     ("the page runs a command itself", "TF3", sub("page", "   call $tk_run(allow, sent, out, stat, rerr)\n   if rerr # '' then\n      msg = rerr\n      return\n   end\n   gosub first.line", "   execute sent capturing out\n   gosub first.line")),
     ("the page writes a record", "TF4", sub("page", "   ttl = 'Files in ' : @who\n", "   ttl = 'Files in ' : @who\n   write 'x' on vocf, 'y'\n")),
     ("the page deletes a record", "TF4", sub("page", "        rep = ''\n        gosub read.all\n", "        rep = ''\n        delete vocf, 'x'\n        gosub read.all\n") if False else sub("page", "   gosub read.all\n   gosub draw.all\n\n   loop", "   delete vocf, 'x'\n   gosub read.all\n   gosub draw.all\n\n   loop")),
-    ("clear does not ask for the name", "TF5", sub("page", "   sent = 'clear.file ' : fn\n   gosub find.meta\n   lines = 'Removes every record of ' : fn : ' (about ' : meta<1, 2> : ').  The file, its dictionary and its indices stay; the records cannot be got back.'\n   call $tk_confirm(sent, lines, fn, res, cmsg)",
-                                                    "   sent = 'clear.file ' : fn\n   gosub find.meta\n   lines = 'Removes every record of ' : fn : ' (about ' : meta<1, 2> : ').  The file, its dictionary and its indices stay; the records cannot be got back.'\n   call $tk_confirm(sent, lines, '', res, cmsg)")),
-    ("delete does not ask for the name", "TF5", sub("page", "   sent = 'delete.file ' : fn : ' no.query'\n   lines = 'Deletes the file ' : fn : ', its dictionary and its VOC entry.  Nothing can bring them back; a backup can.'\n   call $tk_confirm(sent, lines, fn, res, cmsg)",
-                                                    "   sent = 'delete.file ' : fn : ' no.query'\n   lines = 'Deletes the file ' : fn : ', its dictionary and its VOC entry.  Nothing can bring them back; a backup can.'\n   call $tk_confirm(sent, lines, '', res, cmsg)")),
-    ("delete runs whatever the box answered", "TF5", sub("page", "   call $tk_confirm(sent, lines, fn, res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent\n   gosub read.all\n   gosub draw.all\n   return\n\ndo.filter:",
-                                                         "   call $tk_confirm(sent, lines, fn, res, cmsg)\n   gosub run.sent\n   gosub read.all\n   gosub draw.all\n   return\n\ndo.filter:")),
+    # S.314, 29 Nov 2026: the TF5 mutants bring a typed name back; each must be caught.
+    ("clear asks for the name typed again", "TF5", sub("page", "   sent = 'clear.file ' : fn\n   gosub find.meta\n   lines = 'Removes every record of ' : fn : ' (about ' : meta<1, 2> : ').  The file, its dictionary and its indices stay; the records cannot be got back.'\n   call $tk_confirm(sent, lines, '', res, cmsg)",
+                                                    "   sent = 'clear.file ' : fn\n   gosub find.meta\n   lines = 'Removes every record of ' : fn : ' (about ' : meta<1, 2> : ').  The file, its dictionary and its indices stay; the records cannot be got back.'\n   call $tk_confirm(sent, lines, fn, res, cmsg)")),
+    ("delete asks for the name typed again", "TF5", sub("page", "   sent = 'delete.file ' : fn : ' no.query'\n   lines = 'Deletes the file ' : fn : ', its dictionary and its VOC entry.  Nothing can bring them back; a backup can.'\n   call $tk_confirm(sent, lines, '', res, cmsg)",
+                                                    "   sent = 'delete.file ' : fn : ' no.query'\n   lines = 'Deletes the file ' : fn : ', its dictionary and its VOC entry.  Nothing can bring them back; a backup can.'\n   call $tk_confirm(sent, lines, fn, res, cmsg)")),
+    ("the summary says again that the name is typed", "TF5", sub("page", "Clear and Delete ask in a box first.", "Clear and Delete ask for the file's name, typed.")),
+    ("delete runs whatever the box answered", "TF5", sub("page", "   call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent\n   gosub read.all\n   gosub draw.all\n   return\n\ndo.filter:",
+                                                         "   call $tk_confirm(sent, lines, '', res, cmsg)\n   gosub run.sent\n   gosub read.all\n   gosub draw.all\n   return\n\ndo.filter:")),
     ("new runs whatever the box answered", "TF6", sub("page", "   call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent\n   newname = fn", "   call $tk_confirm(sent, lines, '', res, cmsg)\n   gosub run.sent\n   newname = fn")),
     ("new makes a directory file for dynamic", "TF6", sub("page", "(if b = 2 then ' directory' else '')", "(if b = 1 then ' directory' else '')")),
     ("delete asks the force question", "TF7", sub("page", "sent = 'delete.file ' : fn : ' no.query'", "sent = 'delete.file ' : fn : ' force'")),

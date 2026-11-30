@@ -1,5 +1,5 @@
 {
- "chunk_count": 4255,
+ "chunk_count": 4253,
  "development": "the changelog's open section ('After <release> - in progress') is part of this tree",
  "gaps": {
   "basic_names_without_a_docs_syntax_line": []
@@ -79,8 +79,8 @@
    "sha256": "f8f7e8bad58d56ed8c8d1f5a500d1e52f99b0733d33a251e1d987471d86fc157"
   },
   "message": {
-   "chunks": 2964,
-   "sha256": "dfa137f9aedb3e2d625f66eb357339ea0a0d31efb2a6b4033c3a3e1792ea646d"
+   "chunks": 2962,
+   "sha256": "ac41395f84a3789c268aeab94ff2275115826babf924000cf36c36fc1c1220e6"
   },
   "sys.keys": {
    "chunks": 41,
@@ -108,7 +108,7 @@
   },
   "tcl.verb": {
    "chunks": 210,
-   "sha256": "3d71768c69832c731e051c99bbd5293da82a70a9d81b804a25a9f4abf0e5d941"
+   "sha256": "78a62bb6da00802f7fccacb025d773a27801837a58e665e7a1742135c80039ae"
   },
   "tcl.verb+keyword": {
    "chunks": 4,
@@ -150,7 +150,7 @@
    "words": 571
   },
   "index.json": {
-   "sha256": "18764ada3a8c6f3ef87db690c26ac327c5729244a11e7b7bbb6979fb98917d4e"
+   "sha256": "31a7fc58997a9589a22b05b229443c4e7e5397e57be564b7aac51c87ce4a4fda"
   },
   "reference/basic-functions.md": {
    "chunks": 267,
@@ -173,9 +173,9 @@
    "words": 5620
   },
   "reference/messages.md": {
-   "chunks": 2964,
-   "sha256": "16a76391517eb6e18dfc43de3af3b0aab7622f3862fef3d4cc34b22abbaff161",
-   "words": 41247
+   "chunks": 2962,
+   "sha256": "f5a6d4fba5b09fc27feaeb9c74b9d89069641d5b21fd76cf42316c6a06944e97",
+   "words": 41221
   },
   "reference/system-keys.md": {
    "chunks": 41,
@@ -194,8 +194,8 @@
   },
   "reference/tcl-verbs.md": {
    "chunks": 214,
-   "sha256": "79c88a919fec64b423ebc12fec2edfba6d5f47b4f365afc7b3a9d690f10f3807",
-   "words": 10245
+   "sha256": "651dd66438cab04eeb3b7dff2a00e80135b052c39756fcf56576d9c8ffff5fe7",
+   "words": 10221
   },
   "reference/voc.md": {
    "chunks": 12,

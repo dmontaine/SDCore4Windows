@@ -79,8 +79,10 @@ def checks(raw):
     keys = re.findall(r"call \$tk_keys\('add', keys, '([^']+)', '[^']+', '([a-z]+)'", pg)
     ck("MG7", "the key table is help, refresh and quit - and the Esc key that opens the menu bar (S.88 F0a: the bar runs nothing, a choice is one of those three keys) - and nothing else: no key to queue, run, drop or toggle anything",
        sorted(a for _k, a in keys) == ["help", "menu", "quit", "refresh"] and ("esc", "menu") in keys, repr(keys))
-    ck("MG8", "the words the page gives for a gate are the table's own on and off words for THIS account (@who) and say that only the administrator changes it; a gate that reaches beyond SD says the administrator is asked for the name",
-       "'The administrator withdraws it with: modify.account ' : @who : ' ' : goff<k>" in pg and "'The administrator gives it with: modify.account ' : @who : ' ' : gon<k>" in pg and "so the administrator is asked to type your account name" in pg
+    # 29 Nov 26 (S.314, the owner: "drop the typed names"): the confirm box asks no name, so a gate beyond SD says only that it reaches beyond SD, never that a name is typed
+    ck("MG8", "the words the page gives for a gate are the table's own on and off words for THIS account (@who) and say that only the administrator changes it; a gate that reaches beyond SD says so, and nothing says a name is typed (S.314)",
+       "'The administrator withdraws it with: modify.account ' : @who : ' ' : goff<k>" in pg and "'The administrator gives it with: modify.account ' : @who : ' ' : gon<k> : (if gbey<k> = 1 then '  (it reaches beyond SD)' else '')" in pg
+       and not re.search(r"\btyp(e|es|ed|ing)\b[^\n]*\bname\b", pg)
        and "Only the administrator can change a gate (modify.account).  Nothing on this page can." in pg)
     ck("MG9", "the edit gates are said to be read ONCE at sign-on, and the row of a gate that is only planned says there is nothing to switch",
        "The edit gates are read ONCE when you sign on" in pg and "is planned and not built yet: there is nothing to switch" in pg and "if gids<k> = 'voc' or gids<k> = 'bp' or gids<k> = 'dict' then" in pg)
@@ -142,6 +144,9 @@ MUTANTS = [
     ("a key queues a change", "MG7", sub("page", "   call $tk_keys('add', keys, 'f5', 'refresh', 'refresh', '', 1)\n", "   call $tk_keys('add', keys, 'f5', 'refresh', 'refresh', '', 1)\n   call $tk_keys('add', keys, 'enter', 'queue', 'queue', '', 1)\n")),
     ("the page names the wrong account", "MG8", sub("page", "'The administrator gives it with: modify.account ' : @who", "'The administrator gives it with: modify.account ' : @logname")),
     ("the page says it can change a gate", "MG8", sub("page", "Only the administrator can change a gate (modify.account).  Nothing on this page can.", "You can change a gate here.")),
+    # 29 Nov 26 (S.314): a mutant that brings the typed name back into the page's words
+    ("a gate beyond SD says the account name is typed again (S.314)", "MG8", sub("page", "'  (it reaches beyond SD)'", "'  (it reaches beyond SD, so the administrator is asked to type your account name)'")),
+    ("a gate beyond SD no longer says it reaches beyond SD", "MG8", sub("page", "(if gbey<k> = 1 then '  (it reaches beyond SD)' else '')", "''")),
     ("the sign-on sentence is gone", "MG9", sub("page", "The edit gates are read ONCE when you sign on", "The edit gates are read when you ask")),
     # 17 Nov 26 (as Linux 1557e270): the anchor named the f5 case, which has not followed f1 since S.179 put ctrl-t there; the mutant could not be made
     ("the help call has too few arguments", "MG10", sub("page", "call $tk_help('box', 'tool.gates.mine', hm, 0, 0)\n         if hm # '' then msg = hm\n      case nm = 'ctrl-t'", "call $tk_help('box', 'tool.gates.mine', hm)\n         if hm # '' then msg = hm\n      case nm = 'ctrl-t'")),

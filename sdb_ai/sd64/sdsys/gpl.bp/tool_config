@@ -38,6 +38,7 @@
 * 22 Nov 26 dm  S.300: the status line shows the verb's last message whole ($tk_capt), not only the last of its lines.
 * 22 Nov 26 Windows port - RELEASE_1.1 390 (Linux S.301): the restart box is offered only when the file and the running SD then differ;
 *               RELEASE_1.1 389 (Linux S.305's defect): the body clear stops above the AI line.
+* 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): the confirm call passes no name (it asked none; the routine no longer takes one).
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -845,7 +846,6 @@ change.param:
       return
    end
    sent = 'set.config ' : downcase(k) : ' ' : nv
-   typed = ''
    el = ''
    el<-1> = 'Sets ' : k : ' to ' : nv : ' in ' : conf.path : ' (now ' : old.f : '; the default is ' : (if pdef<i> = '' then 'none' else pdef<i>) : '). The line is replaced where it is, every other line is kept, and the file as it is now is kept as sd.conf.bak.'
    if env('SD_CONFIG') # '' then
@@ -857,7 +857,7 @@ change.param:
       el<-1> = 'Sessions started after this read the new value. This session, and any that are already running, keep ' : fo : '.'
    end
    el<-1> = "SDSYS's elevated helper makes the change and the verb writes one line to the audit trail."
-   call $tk_confirm(sent, el, typed, res, cmsg)
+   call $tk_confirm(sent, el, '', res, cmsg)
    if res # 'run' then
       msg = cmsg
       return

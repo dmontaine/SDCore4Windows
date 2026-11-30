@@ -11,7 +11,7 @@ is for here: the ORDER and the ABSENCE that an edit can move without a compile e
          screen of any toolkit page, because the library keeps the screen as one value to a row of one array (the cost grows with the square of the height).  $tk_open turns the window away
          BEFORE it takes the screen, after the minimum and the audience have been asked (a person who may not run an administrator page is told that at any size); message 12956 says it
          in the shape of 12202.
-  F4-F5  $tk_confirm's optional sixth argument (the title): VAR.ARGS, tested through UNASSIGNED before it is used, the default "Run this command?" (12817) for both boxes it shows, and exactly
+  F4-F5  $tk_confirm's optional sixth argument (the title): VAR.ARGS, tested through UNASSIGNED before it is used, the default "Run this command?" (12817) for the one box it shows (S.314, 29 Nov 26: no name box), and exactly
          the six places that write or delete a record instead of running a command pass one (12957 to 12960); every other call has five arguments, as before.  F5b (2 Nov 26, S.88 P10):
          the optional seventh argument, the buttons, read through UNASSIGNED, the last button the default; its one caller is tool.gates's leave question (F5 holds that).
   F6     message 12870 ("Press Enter to return") is true after the page's own writes and after the home screen's: it names no screen.
@@ -176,10 +176,12 @@ def checks(raw):
        and raw["m12202"].replace("at least", "at most") == raw["m12956"], repr(raw["m12956"]))
 
     # ---- $tk_confirm's title
+    # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314, the owner: "just one step to validate"; "drop the typed names"): the box that asked for the name is gone, so the title has ONE box to go to
     ck("F4", "$tk_confirm is VAR.ARGS with a sixth argument that is only ever read after UNASSIGNED() has been tested, in a nested IF (BASIC does not short-circuit): the default is message 12817 and "
-             "the one title is given to BOTH boxes the routine shows (the Run / Cancel box and the box that asks for the name typed)",
+             "the title is given to the ONE box the routine shows (the Run / Cancel box; since S.314 no second box asks for a name)",
        "subroutine tk_confirm(sentence, lines, typed, res, msg, boxtitle, btns) var.args" in cf      # 2 Nov 26 (S.88 P10): a seventh, the buttons, for tool.gates's leave question
-       and cf.count("boxtitle") == 4 and ordered(cf, "ttl = sysmsg(12817)", "if not(unassigned(boxtitle)) then if boxtitle # '' then ttl = boxtitle end", "screen msgbox body title ttl buttons", "tt = ttl", "screen ask pr width fw title tt")
+       and cf.count("boxtitle") == 4 and ordered(cf, "ttl = sysmsg(12817)", "if not(unassigned(boxtitle)) then if boxtitle # '' then ttl = boxtitle end", "screen msgbox body title ttl buttons")
+       and cf.count("screen msgbox") == 1 and "screen ask" not in cf
        and cf.count("sysmsg(12817)") == 1 and "title sysmsg(12817)" not in cf and " and boxtitle" not in cf and " or boxtitle" not in cf, "")
     want = {("tool_query", "do.save"): ["sysmsg(12957)", "sysmsg(12957)"], ("tool_query", "delete.selected"): ["sysmsg(12958)"],
             ("tool_bulk", "do.apply"): ["sysmsg(12959)"], ("tool_bulk", "do.undo"): ["sysmsg(12960)"]}
@@ -214,7 +216,7 @@ def checks(raw):
     ck("F5b", "$tk_confirm's seventh argument (2 Nov 26): read only after UNASSIGNED() in a nested IF, the default '&Run,&Cancel' kept when it is left out, null or not two or three labels, the LAST button "
               "the default, and the middle one of three answers 'alt' with no name asked",
        ordered(cf, "bl = '&Run,&Cancel'", "if not(unassigned(btns)) then if btns # '' then bl = btns end", "nb = dcount(bl, ',')", "if nb < 2 or nb > 3 then bl = '&Run,&Cancel' nb = 2 end",
-               "screen msgbox body title ttl buttons bl default nb returning b else b = 0", "if nb = 3 then if b = 2 then res = 'alt' msg = '' return end end", "if b # 1 then return", "if typed # '' then")
+               "screen msgbox body title ttl buttons bl default nb returning b else b = 0", "if nb = 3 then if b = 2 then res = 'alt' msg = '' return end end", "if b # 1 then return", "res = 'run'")   # S.314: no name step after Run
        and " and btns" not in cf and " or btns" not in cf and cf.count("default ") == 1, "")
 
     # ---- 12870
@@ -302,14 +304,16 @@ MUTANTS = [
     ("the title is read without asking whether it is there", "F4", sub("tk_confirm", "   if not(unassigned(boxtitle)) then\n      if boxtitle # '' then ttl = boxtitle\n   end", "   if boxtitle # '' then ttl = boxtitle")),
     ("the unassigned test and the read are one condition", "F4", sub("tk_confirm", "   if not(unassigned(boxtitle)) then\n      if boxtitle # '' then ttl = boxtitle\n   end",
                                                                         "   if not(unassigned(boxtitle)) and boxtitle # '' then\n      ttl = boxtitle\n   end")),
-    ("the box that asks for the name has the old title", "F4", sub("tk_confirm", "      tt = ttl\n", "      tt = sysmsg(12817)\n")),
+    # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): the name box's title mutant replaced by ones that bring a name box back; the pages pass '' as typed, so the F5 mutants match that
+    ("a second box asks for the name after Run, under the same title (S.314)", "F4", sub("tk_confirm", "   res = 'run'\n   msg = ''\n   return\nend", "   screen ask typed width 40 title ttl returning ans else ans = ''\n   res = 'run'\n   msg = ''\n   return\nend")),
+    ("a second message box asks for the name after Run (S.314)", "F4", sub("tk_confirm", "   res = 'run'\n   msg = ''\n   return\nend", "   screen msgbox typed title ttl buttons '&OK' returning ans else ans = ''\n   res = 'run'\n   msg = ''\n   return\nend")),
     ("the box has the old title whatever the caller says", "F4", sub("tk_confirm", "screen msgbox body title ttl buttons", "screen msgbox body title sysmsg(12817) buttons")),
-    ("tool.query S (replace) has the old title", "F5", sub("tool_query", "call $tk_confirm(wsent, lines, qname, res, cmsg, sysmsg(12957))", "call $tk_confirm(wsent, lines, qname, res, cmsg)")),
-    ("tool.query X has the write title", "F5", sub("tool_query", "call $tk_confirm(dsent, lines, lname, res, cmsg, sysmsg(12958))", "call $tk_confirm(dsent, lines, lname, res, cmsg, sysmsg(12957))")),
-    ("tool.bulk apply has the old title", "F5", sub("tool_bulk", "call $tk_confirm(sent, lines, bf, res, cmsg, sysmsg(12959))", "call $tk_confirm(sent, lines, bf, res, cmsg)")),
-    ("tool.bulk undo has the apply title", "F5", sub("tool_bulk", "call $tk_confirm(sent, lines, uf.name, res, cmsg, sysmsg(12960))", "call $tk_confirm(sent, lines, uf.name, res, cmsg, sysmsg(12959))")),
+    ("tool.query S (replace) has the old title", "F5", sub("tool_query", "call $tk_confirm(wsent, lines, '', res, cmsg, sysmsg(12957))", "call $tk_confirm(wsent, lines, '', res, cmsg)")),
+    ("tool.query X has the write title", "F5", sub("tool_query", "call $tk_confirm(dsent, lines, '', res, cmsg, sysmsg(12958))", "call $tk_confirm(dsent, lines, '', res, cmsg, sysmsg(12957))")),
+    ("tool.bulk apply has the old title", "F5", sub("tool_bulk", "call $tk_confirm(sent, lines, '', res, cmsg, sysmsg(12959))", "call $tk_confirm(sent, lines, '', res, cmsg)")),
+    ("tool.bulk undo has the apply title", "F5", sub("tool_bulk", "call $tk_confirm(sent, lines, '', res, cmsg, sysmsg(12960))", "call $tk_confirm(sent, lines, '', res, cmsg, sysmsg(12959))")),
     ("a command's box is given a record title", "F5", sub("tool_bulk", "call $tk_confirm(sent, lines, '', res, cmsg)", "call $tk_confirm(sent, lines, '', res, cmsg, sysmsg(12959))")),
-    ("a call has four arguments", "F5", sub("tool_dict", "call $tk_confirm(sent, lines, iid, res, cmsg)", "call $tk_confirm(sent, lines, res, cmsg)")),
+    ("a call has four arguments", "F5", sub("tool_dict", "call $tk_confirm(sent, lines, '', res, cmsg)", "call $tk_confirm(sent, lines, res, cmsg)")),
     ("12870 names the home screen again", "F6", sub("m12870", "return\n", "return to the home screen\n")),
     ("12870 names the page", "F6", sub("m12870", "return\n", "return to the page\n")),
     ("12959 changed", "F6b", sub("m12959", "Update", "Change")),

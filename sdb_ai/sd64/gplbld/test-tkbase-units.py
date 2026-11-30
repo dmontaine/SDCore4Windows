@@ -159,9 +159,10 @@ def checks(raw):
         "if gi<TK.G.DEFAULT> = 'on' then state = (if raw # 'NO' then 1 else 0) end else state = (if raw = 'YES' then 1 else 0) end" in tg
         and "if atype = 'USER' then state = (if is_grp_member(user, gi<TK.G.GROUP>) then 1 else 0) end else state = 'na' end" in tg, "")
     cf = sq.get("tk_confirm", "")
-    optadd("tk_confirm", "T23", "ORDER in $tk_confirm: the answer starts as 'cancel' and a session with no terminal returns at once; the box starts on Cancel (the LAST button: default 2 of Run / Cancel, and of a caller's own list since 2 Nov 26, S.88 P10); anything but Run returns BEFORE the name is asked for; a name that is not the one asked for, or an Esc at the name, never reaches 'run'; 'run' is set last",
-        ordered(cf, "res = 'cancel'", "if system(25) then return", "bl = '&Run,&Cancel'", "nb = dcount(bl, ',')", "default nb returning b else b = 0", "if b # 1 then return", "returning ans then got = 1 else got = 0", "if not(got) then return",
-                "if downcase(trim(ans)) # downcase(typed) then res = 'wrong'", "res = 'run'") and cf.count("res = 'run'") == 1, "")      # S.244 (5): in either case
+    # 29 Nov 26 (S.314, the owner: "just one step to validate"; "drop the typed names"): Run is the one step; no name box, typed not read, no 'wrong'
+    optadd("tk_confirm", "T23", "ORDER in $tk_confirm: the answer starts as 'cancel' and a session with no terminal returns at once; the box starts on Cancel (the LAST button: default 2 of Run / Cancel, and of a caller's own list since 2 Nov 26, S.88 P10); anything but Run returns; Run is the ONE step (S.314): one box only, nothing asks for a name after it, typed is never read and no answer is 'wrong'; 'run' is set last",
+        ordered(cf, "res = 'cancel'", "if system(25) then return", "bl = '&Run,&Cancel'", "nb = dcount(bl, ',')", "default nb returning b else b = 0", "if b # 1 then return", "res = 'run'")
+        and cf.count("res = 'run'") == 1 and cf.count("screen msgbox") == 1 and cf.count("typed") == 1 and "'wrong'" not in cf and not re.search(r"\binput\w*\b", cf), "")
     optadd("tk_confirm", "T24", "$tk_confirm shows the sentence wrapped at spaces but whole (a hard cut only when a word is longer than the line), wraps the lines the caller gave the same way (24 Oct 26: the box cut a long line at its edge; an empty line stays empty), and runs, reads and writes nothing",
         "wrapw" in cf and "call $tk_wrap(sentence, wrapw, pieces)" in cf and "body<-1> = ' ' : pieces<p>" in cf and "call $tk_wrap(lines<li>, wrapw, pieces)" in cf and "body := @fm : lines" not in cf and "rest[cut" not in cf and not re.search(r"\b(execute|write|writev|readu|delete|kernel|os\.execute|crt|display)\b", cf), "")
     tw = sq.get("tk_wrap", "")
@@ -403,15 +404,17 @@ MUT = [
     ("tk_gates", "a missing account leaves the register open", "      close acc.f\n      err = sysmsg(12813, name)", "      err = sysmsg(12813, name)"),
     ("tk_gates", "shared-read needs the word yes like the rest", "state = (if raw # 'NO' then 1 else 0)", "state = (if raw = 'YES' then 1 else 0)"),
     ("tk_gates", "every gate is on unless the field says no", "state = (if raw = 'YES' then 1 else 0)\n            end", "state = (if raw # 'NO' then 1 else 0)\n            end"),
-    ("tk_gates", "a route is looked up for an account with no person", "if atype = 'USER' then", "if 1 then"),
+    # 29 Nov 26: the anchor takes the next line too - since 17 Nov (S.62 LC3, the nokey case) "if atype = 'USER' then" is in tk_gates twice and the self-test stopped here
+    ("tk_gates", "a route is looked up for an account with no person", "if atype = 'USER' then\n               state = (if is_grp_member", "if 1 then\n               state = (if is_grp_member"),
     ("tk_gates", "the register is written", "   close acc.f\n\n   grp = rec<ACC$GROUP>", "   close acc.f\n   write rec to acc.f, name\n\n   grp = rec<ACC$GROUP>"),
     ("tk_confirm", "the answer starts as run", "   res = 'cancel'\n   msg = sysmsg(12826)", "   res = 'run'\n   msg = sysmsg(12826)"),
     ("tk_confirm", "a session with no terminal is asked", "if system(25) then return", "if 0 then return"),
     ("tk_confirm", "the box starts on Run", "default nb returning b else b = 0", "default 1 returning b else b = 0"),
     ("tk_confirm", "Cancel does not return", "if b # 1 then return", "if 0 then return"),
-    ("tk_confirm", "an Esc at the name goes on", "if not(got) then return", "if 0 then return"),
-    ("tk_confirm", "the name is not compared", "if downcase(trim(ans)) # downcase(typed) then", "if 0 then"),
-    ("tk_confirm", "the name is compared in one case only (S.244 (5): either case)", "if downcase(trim(ans)) # downcase(typed) then", "if trim(ans) # typed then"),
+    # 29 Nov 26 (S.314): the name step's mutants replaced by ones that bring a name step back
+    ("tk_confirm", "a second box asks for the name after Run (S.314)", "   res = 'run'\n   msg = ''", "   screen msgbox typed title ttl buttons '&OK' returning ans else ans = ''\n   if downcase(trim(ans)) # downcase(typed) then return\n   res = 'run'\n   msg = ''"),
+    ("tk_confirm", "the name is asked at an input after Run (S.314)", "   res = 'run'\n   msg = ''", "   input ans\n   if ans # typed then return\n   res = 'run'\n   msg = ''"),
+    ("tk_confirm", "a wrong name gives 'wrong' again (S.314)", "   res = 'run'\n   msg = ''", "   if typed # '' then res = 'wrong'\n   if typed # '' then return\n   res = 'run'\n   msg = ''"),
     ("tk_wrap", "the sentence is cut instead of wrapped", "rest = trimf(rest[cut + 1, 99999])", "rest = ''"),
     ("tk_wrap", "a word is cut at the wrong place", "loop while cut > 1 and rest[cut, 1] # ' ' do cut -= 1 repeat", "loop while cut > 1 and rest[cut, 1] # 'x' do cut -= 1 repeat"),
     ("tk_wrap", "the wrapper writes something", "   out<-1> = piece\n", "   out<-1> = piece\n   write piece to 0, 'x'\n"),

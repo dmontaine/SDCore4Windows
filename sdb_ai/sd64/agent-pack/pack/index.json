@@ -11298,13 +11298,6 @@
 "tier": "reference",
 "words": 12
 },
-"msg:12815": {
-"kind": "message",
-"part": "reference/messages.md",
-"since": "-",
-"tier": "reference",
-"words": 15
-},
 "msg:12816": {
 "kind": "message",
 "part": "reference/messages.md",
@@ -11318,13 +11311,6 @@
 "since": "-",
 "tier": "reference",
 "words": 8
-},
-"msg:12818": {
-"kind": "message",
-"part": "reference/messages.md",
-"since": "-",
-"tier": "reference",
-"words": 10
 },
 "msg:12819": {
 "kind": "message",
@@ -11380,7 +11366,7 @@
 "part": "reference/messages.md",
 "since": "-",
 "tier": "reference",
-"words": 11
+"words": 10
 },
 "msg:12827": {
 "kind": "message",
@@ -29272,7 +29258,7 @@
 "part": "reference/tcl-verbs.md",
 "since": "WC2.0-0",
 "tier": "reference",
-"words": 92
+"words": 86
 },
 "tcl:tool.ai": {
 "kind": "tcl.verb",
@@ -29300,7 +29286,7 @@
 "part": "reference/tcl-verbs.md",
 "since": "WC2.0-0",
 "tier": "reference",
-"words": 106
+"words": 102
 },
 "tcl:tool.catalog": {
 "kind": "tcl.verb",
@@ -29328,7 +29314,7 @@
 "part": "reference/tcl-verbs.md",
 "since": "WC2.0-0",
 "tier": "reference",
-"words": 160
+"words": 157
 },
 "tcl:tool.files": {
 "kind": "tcl.verb",
@@ -29377,7 +29363,7 @@
 "part": "reference/tcl-verbs.md",
 "since": "WC2.0-0",
 "tier": "reference",
-"words": 125
+"words": 117
 },
 "tcl:tool.sessions": {
 "kind": "tcl.verb",
@@ -29398,7 +29384,7 @@
 "part": "reference/tcl-verbs.md",
 "since": "-",
 "tier": "reference",
-"words": 108
+"words": 105
 },
 "tcl:top.margin": {
 "kind": "tcl.keyword",

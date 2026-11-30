@@ -30,6 +30,7 @@
 *              say so).  It reaches beyond SD, so turning it ON asks for the account's name.  Nineteen cells: the name column is 10 wide (the cell box has it whole) and
 *              the suspension mark is 'susp' with no space before it (the last cell is padded), so the row still fits the 134 columns.
 * 22 Nov 26 dm  S.300: the status line shows the verb's last message whole ($tk_capt), not only the last of its lines.
+* 29 Nov 26 dm  S.314, the owner: "drop the typed names" - a gate that reaches beyond SD is turned on by Run in its box; the account's name is not typed.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -55,7 +56,7 @@
 *
 *   THE PAGE WRITES NOTHING ITSELF.  The queued changes of one account become ONE command, MODIFY.ACCOUNT name word word ..., which validates every word before it changes anything
 *   (a conflict is refused whole), shown with its effect in a box answered Run or Cancel (Cancel is what Enter chooses) and run by $tk_run.  Turning ON a gate that reaches beyond
-*   SD asks for the account's name to be typed, as every such step does; a gate that is off as delivered says so, and says that leaving it off is the tighter choice.  The route
+*   SD says so in the box (no name is typed, S.314); a gate that is off as delivered says so, and says that leaving it off is the tighter choice.  The route
 *   gates ssh and api are one setting in modify.account (the words ssh, api, both and none SET it), so the page sends the one word that gives the pair of states you queued.
 *   files-write needs files, and files-admin needs files-write: the page refuses a queue that breaks that before it asks, and the verb refuses it again.  After the command it reads
 *   the machine again and shows the verb's own words; a cell is never changed on the page's say-so.
@@ -709,8 +710,8 @@ cell.why:
    return
 
 * A (tv = 1) and N (tv = 0): every gate of the cursor's account that can be queued is queued to END in state tv; a gate already in it has its queue taken back.  The
-* owner's convenience (1 Nov 2026: "any admin would set all on, and then turn some off"): nothing is changed here, R shows the one command in its box (a gate that reaches
-* beyond SD still wants the account's name typed) and Enter on a cell takes a single gate back out first.
+* owner's convenience (1 Nov 2026: "any admin would set all on, and then turn some off"): nothing is changed here, R shows the one command in its box (Run is the
+* one step, S.314) and Enter on a cell takes a single gate back out first.
 queue.all:
    if nv = 0 then return
    av = view<ci>
@@ -777,7 +778,7 @@ run.queue:
       return
    end
    gosub make.sentence
-   call $tk_confirm(sent, el, typed, res, cmsg)
+   call $tk_confirm(sent, el, '', res, cmsg)
    if res = 'run' then
       call $tk_run(allow, sent, out, stat, err)
       rq.ran = 1
@@ -851,7 +852,6 @@ make.sentence:
    end
    sent = 'modify.account ' : anm<av> : ' ' : trim(change(words, @fm, ' '))
    el = ''
-   typed = ''
    loosen = 0
    beyond = 0
    whens = ''
@@ -872,8 +872,7 @@ make.sentence:
       el<-1> = 'A gate that is off as delivered is being turned ON.  Leaving it off is the tighter choice; you decide.'
    end
    if beyond then
-      el<-1> = 'A gate that reaches beyond SD is being turned ON, so the account name has to be typed.'
-      typed = anm<av>
+      el<-1> = 'A gate that reaches beyond SD is being turned ON.'
    end
    el<-1> = 'A running session is not changed.  A change reaches the person: ' : change(whens, @fm, '; ') : '.'
    return
@@ -901,7 +900,7 @@ leave.ask:
       return
    end
    lq.lines = lq.cells : ' queued change' : (if lq.cells = 1 then '' else 's') : ' of ' : lq.n : ' account' : (if lq.n = 1 then '' else 's') : ' not run yet.  Leaving the page drops them.'
-   lq.lines<-1> = 'Run the changes shows the box R shows for each account in turn (its command, and its name to type where a gate reaches beyond SD); the page closes only when nothing is left.'
+   lq.lines<-1> = 'Run the changes shows the box R shows for each account in turn (its command); the page closes only when nothing is left.'
    lq.lines<-1> = 'Leave without them closes the page and changes nothing.  Cancel goes back to the page.'
    call $tk_confirm(change(lq.sent, @fm, '; '), lq.lines, '', lq.res, lq.msg, 'Leave the gate matrix?', '&Run the changes,&Leave without them,&Cancel')
    begin case

@@ -12,6 +12,7 @@ on this port:
   T3  every default the table states for a number is the value config.c sets before it reads the file;
   T4  every parameter but BACKUPDIR, NETDIRS (17 Nov 26, as Linux 1557e270) and SDSYS is readable with CONFIG() (op_config.c), and the buffer takes the longest name;
   T5  the page reads the table and the file the kernel read (K$INIPATH), runs only set.config, and writes one audit line;
+      its one confirm box asks no name (29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314));
   T6  the verb: administrator only, its messages 12936-12942 exist, it runs sd-confset.ps1 through !ps_script_out, anchors on the
       helper's own success line, and audits once on both paths;
   T7  the VOC entries, the help topic, the staging (config.table shipped, sd-confset.ps1 installed) and the installer's lock;
@@ -188,7 +189,11 @@ def run(raw, quiet=False):
        "openseq @sdsys : @ds : 'config.table' readonly to tf then" in pg and "conf.path = kernel(K$INIPATH, 0)" in pg
        and "/etc/" not in pg and "root helper" not in pg and "allow = 'set.config'" in pg and pg.count("K$AUDIT") == 1
        and "call $tk_run(allow, sent, out, stat, err)" in pg and pg.count("$tk_run") == 1
-       and "if stat = 0 and ('S' : trim(now.f)) = ('S' : nv) then" in pg and "'tool.config.page'" in pg)
+       and "if stat = 0 and ('S' : trim(now.f)) = ('S' : nv) then" in pg and "'tool.config.page'" in pg
+       # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314, the owner: "drop the typed names"): the one box is called with no name ('')
+       # and the page has no typed variable; Run is the one step.
+       and pg.count("call $tk_confirm(") == 1 and "   call $tk_confirm(sent, el, '', res, cmsg)\n   if res # 'run' then" in pg
+       and not re.search(r"^\s*typed\s*=", pg, re.M))
     vb = strip_bas(raw["verb"])
     used = sorted(set(int(n) for n in re.findall(r"sysmsg\((\d+)", vb)))
     ck("T6", "the verb: administrator only, messages %d-%d present, sd-confset.ps1 through !ps_script_out, success is the helper's own line, one audit"
@@ -239,6 +244,8 @@ def selftest(raw):
         ("the page reads /etc/sd.conf", "T5", sub(raw, "page", "conf.path = kernel(K$INIPATH, 0)", "conf.path = '/etc/sd.conf'")),
         ("the page may run another command", "T5", sub(raw, "page", "allow = 'set.config'", "allow = 'set.config sh'")),
         ("the page claims success on the status alone", "T5", sub(raw, "page", "if stat = 0 and ('S' : trim(now.f)) = ('S' : nv) then", "if stat = 0 then")),
+        ("the box is skipped", "T5", sub(raw, "page", "   call $tk_confirm(sent, el, '', res, cmsg)\n   if res # 'run' then", "   res = 'run'\n   if res # 'run' then")),
+        ("the box asks the parameter's name typed (S.314)", "T5", sub(raw, "page", "   call $tk_confirm(sent, el, '', res, cmsg)\n   if res # 'run' then", "   call $tk_confirm(sent, el, k, res, cmsg)\n   if res # 'run' then")),
         ("the verb drops the administrator check", "T6", sub(raw, "verb", "if not(kernel(K$ADMINISTRATOR, -1)) then", "if @false then")),
         ("the verb trusts the status alone", "T6", sub(raw, "verb", "if stat # 0 or not(done) or why # '' then", "if stat # 0 then")),
         ("the verb anchors on its own argument", "T6", sub(raw, "verb", "anchor = 'SD-CONFSET OK ' : pname : ' ' : pval : ' '", "anchor = pname")),

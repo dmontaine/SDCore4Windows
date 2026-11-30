@@ -21,6 +21,7 @@
 * 10 Nov 26 dm  S.205: F11 is no longer the filter's second key: a terminal keeps it for its own full screen, and / is the key the page shows.
 * 10 Nov 26 dm  S.138: a line longer than its box is wrapped at every width; it used to be cut at the reference width.
 * 22 Nov 26 dm  S.300: the status line shows the verb's first message whole ($tk_capt), not only the first of its lines.
+* 29 Nov 26 dm  S.314, the owner: "drop the typed names" - X, D and a catalog over another catalogue's entry run on Run in their box; no name is typed.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -37,7 +38,7 @@
 *
 *   WHAT IT CAN DO.  B compiles the program under the cursor (BASIC), C catalogues it privately and L locally (CATALOG), X takes a local entry out AND deletes the compiled program it points at
 *   (DECATALOG), D takes a private or a local entry out (DELETE.CATALOG).  Every one of them is the verb the person could type, run through $tk_run after a box that shows the exact command and what
-*   it does; X and D, and a catalog that would also take an entry of the same name out of another catalogue, ask for the name, typed.  BASIC and CATALOG are given NO.QUERY: a question they would
+*   it does; Run in that box is the one step (S.314: no name is typed).  BASIC and CATALOG are given NO.QUERY: a question they would
 *   ask (a replacement, a duplicate in another catalogue) is asked by a prompt the page cannot show, and the box says what NO.QUERY does for that command.  The compiler's own lines (errors and
 *   warnings) are shown in a report box.  GLOBAL cataloguing is the administrator's own command and is not offered.  The page changes nothing itself: the verbs' own checks are the wall.  All four
 *   need the bp-edit gate (message 12413 from the verb); the page SHOWS the gate, asked of the kernel, and never tries an operation to learn it.
@@ -120,7 +121,7 @@ $include header.h
    gen = 0
    done = 0
    msg = ''
-   meta = '' ; mk = 0 ; lines = '' ; rowtxt = '' ; ctxt = '' ; cmode = '' ; typed.name = ''
+   meta = '' ; mk = 0 ; lines = '' ; rowtxt = '' ; ctxt = '' ; cmode = ''
    okp = 0 ; pfile = '' ; pname = '' ; want = '' ; sent = '' ; out = '' ; stat = 0 ; rerr = '' ; said = '' ; res = '' ; cmsg = '' ; hm = ''
 
    gosub open.cats
@@ -1147,11 +1148,10 @@ do.cat:
    end
    if others # '' then
       lines<-1> = ''
-      lines<-1> = 'no.query makes catalog take an entry of the same name out of the other catalogs without asking: ' : change(others, @fm, ', ') : '.  That is why the name is asked for.'
+      lines<-1> = 'no.query makes catalog take an entry of the same name out of the other catalogs without asking: ' : change(others, @fm, ', ') : '.'
    end
    gosub gate.line
-   typed.name = (if others # '' then pname else '')
-   call $tk_confirm(sent, lines, typed.name, res, cmsg)
+   call $tk_confirm(sent, lines, '', res, cmsg)
    if res # 'run' then
       msg = cmsg
       return
@@ -1193,7 +1193,7 @@ do.decat:
    lines<-1> = 'Takes the local catalog entry ' : lid : ' out of the VOC AND deletes the compiled program it points at: ' : (if rtype<mk> = 'p' then meta<1, 12> else rpath<mk>) : '.'
    lines<-1> = 'The source is not touched; B compiles the program again, but until then it cannot be run.  D would take only the entry out.'
    gosub gate.line
-   call $tk_confirm(sent, lines, lid, res, cmsg)
+   call $tk_confirm(sent, lines, '', res, cmsg)
    if res # 'run' then
       msg = cmsg
       return
@@ -1248,7 +1248,7 @@ do.delcat:
       lines<-1> = 'Takes the local catalog entry ' : cname : ' (a VOC entry) out.  The compiled program it pointed at stays; X would delete that too.'
    end
    gosub gate.line
-   call $tk_confirm(sent, lines, cname, res, cmsg)
+   call $tk_confirm(sent, lines, '', res, cmsg)
    if res # 'run' then
       msg = cmsg
       return

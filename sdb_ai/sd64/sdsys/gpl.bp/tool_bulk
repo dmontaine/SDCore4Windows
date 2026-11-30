@@ -25,6 +25,7 @@
 *               second is an answer when empty.  ask.text is the one question of the three text operations.
 * 22 Nov 26 dm  S.304: what the page's own SELECT and the undo file's CREATE.FILE said is taken as the first MESSAGE ($tk_capt), not the first line: a message
 *               written on several lines was shown cut after its first.
+* 29 Nov 26 dm  S.314, the owner: "drop the typed names" - apply and undo run on Run in their box; the file's name is not typed.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -52,7 +53,7 @@
 *   be worked out or were not found, and before and after for the first twenty records that would change.  APPLY (A) is offered only after a dry run of EXACTLY the same settings in
 *   this session (a fingerprint of the file, the selection and the operations is kept with it; any edit makes the run stale).
 *
-*   APPLY asks for the file's name typed.  It then takes the records the dry run found would change, one at a time: READU (a record another session holds locked is skipped and counted),
+*   APPLY asks in a box (Run is the one step, S.314).  It then takes the records the dry run found would change, one at a time: READU (a record another session holds locked is skipped and counted),
 *   a check that the record is still byte for byte what the dry run read (else skipped and counted), the old record and what is about to be written go to the undo file, WRITEU, RELEASE.
 *   The first write error stops the run.  One audit line is written:  bulk update file=<file> records=<n>  (no data); an undo writes  bulk undo file=<file> records=<n>.
 *
@@ -1260,7 +1261,7 @@ do.apply:
    lines<-1> = 'The records as they are now are kept in ' : UNDOF : ' (a run before this one is replaced there), so that U can put them back.  One line goes to the audit trail: the file and how many records were written, no data.'
    sent = 'bulk update ' : bf : ': ' : nopr : (if nopr = 1 then ' operation on ' else ' operations on ') : dr.chg : (if dr.chg = 1 then ' record' else ' records')
 *  26 Oct 26: a bulk update writes records, it is no command: "Update these records?" (12959)
-   call $tk_confirm(sent, lines, bf, res, cmsg, sysmsg(12959))
+   call $tk_confirm(sent, lines, '', res, cmsg, sysmsg(12959))
    if res # 'run' then
       msg = cmsg
       return
@@ -1441,7 +1442,7 @@ do.undo:
    lines<-1> = 'A record is put back only if it is still exactly what that run wrote; one that has changed since, or has gone, or is locked by another session, is left alone and counted.'
    sent = 'bulk undo ' : uf.name : ': ' : n.rest : (if n.rest = 1 then ' record' else ' records')
 *  26 Oct 26: "Put these records back?" (12960)
-   call $tk_confirm(sent, lines, uf.name, res, cmsg, sysmsg(12960))
+   call $tk_confirm(sent, lines, '', res, cmsg, sysmsg(12960))
    if res # 'run' then
       close uf
       msg = cmsg

@@ -23,6 +23,7 @@
 * 8 Nov 26 dm  S.179: Ctrl-T the theme (View > Theme) and Ctrl-K the keys of the page (Help > Keys), through $tk_std as on every page.
 * 9 Nov 26 dm  S.186: View > Mouse and Ctrl-O (the log of the commands run), the same on every page (the cases act:std.mouse and ctrl-o, through $tk_std).
 * 10 Nov 26 dm  The Help box said "Tab changes pane"; F6 does since S.176 (found by the Solo carry).
+* 29 Nov 26 dm  S.314, the owner: "drop the typed names" - turning the Terminal tile off runs on Run in its box; the account's name is not typed.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -44,7 +45,7 @@
 *   THE PAGE WRITES NOTHING ITSELF.  Every change is a command the administrator already has, shown with its effect in a box that is answered Run or Cancel (Cancel is the
 *   button Enter chooses), and then run by $tk_run: SET.TILE account tile on | off, MODIFY.ACCOUNT account START-MENU | START-TERMINAL | START-DEFAULT, SET.START.DEFAULT
 *   menu | terminal.  The line under the page after a change is the command's own answer, and the page is read from the register again.  Turning the Terminal tile
-*   OFF asks for the account's name to be typed: for an account that starts in the menu it removes the command prompt (the home screen signs the person out when it ends).
+*   OFF says in its box what it does (no name is typed, S.314): for an account that starts in the menu it removes the command prompt (the home screen signs the person out when it ends).
 *
 * END-DESCRIPTION
 *
@@ -601,7 +602,6 @@ change.start:
    el<-1> = acct : ' will start ' : (if pk = 1 then 'in the home screen.' else (if pk = 2 then 'at the command prompt.' else 'wherever the system default says (' : defword : ').'))
    if pk = 1 then el<-1> = 'The Terminal tile on that screen gives the command prompt unless it is off for this account.'
    el<-1> = 'It takes effect at the next sign-on, and when the person types logto to enter the account.'
-   typed = ''
    gosub confirm.run
    return
 
@@ -619,7 +619,6 @@ change.pins:
       el<-1> = acct : "'s own programs stay in their file but are no longer shown, and MY.MENU says it is not allowed."
    end
    el<-1> = 'It takes effect at the next sign-on (or F5 in the home screen).'
-   typed = ''
    gosub confirm.run
    return
 
@@ -645,12 +644,10 @@ change.tile:
       case 1
          el<-1> = 'The ' : tlabs<t> : ' tile will be on ' : acct : "'s home screen again."
    end case
-   typed = ''
    if tid = 'terminal' and want = 'off' then
       el<-1> = 'WITH THIS TILE OFF an account that starts in the home screen is never given the command prompt:'
       el<-1> = 'when the screen ends, the person is signed out.  An account that starts at the prompt keeps it.'
       el<-1> = "The programs behind the other tiles are the account's own; turn the Editor and IDE tiles off too to keep it to the screen."
-      typed = acct
    end
    el<-1> = 'It takes effect at the next sign-on (or F5 in the home screen).'
    gosub confirm.run
@@ -665,13 +662,12 @@ change.default:
    el = ''
    el<-1> = 'Every account with no start setting of its own will start in the ' : (if pk = 1 then 'home screen' else 'command prompt') : ' at its next sign-on.'
    el<-1> = 'An account with START-MENU or START-TERMINAL is not changed.'
-   typed = ''
    gosub confirm.run
    return
 
 * The command is shown with its effect and run only when Run is chosen; what the command printed is the line under the page, and the register is read again
 confirm.run:
-   call $tk_confirm(sent, el, typed, res, cmsg)
+   call $tk_confirm(sent, el, '', res, cmsg)
    if res = 'run' then
       call $tk_run(allow, sent, out, st, err)
       if err # '' then

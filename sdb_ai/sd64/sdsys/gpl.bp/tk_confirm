@@ -15,6 +15,9 @@
 * 9 Nov 26 dm  S.186: before the box is drawn, the keys already typed are thrown away and it waits for a third of a second with no key, so that a held R (the
 *              page's command and the box's Run) cannot open the box and answer it by key repeat.
 * 15 Nov 26 dm  S.244 (5), the owner: the typed word is taken "in either case, as with any command" (the pages now show open and restore in lower case).
+* 29 Nov 26 dm  S.314, the owner: "i dont want the typing the name step, just one step to validate"; "drop the typed names".  Run in the box is the one step: the
+*              second box that asked for a name is gone and typed is IGNORED (kept as an argument so that no caller, and no program calling !tkconfirm, changes).
+*              res is never 'wrong' now.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -23,21 +26,18 @@
 *
 *     sentence  the command exactly as the tool will give it to $tk_run (the caller passes the same variable to both)
 *     lines     the explanation under it, one to a field ($tk_explain makes it); may be null.  A line longer than the box is wrapped at spaces; an empty line stays empty
-*     typed     null for a Run / Cancel box; a name the person must type for a second step (an account's name, for a destructive action or a gate that
-*               reaches beyond SD)
-*     res       returned: 'run' only when Run was chosen and, when a name was asked for, the name was typed (in either case); 'cancel' for Cancel, Esc, an input
-*               that ended, a session with no terminal; 'wrong' for a name that was not the one asked for
-*     msg       returned: null for 'run'; else the line for the status bar (12826 nothing was run, or 12815 naming the name asked for)
+*     typed     IGNORED since 29 Nov 26 (S.314: no name is typed; Run is the one step).  Pass ''.
+*     res       returned: 'run' only when Run was chosen; 'cancel' for Cancel, Esc, an input that ended, a session with no terminal
+*     msg       returned: null for 'run'; else the line for the status bar (12826 nothing was run)
 *     boxtitle  OPTIONAL (the routine is VAR.ARGS, so every call with five arguments is as it was): the title of the box and of the box that asks for the name.  Left out or null it is
 *               "Run this command?" (12817).  A page that is about to write or delete a record of its own, which is no command, gives a title that says so (12957 to 12960).
 *     btns      OPTIONAL (2 Nov 26, S.88 P10): the buttons, a comma list of two or three labels in SCREEN MSGBOX's form.  Left out, null, or not two or three labels, they are
-*               '&Run,&Cancel'.  THE LAST BUTTON IS CANCEL AND IS THE DEFAULT, whatever it is called.  The first is Run (res 'run', after the name when one is asked for); the middle one
-*               of three returns res 'alt' and msg null, and asks for no name.  tool.gates's leave question is the one caller: Run the changes, Leave without them, Cancel.
+*               '&Run,&Cancel'.  THE LAST BUTTON IS CANCEL AND IS THE DEFAULT, whatever it is called.  The first is Run (res 'run'); the middle one
+*               of three returns res 'alt' and msg null.  tool.gates's leave question is the one caller: Run the changes, Leave without them, Cancel.
 *
-*   THE DEFAULT BUTTON IS CANCEL: Enter alone never runs a command.  Run is chosen by its letter (r) or by moving to it.  The sentence is shown wrapped at
-*   spaces, never cut, and never altered.  A session with no terminal cannot answer, so nothing runs ('cancel').  The typed name is compared with
-*   surrounding spaces taken off and in either case (S.244 (5): an account name, open, restore are lower case words, taken as any command is).  This routine runs nothing and changes nothing: the caller runs the command with $tk_run when
-*   res is 'run'.
+*   THE DEFAULT BUTTON IS CANCEL: Enter alone never runs a command.  Run is chosen by its letter (r), by a click on it, or by moving to it, and it is the
+*   ONE step: nothing asks again after it (S.314).  The sentence is shown wrapped at spaces, never cut, and never altered.  A session with no terminal
+*   cannot answer, so nothing runs ('cancel').  This routine runs nothing and changes nothing: the caller runs the command with $tk_run when res is 'run'.
 *
 * END-DESCRIPTION
 *
@@ -118,19 +118,7 @@ $include tk.h
    end
    if b # 1 then return
 
-   if typed # '' then
-      fw = len(typed) + 4
-      pr = sysmsg(12818, typed)
-      tt = ttl
-      screen ask pr width fw title tt returning ans then got = 1 else got = 0
-      if not(got) then return
-      if downcase(trim(ans)) # downcase(typed) then              ;* S.244 (5): in either case, as with any command
-         res = 'wrong'
-         msg = sysmsg(12815, typed)
-         return
-      end
-   end
-
+*  29 Nov 26 (S.314): Run is the one step.  typed is not read; no second box asks for a name.
    res = 'run'
    msg = ''
    return

@@ -129,7 +129,13 @@ def checks(raw):
     others = [lab for lab in re.findall(r"^([a-z][a-z.0-9]*):\s*$", page, re.M) if "gosub run.sent" in block(page, lab) and lab not in ("change", "job.confirm", "job.delete", "job.run")]
     ck("P6 every change is sent only after a $tk_confirm of that very sentence was answered Run (change, job.confirm, job.delete, job.run; no other routine sends one; sent is not set again after the box)",
        not unconfirmed and not others, (unconfirmed, others))
-    ck("P7 a delete asks for the job's name to be typed in the box", "call $tk_confirm(sent, el, fname, res, cmsg)" in block(page, "job.delete"), "")
+    # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314, the owner: "drop the typed names"): the inverse of the old P7 - a delete asks NO name; Run in its box is the
+    # one step, as in every box of the page.
+    jd = block(page, "job.delete")
+    cfa = re.findall(r"call \$tk_confirm\(sent, el, ([^,]+), res, cmsg\)", page)
+    ck("P7 a delete asks no name: its box is given '' (S.314, Run is the one step), its explanation asks nothing typed, and every box of the page asks no name",
+       "call $tk_confirm(sent, el, '', res, cmsg)" in jd and jd.count("call $tk_confirm(") == 1 and "Type the name" not in jd and "screen ask" not in jd
+       and len(cfa) == page.count("call $tk_confirm(") == 4 and all(a.strip() == "''" for a in cfa), cfa)
     jc = block(page, "job.confirm")
     ck("P8 the sentence of N and C is 'set.job add|change NAME JOB' and the schedule with the time as hh.mm (no colon passes $tk_run)",
        "sent = 'set.job ' : fmode : ' ' : fname : ' ' : fjob : ' ' : change(fsch, ':', '.')" in jc, "")
@@ -212,7 +218,7 @@ def checks(raw):
 
 
 M_S102S4 = 0          # the first mutant of S.102 stage 4 (every mutant here is this sitting's)
-M_REVIEW = 26         # the first mutant of the review of stage 4 (2 Nov 26): --selftest --from=26
+M_REVIEW = 27         # the first mutant of the review of stage 4 (2 Nov 26): --selftest --from=27 (26 until 29 Nov 26, when S.314 added a P7 mutant before it)
 
 
 def mutants(raw):
@@ -234,7 +240,9 @@ def mutants(raw):
         "   el<-1> = 'The page does not wait for it: F5 shows when it has finished, under Last run.'\n   res = 'run' ; cmsg = ''\n")
     mut("P6 the sentence is changed after the box", "page", "   call $tk_confirm(sent, el, '', res, cmsg)\n   if res = 'run' then\n      gosub run.sent\n      gosub read.jobs\n      if fmode",
         "   call $tk_confirm(sent, el, '', res, cmsg)\n   sent = sent : ' x'\n   if res = 'run' then\n      gosub run.sent\n      gosub read.jobs\n      if fmode")
-    mut("P7 a delete asks no name", "page", "call $tk_confirm(sent, el, fname, res, cmsg)", "call $tk_confirm(sent, el, '', res, cmsg)")
+    # 29 Nov 26 (S.314): the mutant that took the name away became mutants that bring it back
+    mut("P7 a delete asks the job's name again", "page", "   el<-1> = 'A run already going is let finish.'\n   call $tk_confirm(sent, el, '', res, cmsg)", "   el<-1> = 'A run already going is let finish.  Type the name of the job to delete it.'\n   call $tk_confirm(sent, el, fname, res, cmsg)")
+    mut("P7 another box asks a name", "page", "   call $tk_confirm(sent, el, '', res, cmsg)\n", "   call $tk_confirm(sent, el, sent, res, cmsg)\n")
     mut("P8 the time is sent with its colon", "page", "fjob : ' ' : change(fsch, ':', '.')", "fjob : ' ' : fsch")
     mut("P9 N does not refuse an existing name", "page", "         case fmode = 'add' and jn > 0 and index(@fm : jnm : @fm, @fm : fname : @fm, 1) > 0\n", "         case 0\n")
     mut("P10 the page offers a fifth job", "page", ": @fm : 'update-accounts'", ": @fm : 'update-accounts' : @fm : 'shell'")

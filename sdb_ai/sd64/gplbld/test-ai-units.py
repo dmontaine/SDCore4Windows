@@ -22,6 +22,7 @@
 # change a setting, and the shipped providers table is https only, has exactly the four providers, and leaves the key out.
 # GROUP C, the kernel calls and the ai verb (Linux's, renumbered), with the pipe for the socket.
 # GROUP D, the AI choice page (tool.ai), Linux's, with PowerShell for the hand-over directory.  E: a follow-up's history (op_ai.c).  F: S.170's one setup dialog.
+# 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): in group D, Run in the confirm box is the one step, no name typed; the mutants that took a name away now bring one back.
 import os
 import re
 import sys
@@ -477,7 +478,7 @@ def check_d(t):
         v.count("allow.set = 'set.ai'") == 1 and v.count("allow.acc = 'modify.account'") == 1 and v.count("call $tk_runx(allow.set, sent, out, st, err)") == 1 and v.count("call $tk_run(allow.acc, sent, out, st, err)") == 1
         and len(re.findall(r"call \$tk_runx?\((?!allow\.set|allow\.acc)", v)) == 0, "")
     row("every command is shown in the confirm box BEFORE it runs: in confirm.and.run the box comes first, a result other than run runs nothing, and both run sites follow it; no other site calls $tk_run or $tk_runx",
-        ordered(v, "confirm.and.run: call $tk_confirm(sent, el, typed, res, cmsg) if res = 'run' then if use.x then call $tk_runx(", "call $tk_run(allow.acc", "end else msg = cmsg end return") and v.count("call $tk_confirm(sent, el, typed") == 1, "")
+        ordered(v, "confirm.and.run: call $tk_confirm(sent, el, '', res, cmsg) if res = 'run' then if use.x then call $tk_runx(", "call $tk_run(allow.acc", "end else msg = cmsg end return") and v.count("call $tk_confirm(sent, el, ") == 1, "")
     row("(S.160) the one direct EXECUTE is SET.AI CONTEXT: the sentence is 'set.ai context ' and the text as MX0C hexadecimal (or -), after the confirm box, and before it runs the verb, the "
         "word count and a word of hexadecimal or - only are checked again",
         len(re.findall(r"(?<!os\.)\bexecute\b", v)) == 1
@@ -518,10 +519,15 @@ def check_d(t):
         "helper's is named and nothing is READ by OPENSEQ (S.170: the one OPENSEQ writes the hand-over file)",
         "K$AI.START" not in v and "K$AI.POLL" not in v and "K$AI.CANCEL" not in v and v.count("K$AI.STATUS") == 1 and v.count("openpath") == 1 and "@sdsys:@ds:'accounts'" in v
         and not re.search(r"ProgramData|\\ai\\keys|keys/|readseq|readblk", v) and v.count("openseq") == 1, "")
-    row("the names typed: selecting a provider asks for its name (and deselecting asks for none), turning an account's gate ON asks for the account's name (OFF none), Custom asks for 'custom' and a certificate file for 'ca'",
-        "sent = 'set.ai provider none' typed = ''" in v and "sent = 'set.ai provider ' : p typed = p" in v and "end else typed = an.name lpid = sel" in v
-        and "sent = 'modify.account ' : an.name : ' ' : (if on.now then 'ai-off' else 'ai-on') el = '' typed = '' if on.now then" in v
-        and v.count("typed = 'custom'") == 1 and v.count("typed = 'ca'") == 1, "")
+    # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314, the owner: "drop the typed names"): the row that held the names typed now holds that none is; the loosening is still said in the box.
+    row("(S.314) no name is typed: Run in the box is the one step - every $tk_confirm call passes '' as its third argument and nothing assigns or names typed; selecting a provider still says the text "
+        "leaves this machine for its host, turning an account's gate ON still says the text leaves this machine, a certificate file still warns who can read it, and the page says Enter acts 'after a box'",
+        all(a.strip() == "''" for a in re.findall(r"call \$tk_confirm\([^,]*,[^,]*,([^,]*),", v)) and len(re.findall(r"call \$tk_confirm\(", v)) == 2
+        and not re.search(r"\btyped\b", v)
+        and "sent = 'set.ai provider none'" in v and "sent = 'set.ai provider ' : p" in v and "'The text they send leaves this machine for ' : host : ' over https.'" in v
+        and "sent = 'modify.account ' : an.name : ' ' : (if on.now then 'ai-off' else 'ai-on') el = '' if on.now then" in v and v.count("The text leaves this machine.'") == 1
+        and "Whoever holds a key of one of those authorities can read what accounts send and the AI key." in v
+        and "provider every account uses (after a box).'" in v and "Enter turns it on (after a box; at their next request).'" in v and "you type" not in v, "")
     row("every word that is typed is checked against SET.AI's own list before the sentence is built: the model (1 to 80), the four fields and the address of Custom (https:// first), the certificate file, and a limit's name and digits",
         ordered(v, "setup.save:", "vw = ov vmax = 80 gosub valid.word if not(vw.ok) then", "mv = ov") and ordered(v, "do.custom:", "vmax = 40 ; vw = v1 ; gosub valid.word", "vmax = 300 ; vw = v2 ; gosub valid.word", "v2[1, 8] # 'https://'",
         "vmax = 40 ; vw = v5 ; gosub valid.word", "vmax = 60 ; vw = v6 ; gosub valid.word", "call $tk_form('say'", "call $tk_form('close'", "sent = 'set.ai custom '") and ordered(v, "do.ca:", "vmax = 300 gosub valid.word if not(vw.ok) then", "sent = 'set.ai ca '")
@@ -721,11 +727,13 @@ GROUP_C_MUTANTS = [
 ]
 M_D = M_C + len(GROUP_C_MUTANTS)
 GROUP_D_MUTANTS = [
-    ("tool_ai", "the confirm box is skipped", "   call $tk_confirm(sent, el, typed, res, cmsg)\n   if res = 'run' then\n      if use.x then", "   res = 'run'\n   if res = 'run' then\n      if use.x then"),
-    ("tool_ai", "no name is typed to select a provider", "      sent = 'set.ai provider ' : p\n      typed = p\n", "      sent = 'set.ai provider ' : p\n      typed = ''\n"),
-    ("tool_ai", "no name is typed to turn a gate on", "      typed = an.name\n      lpid = sel", "      typed = ''\n      lpid = sel"),
-    ("tool_ai", "Custom needs no word", "   typed = 'custom'\n", "   typed = ''\n"),
-    ("tool_ai", "a certificate file needs no word", "      typed = 'ca'\n", "      typed = ''\n"),
+    ("tool_ai", "the confirm box is skipped", "   call $tk_confirm(sent, el, '', res, cmsg)\n   if res = 'run' then\n      if use.x then", "   res = 'run'\n   if res = 'run' then\n      if use.x then"),
+    # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): the four mutants that took a typed name away now bring a name step back, each of which must be caught.
+    ("tool_ai", "the box is given a name to type again", "   call $tk_confirm(sent, el, '', res, cmsg)\n", "   call $tk_confirm(sent, el, typed, res, cmsg)\n"),
+    ("tool_ai", "selecting a provider sets a name to type again", "      sent = 'set.ai provider ' : p\n", "      sent = 'set.ai provider ' : p\n      typed = p\n"),
+    ("tool_ai", "a gate turned on sets the account's name to type again", "   end else\n      lpid = sel\n", "   end else\n      typed = an.name\n      lpid = sel\n"),
+    ("tool_ai", "the context box is given a word to type", "   call $tk_confirm(cx.show, el, '', res, cmsg)\n", "   call $tk_confirm(cx.show, el, 'context', res, cmsg)\n"),
+    ("tool_ai", "the page says a name is typed again", "provider every account uses (after a box).'", "provider every account uses (you type its name to confirm).'"),
     ("tool_ai", "a semicolon is an allowed character", "0123456789._:/@+,-'", "0123456789._:/@+,-;'"),
     ("tool_ai", "the page may run sh", "allow.set = 'set.ai'", "allow.set = 'set.ai sh'"),
     ("tool_ai", "the key hand-over is not guarded by the fixed four", "   if index(' anthropic openai google deepseek custom ', ' ' : p : ' ', 1) = 0 then return\n", ""),

@@ -22,6 +22,7 @@
 *              ($tk_findrow; the owner: "Letters stay, '/' finds").
 * 14 Nov 26 Windows port - from Linux c4ce87e9 (RELEASE_1.1 307): the row's key line says F6 changes list, not Tab.
 * 22 Nov 26 dm  S.300: the status line shows the verb's first message whole ($tk_capt), not only the first of its lines.
+* 29 Nov 26 dm  S.314, the owner: "drop the typed names" - L logs a session out on Run in its box; its number is not typed again.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -34,7 +35,7 @@
 *   keeps the cursor on the same user or the same lock, never on the same row number.  The state of INHIBIT.LOGIN is shown under the sessions.
 *
 *   THE PAGE CHANGES NOTHING ITSELF.  Three keys build a command from values the page has read and checked, show it in a box with what it does (Cancel is what Enter chooses) and run it
-*   through $tk_run, which allows only these three commands: LOGOUT n (the number typed again to confirm), UNLOCK FILE f USER u id (or FILELOCK) and INHIBIT.LOGIN ON / OFF.  Each verb
+*   through $tk_run, which allows only these three commands: LOGOUT n, UNLOCK FILE f USER u id (or FILELOCK) and INHIBIT.LOGIN ON / OFF.  Each verb
 *   asks for the administrator itself.  LOGOUT and UNLOCK write no audit line of their own, so the page writes one for every command it ran (tool run app=tool.sessions command=...), as well
 *   as the line that says it was started.  It does not offer LOGOUT for the session it runs in.  LOGOUT of a session whose process is already gone clears the entry and releases every lock
 *   it held (the kernel does that before it signals anything), so asking again for a session that shows (logout pending) is the cure for a dead one, and is offered.
@@ -485,7 +486,7 @@ row.session:
       case bitand(flg, USR$LOGOUT)
          lines<-1> = 'A logout was asked for and the session has not gone.  Asking again with L is safe: if its process is dead the entry is cleared and its locks are released; if it is only busy it is signalled once more.  pstat ' : uid : ' says (Not responding) for a dead one.'
       case 1
-         lines<-1> = 'L asks it to end: SD signals the process.  Work that session has not saved is lost and the locks it holds are released.  The command is: logout ' : uid : '.  You type the number again to confirm.'
+         lines<-1> = 'L asks it to end: SD signals the process.  Work that session has not saved is lost and the locks it holds are released.  The command is: logout ' : uid : '.  It runs after a box.'
    end case
    return
 
@@ -700,7 +701,7 @@ first.line:
    call $tk_capt('first', out, '', said)               ;* S.300: the whole first message, not only its first line
    return
 
-* LOGOUT n: the number is typed again to confirm
+* LOGOUT n: Run in the box is the one step (S.314)
 do.logout:
    if ns = 0 or cs < 1 or cs > ns then
       msg = 'there is no session'
@@ -717,9 +718,7 @@ do.logout:
    el<-1> = 'User ' : uid : ' (login user ' : v<1, 6> : (if v<1, 9> = '' then '' else ', account ' : v<1, 9>) : ') is asked to end.  SD signals the process.'
    el<-1> = 'Work that session has not saved is lost, and the record locks it holds are released.'
    el<-1> = 'If its process is already gone, the entry is cleared instead and the locks it held are released.'
-   el<-1> = 'Type the number ' : uid : ' to be sure it is this session you mean.'
-   typed = uid
-   call $tk_confirm(sent, el, typed, res, cmsg)
+   call $tk_confirm(sent, el, notyped, res, cmsg)
    if res = 'run' then
       call $tk_run(allow, sent, out, stat, err)
       if err # '' then

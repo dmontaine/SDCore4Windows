@@ -6,7 +6,7 @@
 WHAT THIS IS, AND WHAT IT IS NOT.  It reads the page's BASIC as text, with comments removed.  ***IT RUNS NOTHING, SO IT CANNOT SAY THAT A PROGRAM IS COMPILED, CATALOGUED OR TAKEN OUT***: that is
 `sandbox-tool-catalog.py` (a private SD, ordinary sessions on a pseudo-terminal, the disk and a separate session as the evidence).  What a text check is for: the properties that make the page a FRONT
 END for an account holder - it is a USER app (any account, no administrator test), it opens the base before it reads anything, the only commands it runs are four verbs and it runs them through the
-one place that runs commands, after a box that was answered Run; the destructive ones ask for the name typed; global cataloguing is never built into a command; a name goes into a command only when
+one place that runs commands, after a box that was answered Run; Run in that box is the one step, no name is typed (S.314); global cataloguing is never built into a command; a name goes into a command only when
 it is made of the characters $tk_run lets through, is not an option word of the verbs and cannot be read as a global name; and the one reader of file times (OSPATH, which a $internal program does
 not gate) is asked of the account's OS gate first.  Those are mostly ORDER and ABSENCE, and an edit that moves one still compiles.
 
@@ -109,9 +109,11 @@ def checks(raw):
     ba, ca, de, dl = block(pg, "do.basic"), block(pg, "do.cat"), block(pg, "do.decat"), block(pg, "do.delcat")
     ck("TC6", "B, C, L, X and D each build the command, show the box, and run ONLY when the box answered Run (nothing is sent before)",
        all(b.find("call $tk_confirm(") < b.find("gosub run.sent") and (CONFIRM_RUN + "   gosub run.sent") in b for b in (ba, ca, de, dl)) and all(b.find("sent = ") < b.find("call $tk_confirm(") for b in (ba, ca, de, dl)), "")
-    ck("TC7", "X and D ask for the entry's name typed (the box's typed argument), C and L ask for the program's name typed when no.query would also take an entry of the same name out of another catalogue, B asks none",
-       "call $tk_confirm(sent, lines, '', res, cmsg)" in ba and "call $tk_confirm(sent, lines, lid, res, cmsg)" in de and "call $tk_confirm(sent, lines, cname, res, cmsg)" in dl
-       and "typed.name = (if others # '' then pname else '')" in ca and "call $tk_confirm(sent, lines, typed.name, res, cmsg)" in ca, "")
+    # S.314, 29 Nov 2026 (the owner: "drop the typed names"): TC7 holds the inverse of the old rule - Run in the box is the one step, no name is typed.
+    ck("TC7", "S.314: no name is typed - B, C, L, X and D each pass '' as the box's typed argument (every box of the page does), there is no typed.name, and C and L's box still says what no.query takes out of another catalogue",
+       all("call $tk_confirm(sent, lines, '', res, cmsg)" in b for b in (ba, ca, de, dl))
+       and len(re.findall(r"call \$tk_confirm\(", pg)) == pg.count("call $tk_confirm(sent, lines, '', res, cmsg)") and "typed.name" not in pg and "name is asked for" not in pg
+       and "lines<-1> = 'no.query makes catalog take an entry of the same name out of the other catalogs without asking: ' : change(others, @fm, ', ') : '.'" in ca, "")
     nm = block(pg, "check.name")
     pk = block(pg, "pick.program")
     first = "index('abcdefghijklmnopqrstuvwxyz0123456789', "
@@ -173,7 +175,7 @@ def checks(raw):
     ck("TC24", "the page adds no message number: its words are literal strings", "sysmsg(" not in pg, "")
     dcat = block(pg, "do.cat")
     ddec = block(pg, "do.decat")
-    ck("TC25", "the entry C removes or L replaces is found BY NAME (the verbs act by name under no.query, whatever the entry points at): sname is the call name, locate finds a local entry of that name, one that points at another program is said so and its name is asked for",
+    ck("TC25", "the entry C removes or L replaces is found BY NAME (the verbs act by name under no.query, whatever the entry points at): sname is the call name, locate finds a local entry of that name, one that points at another program is said so in the box",
        "sname = downcase(pname)" in dcat and "locate sname in locid<1> setting lq else lq = 0" in dcat and "lhere = (lfound and index(@vm : rloc<mk> : @vm, @vm : sname : @vm, 1) > 0)" in dcat
        and "if lfound then others<-1> = 'the local entry ' : sname" in dcat and "if lfound and not(lhere) then others<-1> = 'the local entry ' : sname" in dcat and "change(rloc<mk>, @vm, ' ')" not in dcat, "")
     ck("TC26", "X (decatalog deletes the object file the entry points at, and the verb does not ask whether the account may reach it) is not run on an entry that leads outside the account: the path is asked of the kernel (K$PATH.OK) before the command is built, and the refusal says which command to type",
@@ -201,10 +203,13 @@ def setkey(key, val):
 
 TTL = "   ttl = 'Programs in ' : @who\n"
 CONF_B = "   call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent\n"
+CAT_END = "change(others, @fm, ', ') : '.'\n   end\n   gosub gate.line\n"
+DEC_END = "D would take only the entry out.'\n   gosub gate.line\n"
+DEL_END = "X would delete that too.'\n   end\n   gosub gate.line\n"
 
 MUTANTS = [
     ("the entry that C removes is looked for by path, not by name", "TC25", sub("page", "locate sname in locid<1> setting lq else lq = 0", "lq = 0")),
-    ("an entry of the same name that points elsewhere needs no name typed", "TC25", sub("page", "      if lfound and not(lhere) then others<-1> = 'the local entry ' : sname : ' (it points at another program and is replaced)'\n", "")),
+    ("an entry of the same name that points elsewhere is not named in the box", "TC25", sub("page", "      if lfound and not(lhere) then others<-1> = 'the local entry ' : sname : ' (it points at another program and is replaced)'\n", "")),
     ("X is run on an entry that leads outside the account", "TC26", sub("page", "   if rtype<mk> # 'p' and (rpath<mk> = '' or not(kernel(K$PATH.OK, rpath<mk>))) then", "   if 0 then")),
     ("the page is opened for the administrator only", "TC2", sub("page", "call $tk_open('tool.catalog', '', ctx, err)", "call $tk_open('tool.catalog', 'admin', ctx, err)")),
     ("the page reads the VOC before it opens the base", "TC2", sub("page", "   call $tk_open('tool.catalog', '', ctx, err)\n", "   open 'VOC' to vocx then close vocx\n   call $tk_open('tool.catalog', '', ctx, err)\n")),
@@ -222,10 +227,13 @@ MUTANTS = [
     ("basic is run without no.query", "TC5", sub("page", "sent = 'basic ' : pfile : ' ' : pname : ' no.query'", "sent = 'basic ' : pfile : ' ' : pname")),
     ("catalog is run without no.query", "TC5", sub("page", "(if cmode = 'local' then ' local' else '') : ' no.query'", "(if cmode = 'local' then ' local' else '')")),
     ("compile runs whatever the box answered", "TC6", sub("page", CONF_B, "   call $tk_confirm(sent, lines, '', res, cmsg)\n   gosub run.sent\n")),
-    ("catalog runs whatever the box answered", "TC6", sub("page", "   call $tk_confirm(sent, lines, typed.name, res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n", "   call $tk_confirm(sent, lines, typed.name, res, cmsg)\n")),
-    ("decatalog does not ask for the name", "TC7", sub("page", "call $tk_confirm(sent, lines, lid, res, cmsg)", "call $tk_confirm(sent, lines, '', res, cmsg)")),
-    ("delete.catalog does not ask for the name", "TC7", sub("page", "call $tk_confirm(sent, lines, cname, res, cmsg)", "call $tk_confirm(sent, lines, '', res, cmsg)")),
-    ("catalog does not ask for the name when it takes other entries out", "TC7", sub("page", "typed.name = (if others # '' then pname else '')", "typed.name = ''")),
+    ("catalog runs whatever the box answered", "TC6", sub("page", CAT_END + CONF_B, CAT_END + "   call $tk_confirm(sent, lines, '', res, cmsg)\n   gosub run.sent\n")),
+    # S.314, 29 Nov 2026: the mutants of TC7 bring a typed name back; each must be caught.
+    ("decatalog asks for the name typed again", "TC7", sub("page", DEC_END + "   call $tk_confirm(sent, lines, '', res, cmsg)", DEC_END + "   call $tk_confirm(sent, lines, lid, res, cmsg)")),
+    ("delete.catalog asks for the name typed again", "TC7", sub("page", DEL_END + "   call $tk_confirm(sent, lines, '', res, cmsg)", DEL_END + "   call $tk_confirm(sent, lines, cname, res, cmsg)")),
+    ("catalog asks for the name typed again when it takes other entries out", "TC7", sub("page", CAT_END + "   call $tk_confirm(sent, lines, '', res, cmsg)",
+                                                                                      CAT_END + "   typed.name = (if others # '' then pname else '')\n   call $tk_confirm(sent, lines, typed.name, res, cmsg)")),
+    ("the catalog box says again that the name is asked for", "TC7", sub("page", "change(others, @fm, ', ') : '.'\n", "change(others, @fm, ', ') : '.  That is why the name is asked for.'\n")),
     ("the option-word check is gone from pick.program", "TC8", sub("page", "   if index(kwords, ' ' : downcase(pname) : ' ', 1) > 0 or index(kwords, ' ' : downcase(pfile) : ' ', 1) > 0 then\n      msg = 'the name is a word the verbs read as an option (local, global, no.query ...), so no command can name it: rename the record first'\n      return\n   end\n", "")),
     ("the name check is gone from pick.program", "TC8", sub("page", "   fn = pfile\n   gosub check.name\n   ok1 = okname\n   fn = pname\n   gosub check.name\n", "   okname = @true\n   ok1 = @true\n")),
     ("decatalog accepts a name that begins with a prefix character", "TC8", sub("page", "if not(okname) or index('abcdefghijklmnopqrstuvwxyz0123456789', lid[1, 1], 1) = 0 or index(kwords, ' ' : downcase(lid) : ' ', 1) > 0 then", "if not(okname) then")),

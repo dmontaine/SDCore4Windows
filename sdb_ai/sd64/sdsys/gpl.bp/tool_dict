@@ -29,6 +29,7 @@
 * 9 Nov 26 dm  S.186: View > Mouse and Ctrl-O (the log of the commands run), the same on every page (the cases act:std.mouse and ctrl-o, through $tk_std).
 * 10 Nov 26 dm  S.205: F11 is no longer the filter's second key: a terminal keeps it for its own full screen, and / is the key the page shows.
 * 10 Nov 26 dm  S.138: a line longer than its box is wrapped at every width; it used to be cut at the reference width.
+* 29 Nov 26 dm  S.314, the owner: "drop the typed names" - D on an item and on an index runs on Run in its box; the id and the index name are not typed.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -43,10 +44,10 @@
 *
 *   WHAT IT CAN DO.  THE PAGE WRITES NOTHING (S.90 stage 3, 1 Nov 2026).  N makes an item: the page asks the id and checks it, and hands the terminal to the IDE on a NEW item (ide dict file id),
 *   which shows the dictionary form - the type, then the fields that type needs, each checked - and writes the record itself, with the account's dict-edit gate and the IDE's own questions.  E hands
-*   the terminal to the IDE on the item that is there (ide dict file item) in the same way.  D deletes the item with the DELETE verb, after its id is typed.  C compiles an I item with
+*   the terminal to the IDE on the item that is there (ide dict file item) in the same way.  D deletes the item with the DELETE verb, after a box.  C compiles an I item with
 *   COMPILE.DICT.  T tries the item on a record of the data file: the value ITYPE() gives for that record, which is what the query processor computes, and the same value converted and formatted as
 *   a query would print it.  In the indices pane N makes an index (CREATE.INDEX defines it, then BUILD.INDEX builds it, because an index that is not built finds nothing), B builds it again (BUILD.INDEX),
-*   D deletes it (DELETE.INDEX, after its name is typed) and L lists it in full (LIST.INDEX: it prints to the terminal, which is handed to the verb).  Every verb is the one the person could type,
+*   D deletes it (DELETE.INDEX, after a box) and L lists it in full (LIST.INDEX: it prints to the terminal, which is handed to the verb).  Every verb is the one the person could type,
 *   run through $tk_run after a box that shows the exact command and what it does; Cancel is the default.  An id or an index name with a character the page does not give to a command (a capital, a
 *   dollar, an at sign) is listed and described, and the verb for it is typed at the prompt.
 *
@@ -1100,7 +1101,7 @@ check.word:
    next cwq
    if okname then
       * a word the VOC holds as a keyword (all, no.query, detail, lptr, data, dict, local ...) is read by the verb as that keyword, whoever's item or index it is: DELETE DICT file ALL asks to
-      * delete every item and DELETE.INDEX file ALL removes every index, on a name the box and the typed name said was one
+      * delete every item and DELETE.INDEX file ALL removes every index, on a name the box said was one
       open 'VOC' to kwf then
          read kwr from kwf, cw then
             if upcase(kwr<1>[1, 1]) = 'K' then okname = @false
@@ -1190,7 +1191,7 @@ do.edit:
    gosub hand.over
    return
 
-* D: DELETE DICT file item, after a box and the item's id typed
+* D: DELETE DICT file item, after a box (S.314: Run is the one step)
 do.delete:
    if nis < 1 then return
    iid = iids<ishown<ci>>
@@ -1211,7 +1212,7 @@ do.delete:
    lines<-1> = 'Deletes the item ' : iid : ' from the dictionary of ' : fn : '.  A query that names it stops working; the records of the file are not touched.  Nothing can bring it back; a backup can.'
    gosub dict.access
    if dref # '' then lines<-1> = dref : '  The delete is expected to be refused.'
-   call $tk_confirm(sent, lines, iid, res, cmsg)
+   call $tk_confirm(sent, lines, '', res, cmsg)
    if res # 'run' then
       msg = cmsg
       return
@@ -1553,7 +1554,7 @@ do.build:
    gosub draw.all
    return
 
-* D: DELETE.INDEX file index, after a box and the index name typed
+* D: DELETE.INDEX file index, after a box (S.314: Run is the one step)
 do.delindex:
    if nx < 1 then return
    xn = downcase(xnames<cx>)
@@ -1573,7 +1574,7 @@ do.delindex:
    lines = ''
    lines<-1> = 'Deletes the index ' : xn : ' of ' : fn : '.  The records are not touched; queries on that field read every record again until an index is made.'
    lines<-1> = 'The file must not be open in another session: the verb says so and changes nothing if it is.'
-   call $tk_confirm(sent, lines, xn, res, cmsg)
+   call $tk_confirm(sent, lines, '', res, cmsg)
    if res # 'run' then
       msg = cmsg
       return

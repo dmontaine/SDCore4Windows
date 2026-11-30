@@ -3,7 +3,7 @@
 
     python3 /home/don/SDCoreProject/SDCore4Linux/sdb_ai/sd64/gplbld/test-toolgates-units.py [--selftest [--from=N]]
 
-TG18-TG20 (2 Nov 26, S.88 p5-U2b P10): Ctrl-Q asks before it drops a queue; the first of their mutants is M_P10 (39 since S.62 LC3 added two before it), so --selftest --from=39 runs only those.
+TG18-TG20 (2 Nov 26, S.88 p5-U2b P10): Ctrl-Q asks before it drops a queue; the first of their mutants is M_P10 (41 since S.314 added two before it, 29 Nov 26), so --selftest --from=41 runs only those.
 TG21 (17 Nov 26, from Linux 1557e270, S.62 LC3): the key sign-in column; TG15 holds the new layout (name 10 wide, 'susp' with no space before it) for nineteen cells.
 
 WHAT THIS IS, AND WHAT IT IS NOT.  It reads the page's BASIC as text, with comments removed.  ***IT RUNS NOTHING, SO IT CANNOT SAY THAT A CELL CHANGES OR THAT THE VERB ACCEPTS WHAT THE PAGE
@@ -73,9 +73,12 @@ def checks(raw):
     ck("TG2", "it opens the toolkit's base for the ADMINISTRATOR first (a refusal is shown and the program stops), before it reads anything or writes its audit line; the audit line is the only one and has no other kernel(K$AUDIT",
        0 < i_open < i_audit < i_read and re.search(r"call \$tk_open\('tool\.gates', 'admin', ctx, err\)\s*\n\s*if err # '' then\s*\n\s*display err\s*\n\s*stop\s*\n\s*end", pg) is not None and pg.count("K$AUDIT") == 1,
        "open %s, audit %s, read %s" % (i_open, i_audit, i_read))
-    ck("TG3", "it runs ONE command, modify.account, through $tk_run and nowhere else: one allow list, one call of $tk_run guarded by res = 'run', no execute, os.execute, perform or chain, and the page writes no file and deletes no record",
+    ck("TG3", "it runs ONE command, modify.account, through $tk_run and nowhere else: one allow list, one call of $tk_run guarded by res = 'run', no execute, os.execute, perform or chain, and the page writes no file and deletes no record; "
+       "(S.314) Run in the box is the one step: both boxes pass '' for the name and nothing sets typed",
        re.findall(r"\ballow = '([^']*)'", pg) == ["modify.account"] and pg.count("call $tk_run(allow, sent, out, stat, err)") == 1 and not re.search(r"^\s*(?:execute|os\.execute|perform|chain|write[uv]?|delete[uv]?|matwrite)\b", pg, re.M) and not re.search(r"\b(?:execute|perform)\s+[a-z']", pg)
-       and re.search(r"call \$tk_confirm\(sent, el, typed, res, cmsg\)\s*\n\s*if res = 'run' then\s*\n\s*call \$tk_run\(allow, sent, out, stat, err\)", pg) is not None)
+       and re.search(r"call \$tk_confirm\(sent, el, '', res, cmsg\)\s*\n\s*if res = 'run' then\s*\n\s*call \$tk_run\(allow, sent, out, stat, err\)", pg) is not None
+       and pg.count("call $tk_confirm(") == 2 and pg.count("call $tk_confirm(sent, el, '', res, cmsg)") == 1
+       and pg.count("call $tk_confirm(change(lq.sent, @fm, '; '), lq.lines, '', lq.res, lq.msg, ") == 1 and not re.search(r"\btyped\s*=", pg))
     mk = block(pg, "make.sentence")
     ck("TG4", "the sentence is 'modify.account ' + the account's name from the register + the words: a gate's own on or off word from the table, or one of the four route words; no other source of a word",
        "sent = 'modify.account ' : anm<av> : ' ' : trim(change(words, @fm, ' '))" in mk and mk.count("words<-1> =") == 2 and "words<-1> = (if aq<av, k> = 1 then gon<k> else goff<k>)" in mk and "words<-1> = rword" in mk
@@ -94,8 +97,10 @@ def checks(raw):
     th = block(pg, "tighten")
     ck("TG6", "T queues OFF (0) and only for a built gate that is off as delivered and on now, and not sh or os for an account that is not a person",
        "aq<av, k> = 0" in th and "gstat<k> = 'built' and gdef<k> = 'off' and ast<av, k> = 1" in th and "person.only = (gids<k> = 'sh' or gids<k> = 'os' or gids<k> = 'xfer')" in th and "not(person.only and aty<av> # 'USER')" in th and th.count("aq<av, k> =") == 1)
-    ck("TG7", "turning ON a gate that reaches beyond SD makes the box ask for the account's name (the flag comes from the table's beyond column, typed is the name, and it starts empty), and the order is check the needs, make the sentence, confirm, then run",
-       "typed = ''" in mk and "if gbey<k> = 1 then beyond = 1" in mk and re.search(r"if beyond then\s*\n[^\n]*\n\s*typed = anm<av>", mk) is not None and "gbey<k> = gi<TK.G.BEYOND>" in pg
+    ck("TG7", "turning ON a gate that reaches beyond SD is SAID in the box ('A gate that reaches beyond SD is being turned ON.'; the flag comes from the table's beyond column and starts 0) and, since S.314, "
+       "no name is asked (nothing in make.sentence names typed); the order is check the needs, make the sentence, confirm, then run",
+       "typed" not in mk and "beyond = 0" in mk and "if gbey<k> = 1 then beyond = 1" in mk and "gbey<k> = gi<TK.G.BEYOND>" in pg
+       and re.search(r"if beyond then\s*\n\s*el<-1> = 'A gate that reaches beyond SD is being turned ON\.'\s*\n\s*end", mk) is not None
        and 0 < pg.find("gosub check.needs") < pg.find("gosub make.sentence") < pg.find("call $tk_confirm(") < pg.find("call $tk_run("))
     ck("TG8", "a gate that is off as delivered being turned ON is said so, with the tighter choice", "if gdef<k> = 'off' then loosen = 1" in mk and "Leaving it off is the tighter choice" in mk and "if loosen then" in mk)
     ck("TG9", "ssh and api are one setting: the per-gate words skip both columns, and the pair of final states gives one of both, ssh, api or none, in that order of cases",
@@ -146,7 +151,7 @@ def checks(raw):
        la.count("call $tk_confirm(") == 1 and re.search(r"call \$tk_confirm\([^\n]*, '', lq\.res, lq\.msg, '[^']+', '&Run the changes,&Leave without them,&Cancel'\)", la) is not None
        and re.search(r"case lq\.res = 'alt'\s*\n\s*done = 1\s*\n\s*case lq\.res = 'run'\s*\n\s*gosub run\.all\s*\n\s*case 1\s*\n\s*msg = ", la) is not None
        and not re.search(r"\$tk_run|execute|aq<", la), la[-400:])
-    ck("TG20", "Run the changes runs nothing itself: run.all only hands each account with a queue to run.queue (R's own path: check.needs, the box, the name, $tk_run), once each by name, "
+    ck("TG20", "Run the changes runs nothing itself: run.all only hands each account with a queue to run.queue (R's own path: check.needs, the box, $tk_run), once each by name, "
                "and leaves only when no cell is queued afterwards; R's handler names the cursor's account before run.queue, which no longer reads the cursor",
        not re.search(r"\$tk_run|\$tk_confirm|execute|aq<", ra) and ra.count("gosub run.queue") == 1 and "lq.tried<-1> = anm<av>" in ra and "locate anm<lq.i> in lq.tried<1> setting lq.p else" in ra
        and re.search(r"case lq\.fail > 0\s*\n\s*msg = [^\n]*\n\s*case lq\.left = 0\s*\n\s*done = 1", ra) is not None and ra.find("gosub run.queue") < ra.find("lq.left = 0")
@@ -186,7 +191,9 @@ MUTANTS = [
     ("tighten queues ON", "TG5", sub("page", "         aq<av, k> = 0\n         n.q += 1", "         aq<av, k> = 1\n         n.q += 1")),
     ("tighten takes a gate that is on as delivered", "TG6", sub("page", "gstat<k> = 'built' and gdef<k> = 'off' and ast<av, k> = 1", "gstat<k> = 'built' and ast<av, k> = 1")),
     ("tighten queues sh for a group account", "TG6", sub("page", " and not(person.only and aty<av> # 'USER')", "")),
-    ("no name is asked for a gate that reaches beyond SD", "TG7", sub("page", "      typed = anm<av>\n   end\n   el<-1> = 'A running session", "      typed = ''\n   end\n   el<-1> = 'A running session")),
+    ("a name is asked again for a gate that reaches beyond SD (S.314)", "TG7", sub("page", "      el<-1> = 'A gate that reaches beyond SD is being turned ON.'\n", "      el<-1> = 'A gate that reaches beyond SD is being turned ON.'\n      typed = anm<av>\n")),
+    ("the box no longer says a gate reaches beyond SD (S.314)", "TG7", sub("page", "      el<-1> = 'A gate that reaches beyond SD is being turned ON.'\n", "")),
+    ("the box is given a name to type again (S.314)", "TG3", sub("page", "   call $tk_confirm(sent, el, '', res, cmsg)\n", "   call $tk_confirm(sent, el, anm<av>, res, cmsg)\n")),
     ("the beyond flag is read from the wrong column", "TG7", sub("page", "gbey<k> = gi<TK.G.BEYOND>", "gbey<k> = gi<TK.G.BEYOND - 1>")),
     ("the sentence is made before the needs are checked", "TG7", sub("page", "   gosub check.needs\n   if bad # '' then\n      msg = bad\n      return\n   end\n   gosub make.sentence", "   gosub make.sentence\n   gosub check.needs\n   if bad # '' then\n      msg = bad\n      return\n   end")),
     ("the delivered-off sentence is gone", "TG8", sub("page", "Leaving it off is the tighter choice", "Leaving it off is the other choice")),

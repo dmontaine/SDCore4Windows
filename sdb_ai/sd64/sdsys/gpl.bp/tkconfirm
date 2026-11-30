@@ -5,13 +5,14 @@
 *
 * START-HISTORY:
 * 3 Nov 26 dm  New (S.130).
+* 29 Nov 26 dm  S.314: no name is typed any more; typed is ignored (still an argument, so a program's seven-argument call is unchanged) and res is never 'wrong'.
 * END-HISTORY
 *
 * START-DESCRIPTION:
 *
 *   call !tkconfirm(sentence, lines, typed, res, msg, boxtitle, btns)       ALWAYS SEVEN ARGUMENTS: a call with fewer stops with "Argument count mismatch" (pad with '')
 *
-*   As $tk_confirm: the sentence wrapped at spaces and never altered, the explanation under it, a name to type when typed is not null, res 'run', 'cancel' or 'wrong'.
+*   As $tk_confirm: the sentence wrapped at spaces and never altered, the explanation under it, res 'run' or 'cancel'.  typed is ignored (S.314): Run is the one step.
 *   THE DEFAULT BUTTON IS CANCEL.  It runs nothing and changes nothing: the program runs its own command when res is 'run'.
 *
 * END-DESCRIPTION

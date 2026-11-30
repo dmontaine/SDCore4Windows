@@ -120,9 +120,11 @@ def checks(raw):
        inorder(block(pg, "dict.access"), "open 'DICT', fn to dv2 then", "dpath = fileinfo(dv2, FL$PATH)", "close dv2", "if not(kernel(K$EDIT.OK, dpath)) then dref = edit_msg(kernel(K$EDIT.KIND, dpath))")
        and "The delete is expected to be refused" in raw["page"], "")
     de = block(pg, "do.delete")
-    ck("TD9", "DELETE is the DELETE verb on the dictionary (delete dict FILE ITEM), built from the item's id and the file's name after both passed the name check, behind the box with the ID TYPED, and nothing is sent unless the box answered Run",
-       "sent = 'delete dict ' : fn : ' ' : iid" in de and "iid = iids<ishown<ci>>" in de and de.count("gosub check.word") == 2 and de.find("gosub check.word") < de.find("sent = ")
-       and "call $tk_confirm(sent, lines, iid, res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent" in de, "")
+    # S.314, 29 Nov 2026 (the owner: "drop the typed names"): TD9 and TD13 hold that no id or index name is typed - Run in the box is the one step, and every box of the page passes ''.
+    ck("TD9", "DELETE is the DELETE verb on the dictionary (delete dict FILE ITEM), built from the item's id and the file's name after both passed the name check, behind the box with NO ID TYPED (S.314: the typed argument is '', in every box of the page), and nothing is sent unless the box answered Run",
+       "sent = 'delete dict ' : fn : ' ' : iid" in de and "iid = iids<ishown<ci>>" in de and de.count("gosub check.word") == 2 and 0 <= de.find("gosub check.word") < de.find("sent = ") < de.find("call $tk_confirm")
+       and "call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent" in de
+       and len(re.findall(r"call \$tk_confirm\(", pg)) == pg.count("call $tk_confirm(sent, lines, '', res, cmsg)"), "")
     co = block(pg, "do.compile")
     ck("TD10", "COMPILE is the COMPILE.DICT verb on an I item only (a C item is refused by the verb itself, message 12998, an A or S item by message 12943; any other type is refused with the reason before a box), built from names that passed the name check, behind the box, and nothing is sent unless it answered Run",
        "if index(' I ', ' ' : ma<1, 1> : ' ', 1) = 0 then" in co and "sent = 'compile.dict ' : fn : ' ' : iid" in co and co.count("gosub check.word") == 2
@@ -137,10 +139,10 @@ def checks(raw):
     bu = block(pg, "do.build")
     di = block(pg, "do.delindex")
     li = block(pg, "do.listindex")
-    ck("TD13", "the index verbs: CREATE.INDEX FILE ITEM, then BUILD.INDEX FILE ITEM when that worked (the item picked from the list of the dictionary's own items whose id passed the name check; one that already has an index is refused), BUILD.INDEX FILE INDEX, DELETE.INDEX FILE INDEX (behind the box with the NAME TYPED), and LIST.INDEX FILE INDEX DETAIL handed over; every name passed the name check",
+    ck("TD13", "the index verbs: CREATE.INDEX FILE ITEM, then BUILD.INDEX FILE ITEM when that worked (the item picked from the list of the dictionary's own items whose id passed the name check; one that already has an index is refused), BUILD.INDEX FILE INDEX, DELETE.INDEX FILE INDEX (behind the box with NO NAME TYPED, S.314), and LIST.INDEX FILE INDEX DETAIL handed over; every name passed the name check",
        "sent = 'create.index ' : fn : ' ' : iid" in nx and "screen pick cand.v title 'Index which item?'" in nx and "if okname then\n            cand<-1> = iids<q>" in nx and "already has an index" in nx
        and "sent = 'build.index ' : fn : ' ' : xn" in bu and bu.count("gosub check.word") == 2 and "sent = 'delete.index ' : fn : ' ' : xn" in di and di.count("gosub check.word") == 2
-       and "call $tk_confirm(sent, lines, xn, res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent" in di
+       and "call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent" in di and 0 <= di.find("gosub check.word") < di.find("sent = ") < di.find("call $tk_confirm")
        and "sent = 'list.index ' : fn : ' ' : xn : ' detail'" in li and li.count("gosub check.word") == 2 and "gosub hand.over" in li
        and all(inorder(b, "call $tk_confirm(sent, lines,", "if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent") for b in (nx, bu, di))
        and all(inorder(b, "xn = downcase(xnames<cx>)", "cw = xn", "gosub check.word") for b in (bu, di, li)), "")
@@ -215,6 +217,9 @@ def setkey(key, val):
     return f
 
 
+DEL_END = "if dref # '' then lines<-1> = dref : '  The delete is expected to be refused.'\n"
+DIX_END = "until an index is made.'\n   lines<-1> = 'The file must not be open in another session: the verb says so and changes nothing if it is.'\n"
+
 MUTANTS = [
     ("a VOC keyword is given to a verb as an id", "TD30", sub("page", "            if upcase(kwr<1>[1, 1]) = 'K' then okname = @false\n", "            if 0 then okname = @false\n")),
     ("the VOC is not read for keywords", "TD30", sub("page", "      open 'VOC' to kwf then\n", "      open 'VOC' to kwf else null\n      if 0 then\n")),
@@ -237,8 +242,10 @@ MUTANTS = [
     ("an id may be asked about a number", "TD22", sub("page", "      case vk = 'id'\n", "      case vk = 'num'\n         vok = 1\n      case vk = 'id'\n")),
     ("the box for DELETE does not say that the delete will be refused", "TD8", sub("page", "'  The delete is expected to be refused.'", "'  ok'")),
     ("the dictionary's answer is not asked of the open file's path", "TD8", sub("page", "if not(kernel(K$EDIT.OK, dpath)) then dref = edit_msg(kernel(K$EDIT.KIND, dpath))", "if not(kernel(K$DICT.EDIT, -1)) then dref = edit_msg(2)")),
-    ("DELETE does not ask for the id", "TD9", sub("page", "call $tk_confirm(sent, lines, iid, res, cmsg)", "call $tk_confirm(sent, lines, '', res, cmsg)")),
-    ("DELETE runs whatever the box answered", "TD9", sub("page", "   call $tk_confirm(sent, lines, iid, res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent", "   call $tk_confirm(sent, lines, iid, res, cmsg)\n   gosub run.sent")),
+    # S.314, 29 Nov 2026: the TD9 and TD13 mutants bring a typed id or index name back; each must be caught.
+    ("DELETE asks for the id typed again", "TD9", sub("page", DEL_END + "   call $tk_confirm(sent, lines, '', res, cmsg)", DEL_END + "   call $tk_confirm(sent, lines, iid, res, cmsg)")),
+    ("COMPILE asks for the id typed", "TD9", sub("page", "so this only finds a mistake in the expression earlier.'\n   call $tk_confirm(sent, lines, '', res, cmsg)", "so this only finds a mistake in the expression earlier.'\n   call $tk_confirm(sent, lines, iid, res, cmsg)")),
+    ("DELETE runs whatever the box answered", "TD9", sub("page", DEL_END + "   call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent", DEL_END + "   call $tk_confirm(sent, lines, '', res, cmsg)\n   gosub run.sent")),
     ("DELETE does not check the id", "TD9", sub("page", "do.delete:\n   if nis < 1 then return\n   iid = iids<ishown<ci>>\n   cw = iid\n   gosub check.word\n   if not(okname) then\n      msg = 'this id is not given to a command by the page (a character it does not pass, or an SD keyword): type  delete dict ' : fn : ' ' : iid : '  at the prompt'\n      return\n   end\n",
                                                   "do.delete:\n   if nis < 1 then return\n   iid = iids<ishown<ci>>\n")),
     ("DELETE takes the id from the neighbour", "TD9", sub("page", "do.delete:\n   if nis < 1 then return\n   iid = iids<ishown<ci>>", "do.delete:\n   if nis < 1 then return\n   iid = iids<ishown<ci + 1>>")),
@@ -257,7 +264,7 @@ MUTANTS = [
     ("an item that is no data is offered for an index", "TD13", sub("page", "         if okname then\n            cand<-1> = iids<q>", "         if 1 then\n            cand<-1> = iids<q>")),
     ("BUILD.INDEX runs whatever the box answered", "TD13", sub("page", "   call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub run.sent\n   gosub read.indices\n   gosub draw.all\n   return\n\n* D: DELETE.INDEX", "   call $tk_confirm(sent, lines, '', res, cmsg)\n   gosub run.sent\n   gosub read.indices\n   gosub draw.all\n   return\n\n* D: DELETE.INDEX")),
     ("DELETE.INDEX gives the name as it is stored", "TD13", sub("page", "do.delindex:\n   if nx < 1 then return\n   xn = downcase(xnames<cx>)", "do.delindex:\n   if nx < 1 then return\n   xn = xnames<cx>")),
-    ("DELETE.INDEX does not ask for the name", "TD13", sub("page", "call $tk_confirm(sent, lines, xn, res, cmsg)", "call $tk_confirm(sent, lines, '', res, cmsg)")),
+    ("DELETE.INDEX asks for the name typed again", "TD13", sub("page", DIX_END + "   call $tk_confirm(sent, lines, '', res, cmsg)", DIX_END + "   call $tk_confirm(sent, lines, xn, res, cmsg)")),
     ("DELETE.INDEX is run for all", "TD13", sub("page", "sent = 'delete.index ' : fn : ' ' : xn", "sent = 'delete.index ' : fn : ' all'")),
     ("LIST.INDEX is run without detail", "TD13", sub("page", "sent = 'list.index ' : fn : ' ' : xn : ' detail'", "sent = 'list.index ' : fn : ' ' : xn")),
     ("the name list lets a dollar through", "TD14", sub("page", "good = 'abcdefghijklmnopqrstuvwxyz0123456789._-'", "good = 'abcdefghijklmnopqrstuvwxyz0123456789._-$'")),

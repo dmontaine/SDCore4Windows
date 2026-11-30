@@ -6,7 +6,7 @@
 WHAT THIS IS, AND WHAT IT IS NOT.  It reads the page's BASIC as text, with comments removed.  ***IT RUNS NOTHING, SO IT CANNOT SAY THAT AN ENTRY IS DELETED OR THAT THE IDE OPENS***: that is
 `sandbox-tool-voc.py` (a private SD, ordinary sessions on a pseudo-terminal, the VOC read back by a separate session as the evidence).  What a text check is for: the properties that make the
 page a FRONT END for an account holder - it is a USER app, it opens the base before it reads anything, it WRITES NOTHING ITSELF (an entry is changed by the IDE or by the DELETE verb, whose
-checks, including the kernel's voc-edit rule, are the wall), the one command it runs through $tk_run is DELETE on the VOC after a box and the id typed, the terminal is handed over only to the IDE
+checks, including the kernel's voc-edit rule, are the wall), the one command it runs through $tk_run is DELETE on the VOC after a box answered Run (S.314: no id is typed), the terminal is handed over only to the IDE
 on an id that passed the same character check, and what it classifies is read from the VOC and NEWVOC and nowhere else.
 
 --selftest breaks each invariant in the way an edit plausibly would and requires a check to notice; a mutant that nothing catches is a failure of the self-test.
@@ -100,9 +100,11 @@ def checks(raw):
        not re.search(r"^\s*(write|writev|writet|delete|clearfile|osdelete|oswrite|rename|logto)\b", code, re.M) and pg.count("open 'VOC' to vocf then") == 1 and pg.count("open 'VOC' to vf2 then") == 1, "")
     de = block(pg, "do.delete")
     ed = block(pg, "do.edit")
-    ck("TV5", "DELETE asks for the id typed, runs only when the box answers Run, builds the sentence 'delete voc ' + the id after the id passed the character check, and reads the VOC again after",
-       "sent = 'delete voc ' : vid" in de and "call $tk_confirm(sent, lines, vid, res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   call $tk_run(allow, sent, out, stat, rerr)" in de
-       and de.find("gosub check.name") < de.find("call $tk_confirm") < de.find("call $tk_run") < de.find("gosub read.all"), "")
+    # S.314, 29 Nov 2026 (the owner: "drop the typed names"): TV5 holds that no id is typed - Run in the box is the one step.
+    ck("TV5", "S.314: DELETE asks no id typed (the box's typed argument is '', the page's one box), runs only when the box answers Run, builds the sentence 'delete voc ' + the id after the id passed the character check, and reads the VOC again after",
+       "sent = 'delete voc ' : vid" in de and "call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   call $tk_run(allow, sent, out, stat, rerr)" in de
+       and len(re.findall(r"call \$tk_confirm\(", pg)) == 1
+       and 0 <= de.find("gosub check.name") < de.find("call $tk_confirm") < de.find("call $tk_run") < de.find("gosub read.all"), "")
     ck("TV6", "EDIT hands the terminal to the IDE on 'ide voc ' + the id (S.88 stage C; it was SED), only after the same character check, and the page is taken again (its layout declared again for the window as it is) and the VOC read again afterwards",
        "sent = 'ide voc ' : vid" in ed and "gosub declare.layout" in block(pg, "hand.over") and ed.find("gosub check.name") < ed.find("gosub hand.over") and "call $tk_close(ctx)" in block(pg, "hand.over") and "call $tk_open('tool.voc', '', ctx, err)" in block(pg, "hand.over")
        and block(pg, "hand.over").find("execute sent") > block(pg, "hand.over").find("call $tk_close(ctx)") and "gosub read.all" in block(pg, "hand.over"), "")
@@ -173,8 +175,9 @@ MUTANTS = [
     ("the page runs a second command with execute", "TV3", sub("page", "   crt\n   crt sysmsg(12870) :", "   execute 'who'\n   crt\n   crt sysmsg(12870) :")),
     ("the page writes a record", "TV4", sub("page", "   ttl = 'The VOC of ' : @who\n", "   ttl = 'The VOC of ' : @who\n   write 'x' on vocx, 'y'\n")),
     ("the page deletes a record itself", "TV4", sub("page", "   ttl = 'The VOC of ' : @who\n", "   ttl = 'The VOC of ' : @who\n   delete vocx, 'y'\n")),
-    ("delete does not ask for the id typed", "TV5", sub("page", "call $tk_confirm(sent, lines, vid, res, cmsg)", "call $tk_confirm(sent, lines, '', res, cmsg)")),
-    ("delete runs whatever the box answered", "TV5", sub("page", "   call $tk_confirm(sent, lines, vid, res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   call $tk_run(allow, sent, out, stat, rerr)", "   call $tk_confirm(sent, lines, vid, res, cmsg)\n   call $tk_run(allow, sent, out, stat, rerr)")),
+    # S.314, 29 Nov 2026: the TV5 mutant brings the typed id back; it must be caught.
+    ("delete asks for the id typed again", "TV5", sub("page", "call $tk_confirm(sent, lines, '', res, cmsg)", "call $tk_confirm(sent, lines, vid, res, cmsg)")),
+    ("delete runs whatever the box answered", "TV5", sub("page", "   call $tk_confirm(sent, lines, '', res, cmsg)\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   call $tk_run(allow, sent, out, stat, rerr)", "   call $tk_confirm(sent, lines, '', res, cmsg)\n   call $tk_run(allow, sent, out, stat, rerr)")),
     ("delete takes the id from the neighbour", "TV5", sub("page", "   sent = 'delete voc ' : vid", "   sent = 'delete voc ' : shown<ci + 1>")),
     ("the hand-over does not lay the new context out", "TV6", sub("page", "   gosub declare.layout                                         ;* the new context", "   null                                                         ;* the new context")),
     ("edit opens another record", "TV6", sub("page", "sent = 'ide voc ' : vid", "sent = 'ide voc ' : filt")),

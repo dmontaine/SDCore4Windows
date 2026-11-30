@@ -135,6 +135,12 @@ def ordered(text, *needles):
     return True
 
 
+def no_name_typed(t):
+    """29 Nov 26 (S.314, the owner: "drop the typed names"): the page has a $tk_confirm call and every one passes '' as typed - Run in the box is the one step, no name is asked"""
+    calls = re.findall(r"call \$tk_confirm\(([^,()]*), ([^,()]*), ([^,()]*),", t)
+    return bool(calls) and all(c[2].strip() == "''" for c in calls) and len(calls) == t.count("call $tk_confirm(")
+
+
 def checks(s):
     rows = []
 
@@ -241,36 +247,37 @@ def checks(s):
     tcf = strip(s["tool_config"])
     ck("P17g tool.config: a [?] at the end of the first box, F1 and ? and a click show its help, it runs only set.config (one allow list, since 26 Oct 26, S.75 A6) through $tk_run behind the confirm box, and it wraps with $tk_wrap",
        "call $tk_help('mark', mk.x, mk.y, 0, 0)" in tcf and "case nm = 'f1' or nm = '?'\n         call $tk_help('box', 'tool.config.page', hm, 0, 0)" in tcf and "call $tk_help('hit', mev, mk.x, mk.y, hit.m)" in tcf
-       and "allow = 'set.config'" in tcf and tcf.count("allow = ") == 1 and "call $tk_run(allow, sent, out, stat, err)" in tcf and "call $tk_confirm(sent, el, typed, res, cmsg)" in tcf
+       and "allow = 'set.config'" in tcf and tcf.count("allow = ") == 1 and "call $tk_run(allow, sent, out, stat, err)" in tcf and "call $tk_confirm(sent, el, '', res, cmsg)" in tcf and no_name_typed(tcf)   # S.314: no name typed
        and "tool.config.page" in hts and "call $tk_wrap(ptext<i>, tw, pieces)" in tcf and "rest[cut" not in tcf)
 
     tbk = strip(s["tool_backups"])
     ck("P17h tool.backups: a [?] at the end of the first box, F1 and ? and a click show its help, it runs only backup.account, restore.account and set.backup.directory (through $tk_runx), and the box is $tk_confirm's",
        "call $tk_help('mark', mk.x, mk.y, 0, 0)" in tbk and "case nm = 'f1' or nm = '?'\n         call $tk_help('box', 'tool.backups.page', hm, 0, 0)" in tbk and "call $tk_help('hit', mev, mk.x, mk.y, hit.m)" in tbk
-       and "allow = 'backup.account restore.account set.backup.directory'" in tbk and tbk.count("allow = ") == 1 and "tool.backups.page" in hts and "call $tk_confirm(sent, el, typed, res, cmsg)" in tbk and "call $tk_runx(allow, sent, out, stat, err)" in tbk)
+       and "allow = 'backup.account restore.account set.backup.directory'" in tbk and tbk.count("allow = ") == 1 and "tool.backups.page" in hts and "call $tk_confirm(sent, el, '', res, cmsg)" in tbk and no_name_typed(tbk) and "call $tk_runx(allow, sent, out, stat, err)" in tbk)
 
     tac = strip(s["tool_accounts"])
     ck("P17i tool.accounts: a [?] at the end of the first box, F1 and ? and a click show its help, it runs only modify.account, create.account and (since 15 Nov 26, S.244 (4), with no.query after its own dialog) delete.account through the routines (create.account user is the box's terminal hand-over), and wraps with $tk_wrap",
        "call $tk_help('mark', top.x + top.w - 5, top.y + 1, 0, 0)" in tac and "case nm = 'f1' or nm = '?'\n         call $tk_help('box', 'tool.accounts.page', hm, 0, 0)" in tac and "call $tk_help('hit', mev, top.x + top.w - 5, top.y + 1, hit.m)" in tac
-       and "allow = 'modify.account create.account delete.account'" in tac and tac.count("allow = ") == 1 and "tool.accounts.page" in hts and "call $tk_confirm(sent, el, typed, res, cmsg)" in tac and "call $tk_wrap(ln.s, dtw, pieces)" in tac and "rest[cut" not in tac)
+       and "allow = 'modify.account create.account delete.account'" in tac and tac.count("allow = ") == 1 and "tool.accounts.page" in hts and "call $tk_confirm(sent, el, '', res, cmsg)" in tac and no_name_typed(tac) and "call $tk_wrap(ln.s, dtw, pieces)" in tac and "rest[cut" not in tac)
 
     trm = strip(s["tool_remote"])
     # 13 Nov 26 Windows: remote.sdsys is back (the remote administration view, RELEASE_1.1 202), so the allow list is Linux's four again.
     # 18 Nov 26 (RELEASE_1.1 339, Linux S.267): and local.sdsys, the fifth (the two fields Local ssh users and Local API users).
     ck("P17j tool.remote: a [?] at the end of the first box, F1 and ? and a click show its help, it runs only remote.api, remote.ssh, delete.server and remote.sdsys through the routine (set.server and remote.sdsys on are the verb's on the terminal), and wraps with $tk_wrap",
        "call $tk_help('mark', mk.x, mk.y, 0, 0)" in trm and "case nm = 'f1' or nm = '?'\n         call $tk_help('box', 'tool.remote.page', hm, 0, 0)" in trm and "call $tk_help('hit', mev, mk.x, mk.y, hit.m)" in trm
-       and "allow = 'remote.api remote.ssh delete.server remote.sdsys local.sdsys'" in trm and trm.count("allow = ") == 1 and "tool.remote.page" in hts and "call $tk_confirm(sent, el, typed, res, cmsg)" in trm and "call $tk_wrap(lines<i>, tw, pieces)" in trm and "rest[cut" not in trm)
+       and "allow = 'remote.api remote.ssh delete.server remote.sdsys local.sdsys'" in trm and trm.count("allow = ") == 1 and "tool.remote.page" in hts and "call $tk_confirm(sent, el, '', res, cmsg)" in trm and no_name_typed(trm) and "call $tk_wrap(lines<i>, tw, pieces)" in trm and "rest[cut" not in trm)
 
     tfl = strip(s["tool_files"])
-    ck("P17k tool.files: a [?] at the end of the first box, F1 and ? and a click show its help, it runs only create.file, clear.file and delete.file through $tk_run and hands the terminal to analyze.file, list.index and list.triggers only, and Clear and Delete ask for the file's name typed",
+    # 29 Nov 26 (S.314, the owner: "drop the typed names"): P17g-P17l hold that every confirm box of these pages passes '' as typed and no page text asks for a name typed
+    ck("P17k tool.files: a [?] at the end of the first box, F1 and ? and a click show its help, it runs only create.file, clear.file and delete.file through $tk_run and hands the terminal to analyze.file, list.index and list.triggers only, and Make, Clear and Delete each run on Run in their box, no name typed (S.314)",
        "call $tk_help('mark', lx + lw - 5, ly + 1, 0, 0)" in tfl and "case nm = 'f1' or nm = '?'\n         call $tk_help('box', 'tool.files.page', hm, 0, 0)" in tfl and "call $tk_help('hit', mev, lx + lw - 5, ly + 1, hit.m)" in tfl
        and "   allow = 'create.file clear.file delete.file'" in tfl and "show.allow = 'analyze.file list.index list.triggers'" in tfl and tfl.count("allow = ") == 2 and "tool.files.page" in hts
-       and tfl.count("call $tk_confirm(sent, lines, fn, res, cmsg)") == 2 and "call $tk_confirm(sent, lines, '', res, cmsg)" in tfl and "call $tk_run(allow, sent, out, stat, rerr)" in tfl)
+       and tfl.count("call $tk_confirm(sent, lines, '', res, cmsg)") == 3 and no_name_typed(tfl) and "name, typed" not in tfl and "call $tk_run(allow, sent, out, stat, rerr)" in tfl)
 
     tvc = strip(s["tool_voc"])
-    ck("P17l tool.voc: a [?] at the end of the first box, F1 and ? and a click show its help, it runs only delete through $tk_run after a box that asks the entry's id typed, and hands the terminal to nothing but ide voc <id> of an id that passed the character check",
+    ck("P17l tool.voc: a [?] at the end of the first box, F1 and ? and a click show its help, it runs only delete through $tk_run after a box whose Run is the one step (no id typed, S.314), and hands the terminal to nothing but ide voc <id> of an id that passed the character check",
        "call $tk_help('mark', lx + lw - 5, ly + 1, 0, 0)" in tvc and "call $tk_help('box', 'tool.voc.page', hm, 0, 0)" in tvc and "call $tk_help('hit', mev, lx + lw - 5, ly + 1, hit.m)" in tvc
-       and "   allow = 'delete'" in tvc and tvc.count("allow = ") == 1 and "tool.voc.page" in hts and tvc.count("call $tk_confirm(sent, lines, vid, res, cmsg)") == 1
+       and "   allow = 'delete'" in tvc and tvc.count("allow = ") == 1 and "tool.voc.page" in hts and tvc.count("call $tk_confirm(sent, lines, '', res, cmsg)") == 1 and no_name_typed(tvc)
        and "call $tk_run(allow, sent, out, stat, rerr)" in tvc and tvc.count("execute sent") == 1 and "sent = 'ide voc ' : vid" in tvc, "")
 
     tdi, tqy, tbl, tcg, tts = (strip(s["tool_" + a]) for a in ("dict", "query", "bulk", "catalog", "test"))
@@ -390,9 +397,13 @@ MUTANTS = [
     ("tool.test loses its [?]", "tool_test", "   call $tk_help('mark', lx + lw - 5, ly + 1, 0, 0)\n", ""),
     ("tool.voc loses its [?]", "tool_voc", "   call $tk_help('mark', lx + lw - 5, ly + 1, 0, 0)\n", ""),
     ("tool.voc can run another command", "tool_voc", "   allow = 'delete'", "   allow = 'delete sh'"),
-    ("tool.voc deletes without asking for the id", "tool_voc", "   call $tk_confirm(sent, lines, vid, res, cmsg)", "   call $tk_confirm(sent, lines, '', res, cmsg)"),
-    ("tool.files deletes without asking for the name", "tool_files", "   sent = 'delete.file ' : fn : ' no.query'\n   lines = 'Deletes the file ' : fn : ', its dictionary and its VOC entry.  Nothing can bring them back; a backup can.'\n   call $tk_confirm(sent, lines, fn, res, cmsg)",
-     "   sent = 'delete.file ' : fn : ' no.query'\n   lines = 'Deletes the file ' : fn : ', its dictionary and its VOC entry.  Nothing can bring them back; a backup can.'\n   call $tk_confirm(sent, lines, '', res, cmsg)"),
+    # 29 Nov 26 (S.314): the mutants that took the name step away are replaced by ones that bring it back
+    ("tool.voc asks for the id typed again (S.314)", "tool_voc", "   call $tk_confirm(sent, lines, '', res, cmsg)", "   call $tk_confirm(sent, lines, vid, res, cmsg)"),
+    ("tool.files asks for the name typed at Delete again (S.314)", "tool_files", "   sent = 'delete.file ' : fn : ' no.query'\n   lines = 'Deletes the file ' : fn : ', its dictionary and its VOC entry.  Nothing can bring them back; a backup can.'\n   call $tk_confirm(sent, lines, '', res, cmsg)",
+     "   sent = 'delete.file ' : fn : ' no.query'\n   lines = 'Deletes the file ' : fn : ', its dictionary and its VOC entry.  Nothing can bring them back; a backup can.'\n   call $tk_confirm(sent, lines, fn, res, cmsg)"),
+    ("tool.files says Clear and Delete ask for the name typed again (S.314)", "tool_files", "Clear and Delete ask in a box first.", "Clear and Delete ask for the file's name, typed."),
+    ("tool.accounts asks for the account's name typed at delete again (S.314)", "tool_accounts", "call $tk_confirm(sent, dl.note, '', res, cmsg)", "call $tk_confirm(sent, dl.note, an, res, cmsg)"),
+    ("tool.config asks for a name typed again (S.314)", "tool_config", "call $tk_confirm(sent, el, '', res, cmsg)", "call $tk_confirm(sent, el, typed, res, cmsg)"),
     ("tool.remote loses its [?]", "tool_remote", "   call $tk_help('mark', mk.x, mk.y, 0, 0)\n", ""),
     ("tool.remote calls $tk_help with too few arguments", "tool_remote", "      case nm = 'f1' or nm = '?'\n         call $tk_help('box', 'tool.remote.page', hm, 0, 0)", "      case nm = 'f1' or nm = '?'\n         call $tk_help('box', 'tool.remote.page', hm)"),
     ("tool.remote can run another command", "tool_remote", "allow = 'remote.api remote.ssh delete.server remote.sdsys local.sdsys'", "allow = 'remote.api remote.ssh delete.server remote.sdsys local.sdsys sh'"),

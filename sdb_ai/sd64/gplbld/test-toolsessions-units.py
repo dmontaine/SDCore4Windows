@@ -83,14 +83,18 @@ def checks(raw):
        "open %s, audit %s, listu %s" % (i_open, i_audit, i_listu))
     ck("SS3", "it runs THREE commands, logout, unlock and inhibit.login, through $tk_run and nowhere else: one allow list, three calls of $tk_run, each directly after a confirm box and guarded by res = 'run'; no execute, perform, chain, write or delete",
        re.findall(r"\ballow = '([^']*)'", pg) == ["logout unlock inhibit.login"] and pg.count("call $tk_run(allow, sent, out, stat, err)") == 3
-       and len(re.findall(r"call \$tk_confirm\(sent, el, (?:typed|notyped), res, cmsg\)\s*\n\s*if res = 'run' then\s*\n\s*call \$tk_run\(allow, sent, out, stat, err\)", pg)) == 3
+       and len(re.findall(r"call \$tk_confirm\(sent, el, notyped, res, cmsg\)\s*\n\s*if res = 'run' then\s*\n\s*call \$tk_run\(allow, sent, out, stat, err\)", pg)) == 3
        and not re.search(r"^\s*(?:execute|os\.execute|perform|chain|write[uv]?|delete[uv]?|matwrite[u]?|openseq|openpath|writeseq)\b", pg, re.M),
        "run %d" % pg.count("call $tk_run("))
     lo = block(pg, "do.logout")
     i_own = lo.find("if uid = @userno then")
     i_sent = lo.find("sent = 'logout ' : uid")
-    ck("SS4", "LOGOUT: the session you are in is refused BEFORE the sentence is built, and a session whose logout is pending is NOT refused (asking again is how a dead one is cleared); the sentence is 'logout ' + the user number read from the list; the number is typed again (typed = uid)",
-       0 < i_own < i_sent and lo.count("sent = ") == 1 and "typed = uid" in lo and "uid = v<1, 1>" in lo and "call $tk_confirm(sent, el, typed, res, cmsg)" in lo and "USR$LOGOUT" not in lo
+    # 29 Nov 26 (S.314, the owner: "drop the typed names"): the number is no longer typed again; the box is given notyped, which is '' once at the top and never set again.
+    nty = [x.strip() for x in re.findall(r"^\s*notyped\s*=\s*(.*)$", pg, re.M)]
+    ck("SS4", "LOGOUT: the session you are in is refused BEFORE the sentence is built, and a session whose logout is pending is NOT refused (asking again is how a dead one is cleared); the sentence is 'logout ' + the user number read from the list; "
+       "S.314: Run in the box is the one step - the box is given notyped (set once, to '') and nothing in the page is called typed, so the number is not typed again",
+       0 < i_own < i_sent and lo.count("sent = ") == 1 and nty == ["''"] and not re.search(r"\btyped\b", pg) and "uid = v<1, 1>" in lo
+       and 0 < i_sent < lo.find("call $tk_confirm(sent, el, notyped, res, cmsg)") and lo.count("call $tk_confirm(") == 1 and "USR$LOGOUT" not in lo
        and re.search(r"if uid = @userno then\s*\n\s*msg = '[^']*'\s*\n\s*return\s*\n\s*end", lo) is not None, "%s %s" % (i_own, i_sent))
     us = block(pg, "unlock.sentence")
     ck("SS5", "UNLOCK: a waiting row is refused; the file number and the user number must be numbers the verb takes (1 to 4 and 1 to 5 digits); a file lock is 'filelock'; a record lock carries the record id only after plain.word; the words come from the lock read",
@@ -185,7 +189,9 @@ MUTANTS = [
     ("the page writes a file", "SS3", sub("page", "   notyped = ''", "   notyped = ''\n   write 'x' to acc.f, 'y'")),
     ("the session you are in can be logged out", "SS4", sub("page", "   if uid = @userno then\n      msg = 'that is the session you are in; Ctrl-Q leaves the page'\n      return\n   end\n", "")),
     ("a pending logout is refused (a dead session could then never be cleared)", "SS4", sub("page", "   if uid = @userno then\n      msg = 'that is the session you are in; Ctrl-Q leaves the page'\n      return\n   end\n", "   if uid = @userno then\n      msg = 'that is the session you are in; Ctrl-Q leaves the page'\n      return\n   end\n   if bitand(v<1, 4>, USR$LOGOUT) then\n      msg = 'pending'\n      return\n   end\n")),
-    ("the number is not typed again", "SS4", sub("page", "   typed = uid\n", "   typed = ''\n")),
+    # 29 Nov 26 (S.314): the mutant that took the typed number away became mutants that bring it back
+    ("the number is typed again", "SS4", sub("page", "   call $tk_confirm(sent, el, notyped, res, cmsg)\n   if res = 'run' then\n      call $tk_run(allow, sent, out, stat, err)\n      if err # '' then", "   typed = uid\n   call $tk_confirm(sent, el, typed, res, cmsg)\n   if res = 'run' then\n      call $tk_run(allow, sent, out, stat, err)\n      if err # '' then")),
+    ("notyped is made a name to type", "SS4", sub("page", "   notyped = ''", "   notyped = 'yes'")),
     ("logout takes the cursor's number from the wrong place", "SS4", sub("page", "   uid = v<1, 1>\n   if uid = @userno then", "   uid = v<1, 2>\n   if uid = @userno then")),
     ("a waiting row can be unlocked", "SS5", sub("page", "      case utyp = 'WAIT'\n         uwhy = 'A waiting row is not a lock.'", "      case @false\n         uwhy = 'A waiting row is not a lock.'")),
     ("a file lock is released as a record", "SS5", sub("page", "usent = 'unlock file ' : ufile : ' user ' : uuser : ' filelock'", "usent = 'unlock file ' : ufile : ' user ' : uuser : ' all'")),

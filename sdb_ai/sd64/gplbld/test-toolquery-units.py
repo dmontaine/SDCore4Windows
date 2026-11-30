@@ -175,21 +175,24 @@ def checks(raw):
     dl = [d.strip() for d in re.findall(r"^\s*delete\s[^\n]*", code, re.M)]
     opens = [o.strip() for o in re.findall(r"^\s*open\s+(.*?)\s+to\s+\w+", pg, re.M)]
     allowed = {"'VOC'", "pfn", "'DICT', pfn", "'DICT', fname", "'&queries&'"}
+    # 29 Nov 26: S.314, the owner: "drop the typed names" - replacing and deleting a saved query ask no name (typed argument ''); Run is the one step (TQ13, TQ14, TQ14c).
     ck("TQ13", "the page writes one file, &queries&: one `write` statement and one `delete` statement in the whole program, both on a file opened as '&queries&' (no other file is opened but the VOC, the files it lists and their dictionaries); the save checks the name "
-       "(a-z 0-9 dot dash underscore, at most 40), the cap of 100, shows a box (the file's creation; the write, with the name typed to replace one) and writes only when the box answered Run",
+       "(a-z 0-9 dot dash underscore, at most 40), the cap of 100, shows a box (the file's creation; the write, a new record or a replaced one, with no name to type: S.314) and writes only when the box answered Run",
        wr == ["write wrec to qf, qname on error writeok = @false"] and dl == ["delete qf, lname on error delok = @false"] and set(opens) <= allowed and "'&queries&'" in opens
        and all(re.search(r"^\s*open\s+'&queries&'\s+to\s+qf\b", l) for l in pg.split("\n") if re.search(r"\bto qf\b", l) and l.strip().startswith("open"))
        and ordered(afcase("name"), "fn = downcase(trim(af.in))", "gosub check.name", "if not(okname) or len(fn) > 40 then af.err = ", "else af.out = fn")
        and ordered(sav, "af.kind = 'name'", "gosub ask.form", "if not(af.ok) then", "qname = af.out", "call $tk_confirm(qsent, lines, '', res, cmsg)", "if res # 'run' then", "execute qsent trapping aborts capturing mk",
-                   "if naq >= MAXSAVED then", "call $tk_confirm(wsent, lines, qname, res, cmsg, sysmsg(12957))", "call $tk_confirm(wsent, lines, '', res, cmsg, sysmsg(12957))",
-                   "if res # 'run' then\n      msg = cmsg\n      close qf\n      return\n   end\n   gosub check.qfile", "gosub pack.record", "write wrec to qf, qname") and sav.count("qname = ") == 1, repr((wr, dl, sorted(set(opens)))))
+                   "if naq >= MAXSAVED then", "call $tk_confirm(wsent, lines, '', res, cmsg, sysmsg(12957))", "call $tk_confirm(wsent, lines, '', res, cmsg, sysmsg(12957))",
+                   "if res # 'run' then\n      msg = cmsg\n      close qf\n      return\n   end\n   gosub check.qfile", "gosub pack.record", "write wrec to qf, qname") and sav.count("qname = ") == 1
+       and sav.count("$tk_confirm(") == 3 and sav.count("call $tk_confirm(wsent, lines, '', res, cmsg, sysmsg(12957))") == 2, repr((wr, dl, sorted(set(opens)))))
     dsel = block(pg, "delete.selected")
-    ck("TQ14", "Del in the saved list: a saved query is deleted only after a box that asks its name typed, and the only record deleted is the one named in the list",
-       ordered(dsel, "lname = sv.ids<svc>", "call $tk_confirm(dsent, lines, lname, res, cmsg, sysmsg(12958))", "if res # 'run' then\n      msg = cmsg\n      return\n   end", "gosub check.delete", "delete qf, lname on error delok = @false"), "")
+    ck("TQ14", "Del in the saved list: a saved query is deleted only after a box (no name to type, S.314: Run is the one step), and the only record deleted is the one named in the list",
+       ordered(dsel, "lname = sv.ids<svc>", "call $tk_confirm(dsent, lines, '', res, cmsg, sysmsg(12958))", "if res # 'run' then\n      msg = cmsg\n      return\n   end", "gosub check.delete", "delete qf, lname on error delok = @false")
+       and dsel.count("$tk_confirm(") == 1, "")
     # 3 Nov 26 ("Extend the picker"): L is the toolkit's pick window; the window only NAMES an entry, the page's own routines load or delete it
     dls = block(pg, "do.list.saved")
     ck("TQ14d", "L shows the saved queries in the toolkit's pick window ($tk_pickrec 'list' with the columns and Del offered), built from read.saved's list only; Enter's answer goes to load.selected and Del's to "
-       "delete.selected (its box with the name typed), each only for a number inside the list; the page has no Saved view of its own and no other path to either routine",
+       "delete.selected (its box), each only for a number inside the list; the page has no Saved view of its own and no other path to either routine",
        ordered(dls, "gosub read.saved", "if sv.have = 0 or nsv = 0 then", "pk.items<rq, 1> = sv.ids<rq>", "pk.mode = 'list'", "pk.mode<4> = 'delete'",
                "call $tk_pickrec(ctx, pk.mode, pk.items, pk.id, pk.res, pk.start)", "case pk.res = 'ok' and pk.id >= 1 and pk.id <= nsv", "svc = pk.id", "gosub load.selected",
                "case pk.res = 'delete' and pk.id >= 1 and pk.id <= nsv", "svc = pk.id", "gosub delete.selected")
@@ -207,7 +210,7 @@ def checks(raw):
     ck("TQ14c", "S2: X refuses BEFORE the box and again after it, with the file open for the delete: check.delete opens &queries&, asks check.qfile (a refusal closes the file), reads the record and wants field 1 to be query1 (a refusal closes the file); delete.selected deletes "
        "only when the second check left dwhy null, and deletes nothing else",
        ordered(cdl, "dwhy = ''", "open '&queries&' to qf else", "gosub check.qfile", "if not(qok) then", "close qf", "read qdrec from qf, lname else qdrec = ''", "if qdrec<1> # 'query1' then", "close qf")
-       and ordered(re.sub(r"[ \t]+\n", "\n", dsel), "gosub check.delete\n   if dwhy # '' then\n      msg = dwhy\n      return\n   end\n   close qf", "call $tk_confirm(dsent, lines, lname, res, cmsg, sysmsg(12958))",
+       and ordered(re.sub(r"[ \t]+\n", "\n", dsel), "gosub check.delete\n   if dwhy # '' then\n      msg = dwhy\n      return\n   end\n   close qf", "call $tk_confirm(dsent, lines, '', res, cmsg, sysmsg(12958))",
                    "gosub check.delete\n   if dwhy # '' then\n      msg = dwhy\n      return\n   end\n   delok = @true\n   delete qf, lname on error delok = @false", "close qf")
        and dsel.count("delete qf, ") == 1 and "open '&queries&'" not in dsel, "")
     ls = block(pg, "load.selected")
@@ -322,7 +325,8 @@ MUTANTS = [
     ("marking a column does not write the sentence again", "TQ12", sub("page", "      cols<-1> = mcol\n   end\n   gosub changed\n   return", "      cols<-1> = mcol\n   end\n   return")),
     ("a second record is written", "TQ13", sub("page", "   wrec<19> = sent\n   return", "   wrec<19> = sent\n   write wrec to qf, 'zz'\n   return")),
     ("the save writes without waiting for the box", "TQ13", sub("page", "   if res # 'run' then\n      msg = cmsg\n      close qf\n      return\n   end\n   gosub check.qfile ", "   gosub check.qfile ")),
-    ("a record is replaced without its name typed", "TQ13", sub("page", "call $tk_confirm(wsent, lines, qname, res, cmsg, sysmsg(12957))", "call $tk_confirm(wsent, lines, '', res, cmsg, sysmsg(12957))")),
+    ("replacing a record asks its name typed again (S.314)", "TQ13", sub("page", "call $tk_confirm(wsent, lines, '', res, cmsg, sysmsg(12957))\n   end else", "call $tk_confirm(wsent, lines, qname, res, cmsg, sysmsg(12957))\n   end else")),
+    ("a new record asks its name typed (S.314)", "TQ13", sub("page", "call $tk_confirm(wsent, lines, '', res, cmsg, sysmsg(12957))\n   end\n   if res", "call $tk_confirm(wsent, lines, qname, res, cmsg, sysmsg(12957))\n   end\n   if res")),
     ("the cap of saved queries is not looked at", "TQ13", sub("page", "      if naq >= MAXSAVED then", "      if naq >= 999999 then")),
     ("a name is not checked", "TQ13", sub("page", "         if not(okname) or len(fn) > 40 then af.err", "         if len(fn) > 40 then af.err")),
     ("another file is opened", "TQ13", sub("page", "set.pane:\n   begin case", "set.pane:\n   open 'bp' to xbp then close xbp\n   begin case")),
@@ -338,8 +342,8 @@ MUTANTS = [
     ("a record that is not a saved query is deleted", "TQ14c", sub("page", "   if qdrec<1> # 'query1' then", "   if 0 then")),
     ("the delete does not ask again after the box", "TQ14c", sub("page", "   gosub check.delete                                          ;* again, with the file open for the delete: nothing between this test and the delete\n   if dwhy # '' then\n      msg = dwhy\n      return\n   end\n   delok = @true", "   open '&queries&' to qf else return\n   delok = @true")),
     ("the delete asks nothing before the box", "TQ14c", sub("page", "   gosub check.delete\n   if dwhy # '' then\n      msg = dwhy\n      return\n   end\n   close qf\n   dsent", "   dsent")),
-    ("a saved query is deleted without its name typed", "TQ14",sub("page", "call $tk_confirm(dsent, lines, lname, res, cmsg, sysmsg(12958))", "call $tk_confirm(dsent, lines, '', res, cmsg, sysmsg(12958))")),
-    ("a saved query is deleted without the box", "TQ14", sub("page", "   call $tk_confirm(dsent, lines, lname, res, cmsg, sysmsg(12958))\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub check.delete ", "   gosub check.delete ")),
+    ("deleting a saved query asks its name typed again (S.314)", "TQ14", sub("page", "call $tk_confirm(dsent, lines, '', res, cmsg, sysmsg(12958))", "call $tk_confirm(dsent, lines, lname, res, cmsg, sysmsg(12958))")),
+    ("a saved query is deleted without the box", "TQ14", sub("page", "   call $tk_confirm(dsent, lines, '', res, cmsg, sysmsg(12958))\n   if res # 'run' then\n      msg = cmsg\n      return\n   end\n   gosub check.delete ", "   gosub check.delete ")),
     ("a loaded record skips the checks", "TQ15", sub("page", "   gosub validate.panes\n   gosub gen.sentence\n   * a sentence that was edited", "   gosub gen.sentence\n   * a sentence that was edited")),
     ("a loaded record may name any file", "TQ15", sub("page", "   if not(known) then", "   if known = 7 then")),
     ("a loaded sentence is taken unchecked", "TQ15", sub("page", "      chk.s = lrec<19>\n      gosub check.sentence\n      if chk.err = '' then\n         sent = chk.out", "      chk.s = lrec<19>\n      chk.err = ''\n      if chk.err = '' then\n         sent = chk.s")),

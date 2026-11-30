@@ -72,6 +72,7 @@
 * 15 Nov 26 dm  S.244 (3), the owner: G's find and replace "as ONE dialog with two fields" - global.form asks the field, the change (a choice, (1)) and the two texts
 *               on one $tk_form, a refusal said in it; the preview, the box and the run are as they were.
 * 22 Nov 26 dm  S.304: what the undo file's CREATE.FILE said is taken as its first MESSAGE ($tk_capt), not its first line.
+* 29 Nov 26 dm  S.314, the owner: "drop the typed names" - D deletes a record on Run in its box; the id is not typed.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -90,7 +91,7 @@
 *   VOC of EVERY account (this reads them all and is asked for by name); the boxes then list the hits with their accounts, and Enter on a hit goes to that entry in its account.
 *
 *   Keys: Up and Down, PgUp and PgDn move in the box, F6 changes box, Enter in Accounts goes to its entries (and on a hit goes to the entry in its account), / filters the entries of the
-*   account by a part of the id, F finds an id in every account, K changes the kind, E edits the record under the cursor in the IDE, N makes a new record (its id asked first), D deletes the record under the cursor (its id typed to confirm), C compiles the program under the cursor in its own account (run.in), B debugs it there, Esc takes the
+*   account by a part of the id, F finds an id in every account, K changes the kind, E edits the record under the cursor in the IDE, N makes a new record (its id asked first), D deletes the record under the cursor (after a box), C compiles the program under the cursor in its own account (run.in), B debugs it there, Esc takes the
 *   find and the filter off, F5 reads again, F1 or ? or a click on a [?] explains the box, Ctrl-Q leaves.  Esc or F10 (or a click on the top row) opens the menu bar when there is nothing
 *   to take off.
 *
@@ -1161,7 +1162,7 @@ do.edit:
    return
 
 * D: the record under the cursor is deleted, in its own account (a hit of a find in the account it was found in).  It goes E's way through edit.record, so the pointer rule and every
-* check of E come first; delete.reached then asks for the id to be typed and deletes.
+* check of E come first; delete.reached then shows its box and, on Run, deletes (S.314: no id is typed).
 do.delete:
    if pane # 2 then
       msg = 'F6 to the entries first, then D'
@@ -1496,8 +1497,8 @@ delete.reached:
       end
       dlines<-1> = 'A catalog entry of the program is left: it is the account' : "'" : 's (DELETE.CATALOG in ' : ea : ' removes it).'
    end
-   dlines<-1> = 'This is not a command: the page deletes ' : (if dohave then 'those two records' else 'that one record') : ' itself.  Type its id to confirm.'
-   call $tk_confirm(dsent, dlines, eid, res, cmsg, sysmsg(12958))   ;* Delete this record?
+   dlines<-1> = 'This is not a command: the page deletes ' : (if dohave then 'those two records' else 'that one record') : ' itself.'
+   call $tk_confirm(dsent, dlines, '', res, cmsg, sysmsg(12958))   ;* Delete this record?
    if res # 'run' then
       close tf                                                  ;* the lock goes with it
       if dohave then close dof

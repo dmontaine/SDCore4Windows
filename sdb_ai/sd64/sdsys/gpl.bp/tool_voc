@@ -20,6 +20,7 @@
 * 10 Nov 26 dm  S.205: F11 is no longer the filter's second key: a terminal keeps it for its own full screen, and / is the key the page shows.
 * 10 Nov 26 dm  S.138: a line longer than its box is wrapped at every width; it used to be cut at the reference width.
 * 22 Nov 26 dm  S.300: the status line shows the verb's first message whole ($tk_capt), not only the first of its lines.
+* 29 Nov 26 dm  S.314, the owner: "drop the typed names" - D runs on Run in its box; the entry's name is not typed.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -31,7 +32,7 @@
 *   VOC: the same as NEWVOC (the file every account's VOC was copied from), changed from it, or one the account added.  The entry under the cursor is shown field by field.
 *
 *   WHAT IT CAN DO.  E edits the entry in the IDE (the terminal is handed to the IDE, 'ide voc id', and taken back); the kernel's own rule applies when the IDE saves it - writing the VOC needs voc-edit, and the page
-*   says which of the edit gates the session holds.  D deletes an entry (DELETE VOC name) after a box and the name typed; an entry that is a keyword of the VOC (type K: all, detail ...) is refused, because DELETE would read the name as the keyword.  Nothing is written by the page itself: a record is changed by
+*   says which of the edit gates the session holds.  D deletes an entry (DELETE VOC name) after a box; an entry that is a keyword of the VOC (type K: all, detail ...) is refused, because DELETE would read the name as the keyword.  Nothing is written by the page itself: a record is changed by
 *   the IDE or by a verb, never by this program.
 *
 *   Keys: Up and Down, PgUp and PgDn, Home and End move; T cycles the type shown (all, verbs, files, pointers, paragraphs and sentences, other); / filters by a part of the name;
@@ -53,7 +54,7 @@ $include tk.h
 
    prompt ''
 
-   allow = 'delete'                                             ;* the one command this page may run (the DELETE verb, on the VOC, after a box and the name typed)
+   allow = 'delete'                                             ;* the one command this page may run (the DELETE verb, on the VOC, after a box)
 
    call $tk_open('tool.voc', '', ctx, err)
    if err # '' then
@@ -635,7 +636,7 @@ do.edit:
    msg = 'back from the IDE: the list shows the VOC as it is now'
    return
 
-* D: DELETE VOC name, after a box and the name typed
+* D: DELETE VOC name, after a box
 do.delete:
    if ns < 1 then return
    vid = shown<ci>
@@ -655,7 +656,7 @@ do.delete:
    lines = 'Deletes the VOC entry ' : vid : ' from the account ' : @who : '.  If it is a file pointer the file itself stays; a verb or a paragraph stops working.'
    if meta<1, 4> = 'same' then lines<-1> = 'It is the same as the shipped VOC, so UPDATE.ACCOUNTS would bring it back.'
    if not(kernel(K$VOC.EDIT, -1)) then lines<-1> = 'voc-edit is off for you: the delete is expected to be refused.'
-   call $tk_confirm(sent, lines, vid, res, cmsg)
+   call $tk_confirm(sent, lines, '', res, cmsg)
    if res # 'run' then
       msg = cmsg
       return
