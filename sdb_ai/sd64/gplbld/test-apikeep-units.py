@@ -79,7 +79,7 @@ def checks(t):
         m = re.search(r'^Name: "' + re.escape(name) + r'";.*?\n(?:.*\\\n)*?.*Check: ([^\n]*)', t, re.M)
         return m.group(1) if m else ''
 
-    for nm in ('sshserver\\sshremote', 'sshremoteshut', 'sshremoteopen'):
+    for nm in ('sshserver\\sshremote', 'sshremotepresent'):   # 30 Nov 26 S.316: shut/open became sshremotepresent
         need('the ssh access box %s is hidden on a kept-configuration reinstall' % nm,
              'not KeptConfReinstall' in task_check(nm))
     need('the ssh SERVER box is not an access question and stays',
@@ -97,8 +97,8 @@ def checks(t):
 
 MUTANTS = [
     ('one ssh access box is still shown on a kept-configuration reinstall',
-     lambda t: t.replace('Check: (not SshServerAbsent) and SshCurrentlyOpen and (not KeptConfReinstall)',
-                         'Check: (not SshServerAbsent) and SshCurrentlyOpen')),
+     lambda t: t.replace('Check: (not SshServerAbsent) and (not KeptConfReinstall)',     # sshremotepresent (S.316, 30 Nov 26)
+                         'Check: (not SshServerAbsent)')),
     ('the ssh child box is still shown',
      lambda t: t.replace('Check: SshServerAbsent and (not KeptConfReinstall)', 'Check: SshServerAbsent')),
     ('the ssh server box is hidden too (an unasked server install)',

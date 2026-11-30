@@ -144,10 +144,12 @@ def rows_for(iss_raw, jobs_raw):
        in_order(first, "SavePathNote;", "RemoveFromPath;"), "")
     iw = proc(code, "InitializeWizard")
     cpc = proc(code, "CurPageChanged")
-    ck("P3", "the wizard unticks the PATH box when the note says off, ONCE, at wpSelectTasks in CurPageChanged (the task list does not exist in InitializeWizard: VM sit12), and PathNoteSaysOff is declared above it",
-       re.search(r"if \(CurPageID = wpSelectTasks\) and not PathBoxApplied then\s*\n\s*begin\s*\n\s*PathBoxApplied := True;\s*\n\s*if PathNoteSaysOff then\s*\n\s*WizardSelectTasks\('!addtopath'\);\s*\n\s*end;", cpc) is not None
-       and "WizardSelectTasks" not in iw and "PathBoxApplied: Boolean;" in code
-       and code.find("function PathNoteSaysOff") < code.find("procedure CurPageChanged"), "")
+    # 30 Nov 26 - S.316 ("on all three follow linux core"): there is no PATH box; the [Registry] PATH entry itself reads the note.
+    reg = re.search(r'ValueName: "Path"; ValueData: "\{olddata\};\{app\}\\usr\\bin"; \\\n\s*([^\n]*)', code)
+    ck("P3", "no PATH box, and the [Registry] PATH entry is skipped when the note says off (the administrator's earlier append.sd.path off survives a Keep)",
+       reg is not None and "(not PathNoteSaysOff)" in reg.group(1) and "Tasks:" not in reg.group(1)
+       and 'Name: "addtopath"' not in code and "WizardSelectTasks" not in iw and "WizardSelectTasks" not in cpc,
+       reg.group(1) if reg else "no PATH entry found")
     ck("P4", "the PATH note is spent by every install and cleared where no database survives, each beside RadminNoteClear (three places)",
        len(re.findall(r"RadminNoteClear;\s*\n\s*PathNoteClear;", code)) == 3, "%d" % len(re.findall(r"RadminNoteClear;\s*\n\s*PathNoteClear;", code)))
 
@@ -250,9 +252,9 @@ MUTANTS = [
     ("the PATH is noted off whatever it held", "iss", "';') = 0) then\n    RegWriteStringValue(HKLM64, ApiNoteKey, 'Path', 'off')", "';') >= 0) then\n    RegWriteStringValue(HKLM64, ApiNoteKey, 'Path', 'off')", "P1"),
     ("the PATH note is written after RemoveFromPath", "iss", "    SavePathNote;   { 21 Nov 26 - RELEASE_1.1 371: BEFORE RemoveFromPath, which takes the entry away }\n    RemoveFromPath;",
      "    RemoveFromPath;\n    SavePathNote;", "P2"),
-    ("the wizard selects the PATH box instead of unticking it", "iss", "WizardSelectTasks('!addtopath');", "WizardSelectTasks('addtopath');", "P3"),
-    ("the PATH box is unticked every time the page is shown", "iss", "    PathBoxApplied := True;\n    if PathNoteSaysOff then", "    if PathNoteSaysOff then", "P3"),
-    ("the PATH box goes back to InitializeWizard", "iss", "procedure InitializeWizard;\nbegin\n", "procedure InitializeWizard;\nbegin\n  if PathNoteSaysOff then\n    WizardSelectTasks('!addtopath');\n", "P3"),
+    ("the PATH entry ignores the note (an administrator's off is lost on a Keep)", "iss", " and (not PathNoteSaysOff)", "", "P3"),
+    ("a PATH box comes back", "iss", "[Tasks]\n; 30 Nov 26 - S.316", "[Tasks]\nName: \"addtopath\"; Description: \"Add SD Core to the system PATH\"\n; 30 Nov 26 - S.316", "P3"),
+    ("the PATH entry is a task again", "iss", "(not TrueUpgrade) and (not PathNoteSaysOff)", "(not TrueUpgrade) and (not PathNoteSaysOff); Tasks: addtopath", "P3"),
     ("the red memo is not red", "iss", "      WarnMemo.Font.Color := clRed;\n", "", "W9"),
     ("the red memo shows the whole page", "iss", "WarnMemo.Text := Trim(WarnText);", "WarnMemo.Text := Plain;", "W9"),
     ("the red memo frees the labels above the first warning too", "iss", "for I := WarnLabelsFrom to N - 1 do", "for I := 0 to N - 1 do", "W9"),

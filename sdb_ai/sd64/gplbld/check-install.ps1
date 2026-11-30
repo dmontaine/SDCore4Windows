@@ -444,8 +444,10 @@ if (Test-Path -LiteralPath $SdExe) {
 # is not worth it - that call reads the same value and needs no path literal.
 #
 # NOT A [PROBLEM] WHEN IT IS ABSENT ENTIRELY.  "Add SD Core to the system PATH"
-# is an OPTIONAL task on the wizard (sd.iss "addtopath"), so a reader who
-# cleared it has an install that is working as they asked for.
+# was an OPTIONAL task on the wizard (sd.iss "addtopath"), so a reader who
+# cleared it has an install that is working as they asked for.  30 Nov 26 -
+# S.316: the task is gone (PATH is added on every first install), but an
+# administrator's append.sd.path off is still his choice, kept by a Keep reinstall.
 $binDir = Join-Path $AppDir 'usr\bin'
 $machinePath = ''
 try { $machinePath = [string][Environment]::GetEnvironmentVariable('Path', 'Machine') } catch { }

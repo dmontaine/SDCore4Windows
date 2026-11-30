@@ -2,6 +2,21 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+30 Nov 26  THE INSTALLER ASKS THREE QUESTIONS FEWER: PATH, PYTHON AND AN SSH SERVER THAT IS ALREADY THERE.
+
+             What        - There is no "Add SD Core to the system PATH" box: every first install puts SD Core on the
+                           system PATH (append.sd.path off takes it off; a reinstall after an uninstall that kept the
+                           database keeps it off if you had taken it off).  There is no "Install Python" box, and an
+                           upgrade no longer shows a Python page: Python is installed whenever its installer is beside
+                           SD Core's and no Python 3.13 or later is there.  On a computer that already has an ssh
+                           server, its one box "Let other computers on your network connect to this one over ssh"
+                           starts unticked; ticked, it opens the server to the network, and unticked the installer
+                           leaves the server and who may reach it exactly as they were.
+             Why         - All four SD Core versions install the same way: SD Core for Linux asks none of these
+                           questions and never restricts an ssh server it did not install.
+             Does NOT    - Close an ssh server that was open to the network: before this change, unticking its box
+                           (ticked by default when it was open) restricted it to this computer.
+
 30 Nov 26  THE INSTALLER'S "RUN THE CHECKS NOW?" ASKS AGAIN WHEN THE ANSWER IS NOT Y OR N.
 
              What        - At the end of an install, the question "Run the checks now? (y/<n>)" accepts y, yes, n,

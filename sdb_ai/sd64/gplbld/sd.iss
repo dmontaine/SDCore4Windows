@@ -182,8 +182,14 @@ SelectTasksLabel2=Select additional tasks for Setup to perform while installing 
 ReadyLabel2a=Click Install to continue with the installation.
 
 [Tasks]
-Name: "addtopath"; Description: "Add SD Core to the system PATH"; \
-    GroupDescription: "1)  System integration:"
+; 30 Nov 26 - S.316, THE OWNER ON THE THREE OPEN DIFFERENCES: "on all three follow linux core" (Linux chat, mail
+; 2026-11-30T2230).  Linux Core asks none of them, so this page loses three: (1) NO "Add SD Core to the system PATH" BOX -
+; PATH is added on every first install, as Linux's /usr/local/bin (the [Registry] entry; an administrator's earlier
+; append.sd.path off survives a Keep reinstall, PathNoteSaysOff); (2) NO "Install Python" BOX OR PAGE - Python is
+; installed whenever python.org's installer is beside this one and no all-users 3.13+ is registered (PythonChosen);
+; (3) WITH AN ssh SERVER ALREADY INSTALLED, ONE BOX, UNTICKED, THAT ONLY OPENS - unticked leaves the server and its
+; firewall rule exactly as they were (ApplySshFirewall), as Linux Core never touches a server it did not install.
+; The groups are renumbered 1-3.  Guards: test-followlc-units.py.
 
 ; ===========================================================================
 ; ssh IS TWO SEPARATE CHOICES AGAIN, AND THE SECOND DEPENDS ON THE FIRST.
@@ -277,34 +283,27 @@ Name: "addtopath"; Description: "Add SD Core to the system PATH"; \
 ; "accounts sign in over ssh and nothing else" premise is wrong and is filed
 ; separately.  PRE_RELEASE_FIXES 124.
 Name: "sshserver"; Description: "Install the OpenSSH server"; \
-    GroupDescription: "2)  SSH Server - Availability and Access:"; Flags: checkablealone unchecked; \
+    GroupDescription: "1)  SSH Server - Availability and Access:"; Flags: checkablealone unchecked; \
     Check: SshServerAbsent
 
 Name: "sshserver\sshremote"; Description: "Let other computers on your network connect to this one over ssh (port 22)"; \
     Flags: unchecked dontinheritcheck; \
     Check: SshServerAbsent and (not KeptConfReinstall)
 
-; PRESENT AND CURRENTLY LOOPBACK-ONLY - default unticked, so doing nothing keeps
-; it loopback-only.
 ; 20 Sep 26 - THE GROUP HEADING IS THE MESSAGE.  A popup used to open on this page
 ; to say OpenSSH was already installed and what SD would do to it; the owner: it
 ; "shouldn't be the first one and the whole text could be summarized on the
 ; screen where it would be chosen ... with the simple line 'The ssh server is
-; already installed.'"  The two present-server tasks are the only rows of this
-; group that show on such a machine, so their heading says it in place of
-; "SSH Server - Availability and Access".
-Name: "sshremoteshut"; Description: "Let other computers on your network connect to this one over ssh (port 22)"; \
-    GroupDescription: "2)  The ssh server is already installed."; Flags: unchecked; \
-    Check: (not SshServerAbsent) and (not SshCurrentlyOpen) and (not KeptConfReinstall)
-
-; PRESENT AND CURRENTLY OPEN - default TICKED, so doing nothing leaves the
-; site's existing exposure exactly as it was.  Unticking it is then a deliberate
-; act, and it is the one PRE_RELEASE 76 asked for: "the ssh server is installed
-; but the user might want it limited to loopback so still want to deny remote
-; access."
-Name: "sshremoteopen"; Description: "Let other computers on your network connect to this one over ssh (port 22)"; \
-    GroupDescription: "2)  The ssh server is already installed."; \
-    Check: (not SshServerAbsent) and SshCurrentlyOpen and (not KeptConfReinstall)
+; already installed.'"  The present-server task is the only row of this group
+; that shows on such a machine, so its heading says it in place of "SSH Server -
+; Availability and Access".
+; 30 Nov 26 - S.316 ("on all three follow linux core"): ONE BOX, UNTICKED, THAT ONLY OPENS.  Until today two boxes,
+; sshremoteshut (unticked) and sshremoteopen (TICKED where port 22 was open), and unticking the second RESTRICTED a
+; server SD did not install (PRE_RELEASE 76).  Linux Core never restricts one: Enter leaves it exactly as it was, and
+; its "local and remote" only opens.  Ticked here: ssh-firewall.ps1 -Open.  Unticked: ApplySshFirewall does nothing.
+Name: "sshremotepresent"; Description: "Let other computers on your network connect to this one over ssh (port 22)"; \
+    GroupDescription: "1)  The ssh server is already installed."; Flags: unchecked; \
+    Check: (not SshServerAbsent) and (not KeptConfReinstall)
 
 ; ===========================================================================
 ; 25 Aug 26 - THIS IS NO LONGER A TASK.  THERE IS NO CHECKBOX.  The work still
@@ -537,7 +536,7 @@ Name: "sshremoteopen"; Description: "Let other computers on your network connect
 ; That is the trap ShouldSkipPage's own comment records, arriving by a second
 ; route.  The box and its firewall action now stand or fall together.
 Name: "apiremote"; Description: "Provide the SD Core API (port 4247)"; \
-    GroupDescription: "3)  SD Core API - Availability and Access:"; Flags: unchecked checkablealone; \
+    GroupDescription: "2)  SD Core API - Availability and Access:"; Flags: unchecked checkablealone; \
     Check: ApiConfAbsent
 Name: "apiremote\apinetwork"; Description: "Let other computers on your network reach it"; \
     Flags: unchecked dontinheritcheck
@@ -548,8 +547,8 @@ Name: "apiremote\apinetwork"; Description: "Let other computers on your network 
 ; Python 3.13+ is registered - the helper's floor, and the only scope SD can
 ; reach (python-detect.ps1).  Installed FOR ALL USERS at ssPostInstall; see
 ; InstallPython.
-Name: "installpython"; Description: "Install Python for all users"; \
-    GroupDescription: "4)  Python:"; Flags: unchecked; Check: PythonExeOffered
+; 30 Nov 26 - S.316: THE BOX IS GONE ("on all three follow linux core"; Linux's distribution has Python, so Linux Core asks
+; nothing).  Python is installed whenever PythonExeOffered, with no question, on a first install and an upgrade alike.
 ; 25 Oct 26 - Linux f811e1f (19 Oct 26): OPEN EVERY ACCESS GATE FOR THE INSTALLING USER'S ACCOUNT, OFF UNLESS TICKED.  An SD account starts with
 ; every access gate closed (S.63, S.64, S.65, S.66), the installing user's too, and that stays the delivered state; the owner (on Linux, 19 Oct,
 ; warned that opening is a looser default) chose a question whose answer is No unless given.  Ticked, attach-account.ps1 -OpenGates runs
@@ -561,7 +560,7 @@ Name: "installpython"; Description: "Install Python for all users"; \
 ; the wizard is taller.  /TASKS=opengates still answers it on a silent install.  Left unticked the account starts closed, and an administrator opens a gate later with modify.account.
 ; 16 Nov 26 - file transfer (xfer-on) joins every gate, Linux db29dcc7; XFER=1 in sd.conf stays off (the docs say so).
 Name: "opengates"; Description: "Open every access gate for your SD Core account (ssh, API, shell, editing, files, AI, file transfer)"; \
-    GroupDescription: "5)  SD Core account:"; Flags: unchecked
+    GroupDescription: "3)  SD Core account:"; Flags: unchecked
 ; 10 Nov 26 - RELEASE_1.1 210: WHERE NEW SESSIONS START, the home/prompt question (Linux e0e38810; owner, 3 Nov 2026, "the home/prompt
 ; question"; found missing here by the owner, 10 Nov).  The home screen is the delivered start and needs nothing (no start.default means
 ; the home screen); the command prompt runs set-start-default.ps1 (SET.START.DEFAULT TERMINAL).  The tasks page is skipped on an upgrade,
@@ -1487,9 +1486,6 @@ var
     wizard's last page needs has to outlive the step that learned it. }
   FinishReport: String;
   FinishReportShown: Boolean;
-  { 21 Nov 26 - RELEASE_1.1 371: the PATH box is unticked ONCE, the first time the tasks page is shown (CurPageChanged), so going back to
-    the page after the administrator ticked it again does not undo his choice. }
-  PathBoxApplied: Boolean;
   { 20 Sep 26 - THE OTHER TWO PIECES OF THE FINISHED PAGE, split out of what
     used to be all of FinishReport so the page can hold his spec's three
     fixed status lines and "accounts exist" paragraph in fixed positions
@@ -1517,8 +1513,6 @@ var
     and after InstallPython the live answer would change. }
   PythonExePath: String;
   PythonWasFound: Boolean;
-  { 09 Oct 26 (RELEASE_1.1 131) - the one-question page an UPGRADE shows in place of the skipped tasks page. }
-  PythonPage: TInputOptionWizardPage;
   { 06 Oct 26 (RELEASE_1.1 121) - the OpenSSH server MSI found beside this installer, or ''. }
   SshMsiPath: String;
 
@@ -2183,8 +2177,8 @@ begin
     only on a true upgrade, only when python.org's installer is beside this one and no all-users Python
     3.13+ is registered (PythonExeOffered).  Default: not ticked.  Everything else on the tasks page
     stays unasked and unchanged, as the ruling above says. }
-  if PageID = PythonPage.ID then
-    Result := not (TrueUpgrade and PythonExeOffered);
+  { 30 Nov 26 - S.316: THAT PAGE IS GONE with the tasks-page box ("on all three follow linux core"): Python is installed
+    whenever PythonExeOffered, on an upgrade too (PythonChosen), as Windows Solo does. }
   { 13 Nov 26 - RELEASE_1.1 282: the remote administration question (RELEASE_1.1 202, Linux S.155) is GONE.  Owner, 13 Nov 2026:
     "should we always install remote ssh admin off and then the admin has to turn it on, preventing the need to enter that password
     during install or even ask about remote ssh admin.  It's just an available feature that can be turned on."  On Windows the page
@@ -2195,10 +2189,12 @@ end;
 
 { 09 Oct 26 - RELEASE_1.1 131.  Is Python to be installed?  The tasks-page box (a first install, or
   /TASKS=installpython on a silent run) or, on a true upgrade, the box on PythonPage.  The page cannot
-  be ticked unless PythonExeOffered, so the answer cannot say yes for an installer that is not there. }
+  be ticked unless PythonExeOffered, so the answer cannot say yes for an installer that is not there.
+  30 Nov 26 - S.316 ("on all three follow linux core"): no box and no page any more; the answer is PythonExeOffered itself -
+  python.org's installer is beside this one and no all-users 64-bit 3.13+ is registered. }
 function PythonChosen: Boolean;
 begin
-  Result := WizardIsTaskSelected('installpython') or (TrueUpgrade and PythonPage.Values[0]);
+  Result := PythonExeOffered;
 end;
 
 (* 31 Aug 26 - AND THE READY PAGE HAD TO GO WITH IT.  PRE_RELEASE_FIXES 88.
@@ -2486,9 +2482,10 @@ begin
   Result := (not SshWasAbsent) or SshServerWanted;
 end;
 
-{ ***MAY OTHER COMPUTERS REACH IT?***  Three entries can carry this answer and
+{ ***MAY OTHER COMPUTERS REACH IT?***  Two entries can carry this answer (three
+  until 30 Nov 26, S.316: sshremoteshut and sshremoteopen became sshremotepresent) and
   exactly one of them can be visible on any given run, because their Checks
-  partition on SshServerAbsent and then on SshCurrentlyOpen.  ORed rather than
+  partition on SshServerAbsent.  ORed rather than
   chosen by re-testing those conditions here: re-deriving which box SHOULD have
   been shown would be a second copy of the partition, and the two copies would
   drift.  Asking all three asks the wizard what it actually displayed.
@@ -2501,8 +2498,7 @@ end;
 function SshRemoteWanted: Boolean;
 begin
   Result := (WizardIsTaskSelected('sshserver\sshremote') or
-             WizardIsTaskSelected('sshremoteshut') or
-             WizardIsTaskSelected('sshremoteopen'))
+             WizardIsTaskSelected('sshremotepresent'))
             and SshServerPresentAfterwards;
 end;
 
@@ -2553,7 +2549,9 @@ end;
   folder off the system PATH (RemoveFromPath), so a reinstall that kept the database asked the box again, ticked, and an administrator
   who had left SD off the PATH got it on unless he unticked it again.  The uninstall now notes the one case that differs from the
   box's default (SD's folder was NOT on PATH: the word off, SavePathNote) and this wizard unticks the box to match.  The box is still
-  shown, so the administrator can change his mind.  Only the word off does anything; the note is spent by any install. }
+  shown, so the administrator can change his mind.  Only the word off does anything; the note is spent by any install.
+  30 Nov 26 - S.316: no box any more; the [Registry] PATH entry's Check reads this, so the word off keeps SD off the PATH
+  (append.sd.path on puts it back). }
 function PathNoteSaysOff: Boolean;
 var
   V: String;
@@ -2579,11 +2577,8 @@ begin
     than in CurPageChanged so revisiting the page does not keep adding to it. }
   WizardForm.TasksList.MinItemHeight := WizardForm.TasksList.MinItemHeight + ScaleY(6);
 
-  { 09 Oct 26 - RELEASE_1.1 131: the upgrade's one question.  Created always, skipped by ShouldSkipPage
-    unless this is a true upgrade with python.org's installer beside it.  Not ticked by default. }
-  PythonPage := CreateInputOptionPage(wpSelectTasks, 'Python', '', '', False, False);
-  PythonPage.Add('Install Python for all users');
-  PythonPage.Values[0] := False;
+  { 09 Oct 26 - RELEASE_1.1 131: the upgrade's one Python question was created here.  30 Nov 26 - S.316: gone; Python
+    is installed with no question whenever PythonExeOffered (PythonChosen). }
 end;
 
 { ---------------------------------------------------------------------------
@@ -2871,6 +2866,16 @@ begin
     does not exist would be the same lie in the other direction. }
   if not SshServerPresentAfterwards then
     Exit;
+
+  { 30 Nov 26 - S.316, THE OWNER: "on all three follow linux core".  A SERVER SD DID NOT INSTALL IS NEVER RESTRICTED: with
+    one already here and its box (sshremotepresent, unticked by default) left unticked, nothing is run and the server and
+    its firewall rule stay exactly as they were, open or local - Linux Core's Enter.  Ticked, it is opened below (-Open).
+    This narrows PRE_RELEASE 76 (below): the choice offered for a present server is now only to open it. }
+  if (not SshWasAbsent) and (not SshRemoteWanted) then
+  begin
+    Result := 'The ssh server that was already installed is left as it was.' + #13#10#13#10;
+    Exit;
+  end;
 
   { 30 Aug 26 - AND THE "not SshWasAbsent" EXIT IS GONE, WHICH IS THE WHOLE OF
     PRE_RELEASE_FIXES 76.  It used to return here whenever the machine already
@@ -6444,15 +6449,8 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  { 21 Nov 26 - RELEASE_1.1 371: the PATH box as the administrator had it before an uninstall that kept the database (see PathNoteSaysOff).
-    Here, not in InitializeWizard: the task list exists only once the tasks page is shown.  Once (PathBoxApplied): coming back to the page
-    must not undo a box he ticked again. }
-  if (CurPageID = wpSelectTasks) and not PathBoxApplied then
-  begin
-    PathBoxApplied := True;
-    if PathNoteSaysOff then
-      WizardSelectTasks('!addtopath');
-  end;
+  { 21 Nov 26 - RELEASE_1.1 371: the PATH box was unticked here when PathNoteSaysOff.  30 Nov 26 - S.316: there is no PATH box
+    any more; the [Registry] entry's own Check reads PathNoteSaysOff instead. }
 
   { 22 Aug 26 - THE FINISHED PAGE SAYS WHAT HAPPENS NEXT.  Owner, looking at
     it: "the last pane of the wizard doesn't say anything about the script that
@@ -7415,9 +7413,14 @@ end;
 ; already makes it a no-op on the ordinary upgrade - the entry is there - but
 ; that is a coincidence of state, not a decision, and the ruling is that an
 ; upgrade changes none of these.  append.sd.path on is the way back.
+;
+; 30 Nov 26 - S.316, THE OWNER: "on all three follow linux core".  NO TASK: Linux Core puts sd on the path always
+; (/usr/local/bin), with no question, so this entry is written on every install that is not a true upgrade.  The one
+; exception is the administrator's own earlier choice: an uninstall that kept the database noted SD's folder was OFF the
+; PATH (RELEASE_1.1 371, PathNoteSaysOff), and a Keep must restore the system exactly, so then it is not added.
 Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; \
     ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}\usr\bin"; \
-    Tasks: addtopath; Check: NotOnPath('{app}\usr\bin') and not TrueUpgrade
+    Check: NotOnPath('{app}\usr\bin') and (not TrueUpgrade) and (not PathNoteSaysOff)
 
 ; 18 Nov 26 - four-version audit round 2 (P-0288), as Linux copies each audit
 ; record to the system journal ("sd-audit"): the event log source sd-audit, to
