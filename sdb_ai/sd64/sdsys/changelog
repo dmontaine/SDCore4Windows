@@ -2,6 +2,13 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+30 Nov 26  THE INSTALLER'S "RUN THE CHECKS NOW?" ASKS AGAIN WHEN THE ANSWER IS NOT Y OR N.
+
+             What        - At the end of an install, the question "Run the checks now? (y/<n>)" accepts y, yes, n,
+                           no (any case) or Enter for the default, no.  Anything else prints "Please answer y or n."
+                           and asks again.
+             Why         - A mistyped answer was taken as no, and the checks were silently skipped.
+
 29 Nov 26  THE ADMINISTRATOR PAGES NO LONGER ASK YOU TO TYPE A NAME: RUN IN THE BOX IS THE ONE STEP.
 
              What        - Every full-screen administrator page shows the exact command (or the record it will write

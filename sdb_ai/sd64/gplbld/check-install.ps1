@@ -382,13 +382,24 @@ if (-not $Yes) {
     # not y or yes is a no - including a bare Enter, which is what most people
     # press - so the prompt now says which one it is taking.  The angle brackets
     # are the owner's notation, 6 Sep 2026.
-    try   { $answer = Read-Host 'Run the checks now? (y/<n>)' }
-    catch {
-        Write-Host ''
-        Write-Host 'Nothing is available to answer that question, so nothing was run.'
-        Write-Host 'Pass -Yes to run the checks without asking.'
-        Write-Host ''
-        exit 2
+    # 30 Nov 26 - AN INVALID ANSWER IS ASKED AGAIN.  Owner, 30 Nov 2026: "the installer menus should be checked for an invalid
+    # response to any of the install questions and ask again on an invalid entry", Core and Solo alike.  Until now anything
+    # that was not y or yes was a no, so a typo ("yse", "t") quietly skipped the checks.  Now: y or yes runs them; n, no or a
+    # bare Enter (the default) does not; anything else says "Please answer y or n." (the shape of Linux's menus' "Please
+    # answer 1 or 2.") and asks again.  At the end of redirected input Read-Host gives an empty line, which is the default.
+    while ($true) {
+        try   { $answer = Read-Host 'Run the checks now? (y/<n>)' }
+        catch {
+            Write-Host ''
+            Write-Host 'Nothing is available to answer that question, so nothing was run.'
+            Write-Host 'Pass -Yes to run the checks without asking.'
+            Write-Host ''
+            exit 2
+        }
+        if ($null -eq $answer) { $answer = '' }
+        $answer = $answer.Trim()
+        if ($answer -match '^(y|yes|n|no)?$') { break }
+        Write-Host 'Please answer y or n.'
     }
     if ($answer -notmatch '^(y|yes)$') {
         # 21 Sep 26 - THE "YOU CAN RUN IT WHENEVER YOU WANT IT" BLOCK (the
