@@ -141,6 +141,9 @@ def no_name_typed(t):
     return bool(calls) and all(c[2].strip() == "''" for c in calls) and len(calls) == t.count("call $tk_confirm(")
 
 
+TYPED_ASK = re.compile(r"(?i)\b(asks? you to type|asked to type|type the [a-z' ]*name\b|type ai\b)")   # P22 (S.314)
+
+
 def checks(s):
     rows = []
 
@@ -327,10 +330,15 @@ def checks(s):
        ordered(th, "call $tk_keys('keylist', reg.keys, reg.pane, rg, '', '', '')", "if rg # '' then", "call $tk_keys('menus', reg.keys, '', bm, reg.pane, '', '')", "if bm # '' then",
                "kb<-1> = '  ' : sysmsg(15002)[1, wrapw - 2]", "kb<-1> = '  ' : sysmsg(15003)[1, wrapw - 2]", "end", "kb<-1> = ''")
        and all(t and t.count("\n") == 1 for t in k78) and (k78[0] or "").startswith("F2 ") and (k78[1] or "").startswith("Shift-F10 "), repr(k78))
+    # 30 Nov 26 (S.314's leftovers, found by SD Core for Windows' sweep): P17g-P17l hold the pages, but four help records still told the person to
+    # type the account's name (tool.ai.accounts, tool.gates.matrix three times, tool.menus.tile.terminal).  No help record may ask for a typed word.
+    typed = sorted(k for k, v in hts.items() if TYPED_ASK.search(v or ""))
+    ck("P22 no help record tells the person to type a name or a word before a change runs (S.314: Run in the box is the one step)", len(hts) >= 12 and not typed, repr(typed))
     return rows
 
 
 MUTANTS = [
+    ("a help record asks for the account's name typed again (S.314)", "ht.tool.gates.matrix", "Turning ON a gate that reaches beyond SD shows the command in a box with what it opens; Run in the box makes the change.", "Turning ON a gate that reaches beyond SD asks you to type the account's name."),
     ("tk_help looks up a key before testing its characters", "tk_help", "      for ci = 1 to len(k)\n         if index('abcdefghijklmnopqrstuvwxyz0123456789._-', k[ci, 1], 1) = 0 then ok = 0\n      next ci\n", ""),
     ("tk_help allows a longer key", "tk_help", "len(k) >= 1 and len(k) <= 80", "len(k) >= 1"),
     ("tk_help asks the gates (not quiet)", "tk_help", "shared_ref('context.help', 2, @true)", "shared_ref('context.help', 2, @false)"),
