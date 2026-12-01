@@ -2736,6 +2736,28 @@ end;
   step made for its whole life.
 
   It runs even in a silent install; only the reporting is skipped. }
+{ 30 Nov 26 - RELEASE_1.1 411: an upgrade's one change to sshd_config.  allow-ssh-groups.ps1 -RepairForceCommand rewrites only
+  the ForceCommand lines that run SD inside SD's two fences into the form any ssh shell can run (the 8.3 short path), checks with
+  sshd -T, puts the original back if sshd refuses, and restarts sshd only if a line changed.  '' when done or nothing to do; a
+  failure says what to run. }
+function RepairForceCommand: String;
+var
+  Code: Integer;
+  Ps: String;
+begin
+  Result := '';
+  if not FileExists(ExpandConstant('{commonappdata}\ssh\sshd_config')) then
+    Exit;
+  Ps := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  if Exec(Ps, '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+              ExpandConstant('{app}\allow-ssh-groups.ps1') + '" -RepairForceCommand' +
+              ' -SdExe "' + ExpandConstant('{app}\usr\bin\sd.exe') + '"',
+          '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    Exit;
+  Result := 'ssh''s forced command could NOT be updated. Run from an ELEVATED PowerShell prompt:' + #13#10#13#10 +
+            '    powershell -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\allow-ssh-groups.ps1') + '" -RepairForceCommand' + #13#10#13#10;
+end;
+
 function ApplyAllowGroups: String;
 var
   Code: Integer;
@@ -5663,7 +5685,12 @@ begin
         wrote, so calling it before this line would read a flag that is still
         False and reproduce the very claim this fixes. }
       SshMsg := SshReport;
-    end;
+    end
+    else
+      { 30 Nov 26 - RELEASE_1.1 411 (owner: "Yes, repair on upgrade").  The block above is not rewritten on an upgrade, so the
+        ForceCommand lines it wrote before 411 (the quoted long path, which only cmd can run) are repaired in place: nothing else in
+        sshd_config moves. }
+      SshLimit := RepairForceCommand;
 
     { AN UPGRADE'S DICTIONARIES, and a no-op on a first install.  See the
       function: it is here rather than earlier because every ACL step above

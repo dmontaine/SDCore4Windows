@@ -4,6 +4,17 @@
 #   powershell -ExecutionPolicy Bypass -File allow-ssh-groups.ps1 -Installed write the block and restart sshd
 #   powershell -ExecutionPolicy Bypass -File allow-ssh-groups.ps1 -Check     print what it would write, touch nothing
 #   powershell -ExecutionPolicy Bypass -File allow-ssh-groups.ps1 -Remove    take SD's block back out
+#   powershell -ExecutionPolicy Bypass -File allow-ssh-groups.ps1 -RepairForceCommand   an upgrade's repair (below)
+#
+# 30 Nov 26 - RELEASE_1.1 411 (owner: "Yes, both before 2.0-1"; "Yes, repair on upgrade").  sshd runs a forced command as ONE
+# line, "<DefaultShell> <option> <text>", so the quoted long path ForceCommand "C:\Program Files\SD\usr\bin\sd.exe" worked
+# under cmd only: under PowerShell every login failed ("C:\Program" not recognized, ACEVM 30 Nov), under Git bash too.  The
+# text is now sd.exe's 8.3 short path with forward slashes (Get-ForceCommandText), which runs under all three
+# (test-forcecommand-units.py drives each through CreateProcess).  A volume keeping no 8.3 names leaves only the quoted
+# long path, and this script then says the ssh server must use cmd.  An upgrade never rewrites the block (sd.iss runs
+# -Installed only when not TrueUpgrade), so -RepairForceCommand rewrites ONLY the ForceCommand lines that run SD inside
+# SD's two fences (this block and remote-admin.ps1's), checks with sshd -T, puts the original back if sshd refuses,
+# and restarts sshd only if a line changed.  Nothing else in the file moves: who may connect is as it was.
 #
 # Exit 0 done (or nothing to do), 1 failed, 2 refused - see "WHEN IT REFUSES".
 #
@@ -162,6 +173,7 @@ param(
     [switch]$Installed,
     [switch]$Check,
     [switch]$Remove,
+    [switch]$RepairForceCommand,
 
     # Where sd.exe is, for the ForceCommand block below.  Set in the body if
     # not given - and NOT as a param default, because $PSScriptRoot comes out
@@ -201,6 +213,33 @@ function Write-Log {
     param([string]$Message)
     Write-Output $Message
     Append-Log $Message
+}
+
+# 30 Nov 26 - RELEASE_1.1 411: the ForceCommand text that runs sd.exe under any DefaultShell (see the header).  The same
+# function is in remote-admin.ps1's radmin_functions; test-forcecommand-units.py holds the two equal.
+function Get-ForceCommandText([string]$exe) {
+    $short = ''
+    try { $short = [string](New-Object -ComObject Scripting.FileSystemObject).GetFile($exe).ShortPath } catch { $short = '' }
+    if ($short -and $short -notmatch '\s') { return ($short -replace '\\', '/') }
+    return ('"' + $exe + '"')
+}
+
+# 30 Nov 26 - RELEASE_1.1 411: the upgrade's repair.  Returns the lines with every ForceCommand line inside SD's two fences
+# that runs $exe (by its quoted long path, the form before 411) given the text Get-ForceCommandText gives now, indentation
+# kept.  A ForceCommand for anything else, or outside the fences, is not touched.
+function Repair-ForceCommandLines([string[]]$lines, [string]$exe, [string]$want) {
+    $radminBegin = '# --- BEGIN SD remote administration (RELEASE_1.1 202)'
+    $radminEnd = '# --- END SD remote administration ---'
+    $out = @(); $in = $false
+    foreach ($l in $lines) {
+        if ($l -ceq $begin -or $l.StartsWith($radminBegin)) { $in = $true; $out += $l; continue }
+        if ($l -ceq $end -or $l -ceq $radminEnd) { $in = $false; $out += $l; continue }
+        if ($in -and $l -match '^(\s*)ForceCommand\s+"([^"]+)"\s*$' -and $Matches[2] -ieq $exe -and $want -cne ('"' + $exe + '"')) {
+            $out += ($Matches[1] + 'ForceCommand ' + $want); continue
+        }
+        $out += $l
+    }
+    return $out
 }
 
 # Returns the AllowGroups patterns, or $null with a reason on stdout.
@@ -365,7 +404,7 @@ function Add-OurBlock([string[]]$lines, [string[]]$patterns, [string]$sdexe = ''
     if ($sdexe) {
         $block = @($begin,
                    ('AllowGroups ' + ($patterns -join ' ')),
-                   ('ForceCommand "' + $sdexe + '"'),
+                   ('ForceCommand ' + (Get-ForceCommandText $sdexe)),   # 30 Nov 26 - RELEASE_1.1 411
                    'DisableForwarding yes') + @(Get-KeyArm) + @($end)
     }
     else {
@@ -384,6 +423,44 @@ function Add-OurBlock([string[]]$lines, [string[]]$patterns, [string]$sdexe = ''
 }
 
 try {
+    # 30 Nov 26 - RELEASE_1.1 411: the upgrade's repair, before Get-Patterns: it moves no group and needs none resolved.
+    if ($RepairForceCommand) {
+        $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+        if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            Write-Log "allow-ssh-groups: not elevated - C:\ProgramData\ssh is not readable without it"
+            exit 1
+        }
+        if (-not (Test-Path $cfg)) { Write-Log ("allow-ssh-groups: no " + $cfg + " - nothing to repair"); exit 0 }
+        $want = Get-ForceCommandText $SdExe
+        Write-Log ("allow-ssh-groups: repair: sd.exe " + $SdExe + "  ForceCommand " + $want)
+        if ($want.StartsWith('"')) {
+            Write-Log "allow-ssh-groups: NOTE this volume gives sd.exe no 8.3 short name, so ForceCommand stays the quoted long path; the ssh server must use cmd as its shell (no DefaultShell under HKLM\SOFTWARE\OpenSSH)"
+        }
+        $lines = @(Get-Content -Path $cfg)
+        $new = @(Repair-ForceCommandLines $lines $SdExe $want)
+        $changed = 0
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($new[$i] -cne $lines[$i]) { $changed++; Write-Log ("    was: " + $lines[$i]); Write-Log ("    now: " + $new[$i]) }
+        }
+        if ($changed -eq 0) { Write-Log "allow-ssh-groups: repair: no ForceCommand of SD's needed it - nothing changed"; exit 0 }
+        Set-Content -Path $cfg -Value $new -Encoding ascii
+        $errFile = Join-Path $env:TEMP 'sd-sshd-t.err'
+        $outFile = Join-Path $env:TEMP 'sd-sshd-t.out'
+        $p = Start-Process -FilePath $sshd -ArgumentList '-T' -NoNewWindow -Wait -PassThru `
+                 -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        if ($p.ExitCode -ne 0) {
+            Set-Content -Path $cfg -Value $lines -Encoding ascii
+            Write-Log "allow-ssh-groups: repair: sshd -T rejected the result, PUT THE ORIGINAL BACK.  sshd said:"
+            if (Test-Path $errFile) { Get-Content $errFile | ForEach-Object { Write-Log ("    " + $_) } }
+            Remove-Item $outFile, $errFile -ErrorAction SilentlyContinue
+            exit 1
+        }
+        Remove-Item $outFile, $errFile -ErrorAction SilentlyContinue
+        Restart-Service sshd
+        Write-Log ("allow-ssh-groups: ForceCommand repaired (" + $changed + " line(s)), sshd restarted, sshd is " + (Get-Service sshd).Status)
+        exit 0
+    }
+
     $patterns = Get-Patterns
     if ($null -eq $patterns) { exit 1 }
 
@@ -462,6 +539,9 @@ try {
     Restart-Service sshd
     Write-Log ("allow-ssh-groups: wrote  AllowGroups " + ($patterns -join ' '))
     Write-Log ("allow-ssh-groups: and    " + ((Get-KeyArm) -join ' / ') + "  (members of sdsshnokey are offered no key sign-in)")
+    if ($SdExe -and (Get-ForceCommandText $SdExe).StartsWith('"')) {   # 30 Nov 26 - RELEASE_1.1 411
+        Write-Log "allow-ssh-groups: NOTE this volume gives sd.exe no 8.3 short name, so ForceCommand is the quoted long path; the ssh server must use cmd as its shell (no DefaultShell under HKLM\SOFTWARE\OpenSSH)"
+    }
     Write-Log ("allow-ssh-groups: original kept at " + $backup)
     Write-Log ("allow-ssh-groups: sshd is " + (Get-Service sshd).Status)
     exit 0

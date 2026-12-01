@@ -40,6 +40,8 @@
 # Exit codes: 0 done; 1 refused or failed (the line before says why); 2 not possible on this machine (no ssh server, no sshd_config, no
 # sdssh group, no account SDRADMIN - the verb makes it first); 3 sshd would not take the change and sshd_config is as it was before;
 # 4 (-On only) this is not SDSYS - nothing was changed; REMOTE.SDSYS ON at SDSYS's console opens it.
+# 30 Nov 26 Windows port - RELEASE_1.1 411: the open arm's ForceCommand is sd.exe's 8.3 short path with forward slashes
+# (Get-ForceCommandText), which runs under any DefaultShell (cmd, PowerShell, bash); the readers accept it and the old quoted form.
 # -Status always exits 0 when it could read the machine and prints:
 #   remote-admin=open|closed|absent|inconsistent  (and odd=<the walls that disagree> when inconsistent)
 #   account=enabled|disabled|absent   sdssh=yes|no   sshd-arm=open|closed|none|damaged   broker=running|ready|disabled|absent   state=on|off|none
@@ -99,12 +101,24 @@ function Get-RadminMatchLine([string]$machine) {
     return ('Match User ' + $RadminUser + ',' + $machine.ToLowerInvariant() + '\' + $RadminUser)
 }
 
+function Get-ForceCommandText([string]$exe) {
+    # 30 Nov 26 - RELEASE_1.1 411 (owner: "Yes, both before 2.0-1"; SD must not depend on which DefaultShell is installed).  sshd runs
+    # a forced command as ONE line, "<DefaultShell> <option> <text>": the quoted long path works under cmd and fails under PowerShell
+    # ("C:\Program" not recognized, ACEVM 30 Nov) and Git bash.  The 8.3 short path with forward slashes works under all three
+    # (test-forcecommand-units.py runs each through CreateProcess exactly so).  The same function is in allow-ssh-groups.ps1.  Where
+    # the volume keeps no 8.3 names the quoted long path is all there is, and it needs cmd (the default) as the shell.
+    $short = ''
+    try { $short = [string](New-Object -ComObject Scripting.FileSystemObject).GetFile($exe).ShortPath } catch { $short = '' }
+    if ($short -and $short -notmatch '\s') { return ($short -replace '\\', '/') }
+    return ('"' + $exe + '"')
+}
+
 function Get-RadminArmLines([string]$mode, [string]$machine, [string]$sdExe) {
     # The whole block, markers included.  'open' or 'closed'; anything else is $null.
     $lines = @($RadminBegin, (Get-RadminMatchLine $machine))
     if ($mode -ceq 'open') {
         foreach ($kv in $RadminOpenKeys) { $lines += ('    ' + $kv[0] + ' ' + $kv[1]) }
-        $lines += ('    ForceCommand "' + $sdExe + '"')
+        $lines += ('    ForceCommand ' + (Get-ForceCommandText $sdExe))
     } elseif ($mode -ceq 'closed') {
         $lines += '    DenyUsers *'
     } else {
@@ -160,7 +174,8 @@ function Get-RadminArmState([string]$text) {
     $want = @($RadminOpenKeys | ForEach-Object { '    ' + $_[0] + ' ' + $_[1] })
     if ($body.Count -eq ($want.Count + 2)) {
         for ($k = 0; $k -lt $want.Count; $k++) { if ($body[$k + 1] -cne $want[$k]) { return 'damaged' } }
-        if ($body[$body.Count - 1] -cmatch '^    ForceCommand ".+"$') { return 'open' }
+        # 30 Nov 26 - RELEASE_1.1 411: the quoted long path (before 411, or a volume without 8.3 names) or the bare short one.
+        if ($body[$body.Count - 1] -cmatch '^    ForceCommand (".+"|\S+)$') { return 'open' }
     }
     return 'damaged'
 }
@@ -199,7 +214,8 @@ function Test-RadminEffective([string[]]$tLines, [string]$mode, [string]$sdExe) 
     }
     $fc = ''
     if ($eff.ContainsKey('forcecommand')) { $fc = $eff['forcecommand'].Trim('"') }
-    if ($fc -ine $sdExe) { return ('sshd would force "' + $fc + '" and not SD (' + $sdExe + ')') }
+    # 30 Nov 26 - RELEASE_1.1 411: SD's own text is the short path (Get-ForceCommandText) or, without 8.3 names, the long one.
+    if (($fc -ine $sdExe) -and ($fc -ine (Get-ForceCommandText $sdExe).Trim('"'))) { return ('sshd would force "' + $fc + '" and not SD (' + $sdExe + ')') }
     if ($eff.ContainsKey('denyusers')) { return ('a DenyUsers ("' + $eff['denyusers'] + '") applies to SDRADMIN, so the open arm would not open') }
     if ($eff.ContainsKey('allowusers')) { return ('an AllowUsers ("' + $eff['allowusers'] + '") applies, which leaves SDRADMIN out') }
     if (-not $eff.ContainsKey('allowgroups') -or @($eff['allowgroups'] -split '\s+' | ForEach-Object { ($_ -split '\\')[-1].ToLowerInvariant() }) -notcontains 'sdssh') {

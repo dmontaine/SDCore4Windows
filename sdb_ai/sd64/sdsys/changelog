@@ -2,6 +2,18 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+30 Nov 26  SSH SIGN-IN WORKS WHATEVER SHELL THE SSH SERVER IS SET TO USE.
+
+             What        - SD's ssh setting that starts SD for every ssh sign-in (ForceCommand) now names
+                           sd.exe by its short form, C:/PROGRA~1/SD/usr/bin/sd.exe, which runs whether
+                           Windows' ssh server uses cmd, PowerShell or bash as its shell.  An upgrade
+                           updates that one setting in place and changes nothing else about ssh.
+             Why         - With the ssh server's shell set to PowerShell (a setting an earlier OpenSSH
+                           install can leave behind), every ssh sign-in failed straight after the
+                           password, because PowerShell split C:\Program Files at the space.
+             Does NOT    - Change who may connect over ssh.  On a disk where Windows keeps no short
+                           names, the long form is kept and the ssh server must use cmd, as before.
+
 30 Nov 26  THE REMOTE ADMINISTRATION GREETING NAMES THE COMPUTER IN WORDS.
 
              What        - When SDRADMIN signs in over ssh, the greeting says "signed in over ssh from

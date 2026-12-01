@@ -97,7 +97,8 @@ def checks(s):
     # 15 Nov 26 Windows port: the name is the stock Subsystem command (ssh-preflight.ps1's record of sshd_config_default's four effective
     # directives), and SD's ForceCommand is written outside any Match block, so it covers the sftp subsystem of every account.
     arm = re.search(r"^#\s+Subsystem\s+sftp\s+(\S+)\s*$", s["preflight"], re.M)
-    glob = "('ForceCommand \"' + $sdexe + '\"')" in s["forcecmd"] and "if ($lines[$i] -match '^\\s*Match\\b') { $at = $i; break }" in s["forcecmd"]
+    # 30 Nov 26 - RELEASE_1.1 411: the text is Get-ForceCommandText's (the 8.3 short path any DefaultShell runs); test-forcecommand-units.py holds what it gives.
+    glob = "('ForceCommand ' + (Get-ForceCommandText $sdexe))" in s["forcecmd"] and "if ($lines[$i] -match '^\\s*Match\\b') { $at = $i; break }" in s["forcecmd"]
     ck("S1 the Subsystem command sd recognises (sd_sftp.h) is the stock one ssh-preflight.ps1 guarantees, and allow-ssh-groups.ps1's ForceCommand sits before the first Match (global)",
        sub and arm and sub.group(1) == arm.group(1) and glob, "%r / %r / global %s" % (sub and sub.group(1), arm and arm.group(1), glob))
 
