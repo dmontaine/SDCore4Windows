@@ -2985,11 +2985,16 @@ int.logto:
    end
 
    * Execute ON.LOGTO paragraph, if present
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1; a read-only review's finding): not in a session that came from SDSYS while it
+*   stands in another account - the account's own code does not run in the administrator's process (the 14 Nov ruling for LOGIN, here
+*   for the paragraph run on the way out).  SDSYS's own ON.LOGTO still runs.
 
-   read voc.rec from voc, "ON.LOGTO" then
-      at.command = ""
-      new.sentence = "ON.LOGTO"
-      gosub proc.sentence
+   if not(kernel(K$OS.SDSYS.USER, -1)) or downcase(who) = 'sdsys' then
+      read voc.rec from voc, "ON.LOGTO" then
+         at.command = ""
+         new.sentence = "ON.LOGTO"
+         gosub proc.sentence
+      end
    end
 
    i = kernel(K$INVALIDATE.OBJECT, 0)   ;* 0400
@@ -3171,7 +3176,10 @@ logto.unwind:
 *   cannot say.  The process's own elevation can: K$OS.ELEVATED and K$INTERACTIVE are the test that seeds the flag at session start (kernel.c:363), and a process's
 *   elevation does not change, so a session that started as SDSYS is still known after one LOGTO or several - and an elevated process is exactly where an account's start-up
 *   code should not run.  run.in never reaches here (it refuses LOGTO, and runs no LOGIN).
-   logto.admin = kernel(K$OS.ELEVATED, -1) and kernel(K$INTERACTIVE, -1)
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1; a read-only review's finding 4): asks the "came from SDSYS" mark, K$OS.SDSYS.USER
+*   (sdsys_entered by any door, or the SDSYS desktop), not elevated-and-interactive: an SDSYS session from the local door or a job is not
+*   interactive, and would have run the account's LOGIN.  Linux asks the same mark once B1 clears its flag.
+   logto.admin = kernel(K$OS.SDSYS.USER, -1)
    if logto.admin then login.voc.id = ''
 
 * 18 Oct 26 Windows port - from Linux 7aba47d (16 Oct 26): - QM4 Fixes item 30: RESET ALL.  The account has been entered and ON.LOGTO has run; what is left is the LOGIN of the
@@ -3212,9 +3220,13 @@ logto.unwind:
 *   account's grant is never carried into another.  The administrator needs no grant: USR_ADMIN already passes the gate.
 * 10 Nov 26 Windows port - from Linux ca137620 (S.213): WHILE RUN.IN IS RUNNING A COMMAND (ri.active) SH AND OS.EXECUTE ARE OFF WHATEVER THE RECORD SAYS: none of
 *   the five commands needs a shell, and here the session's token is elevated.  revert.account puts the administrator's own two values back.
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): AND OFF IN A SESSION THAT CAME FROM SDSYS (K$OS.SDSYS.USER), whatever the account
+*   says: the administrator's LOGTO is for seeing what the account's user sees, and nothing of SDSYS's own process runs the account's shell.  To
+*   test a program that needs them, run.in <account> run starts it as the account's own OS user (P2).  In sdsys itself the flag passes both.
 load.account.switches:
-   void kernel(K$SH,      not(ri.active) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))
-   void kernel(K$OS.EXEC, not(ri.active) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))
+   lsw.from.sdsys = kernel(K$OS.SDSYS.USER, -1)
+   void kernel(K$SH,      not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))
+   void kernel(K$OS.EXEC, not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))
    void kernel(K$SD.ACCOUNTS, upcase(trim(acc.record<ACC$SD.ACCOUNTS>)) = 'YES')   ;* 16 Oct 26: the SD.ACCOUNTS gate, off unless 'yes'
 * 17 Oct 26 dm - S.65 slice 1: the NET gate (SDNet remote files) is account-scoped like SD.ACCOUNTS: reloaded here from the new account's own
 *   record, off unless 'yes' (a path-attached account has no record, so it reads off).

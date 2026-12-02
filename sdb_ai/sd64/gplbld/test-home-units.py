@@ -172,9 +172,11 @@ def checks(s):
     # the test here is the process's own elevation at a desktop (K$OS.ELEVATED and K$INTERACTIVE, the seed's test at kernel.c:363), which does not change.
     ck("H11e ...and a LOGTO made by an ADMINISTRATOR session runs no LOGIN paragraph and never the home screen (owner ruling 14 Nov 26, RELEASE_1.1 275): logto.admin is asked of "
        "the process's elevation at a desktop, blanks the LOGIN id before the RESET ALL block and the LOGIN run, and the home hook is skipped for it",
-       "   logto.admin = kernel(K$OS.ELEVATED, -1) and kernel(K$INTERACTIVE, -1)\n   if logto.admin then login.voc.id = ''\n" in cp
+       # 02 Dec 26 RELEASE_1.1 424 (spec draft 3, P1): asked of the "came from SDSYS" mark, K$OS.SDSYS.USER, not elevated-and-interactive
+       #   (an SDSYS session from the local door or a job is not interactive).
+       "   logto.admin = kernel(K$OS.SDSYS.USER, -1)\n   if logto.admin then login.voc.id = ''\n" in cp
        and 0 < cp.find("   if logto.admin then login.voc.id = ''") < cp.find("   if logto.reset.all then") < cp.find("   if login.voc.id # \"\" then\n      at.command = \"\"")
-       and "      login.voc.id = downcase(login.voc.id)\n      read voc.rec from voc, login.voc.id else login.voc.id = \"\"\n   end\n\n   logto.admin = kernel(K$OS.ELEVATED, -1)" in cp)   # just after the LOGIN read (cp is comment-stripped)
+       and "      login.voc.id = downcase(login.voc.id)\n      read voc.rec from voc, login.voc.id else login.voc.id = \"\"\n   end\n\n   logto.admin = kernel(K$OS.SDSYS.USER, -1)" in cp)   # just after the LOGIN read (cp is comment-stripped)
     ck("H11d ...and these are the only two calls", cp.count("call !home_entry(") == 2)
 
     ck("H12 EXIT: with the flag and a terminal it starts HOME (saying first what kind of screen it was: hstart = (hflag = 1), S.201), otherwise it does what QUIT does", "if hflag and @tty[1, 5] = '/dev/' then\n      hstart = (hflag = 1)\n      execute 'home'\n   end else\n      execute 'quit'\n   end" in ex)
@@ -516,7 +518,8 @@ MUTANTS = [
     ("a third call to the hook appears", "cproc", "   if @tty[1, 5] = '/dev/' and not(logto.admin) then call !home_entry('logto')", "   if @tty[1, 5] = '/dev/' and not(logto.admin) then call !home_entry('logto')\n   call !home_entry('x')"),
     ("an administrator's LOGTO is taken home", "cproc", "and not(logto.admin) then call !home_entry('logto')", "then call !home_entry('logto')"),
     ("an administrator's LOGTO runs the LOGIN paragraph", "cproc", "   if logto.admin then login.voc.id = ''\n", "   if 0 then login.voc.id = ''\n"),
-    ("an administrator's LOGTO is told by SD's own flag, which LOGTO has cleared", "cproc", "   logto.admin = kernel(K$OS.ELEVATED, -1) and kernel(K$INTERACTIVE, -1)\n", "   logto.admin = kernel(K$ADMINISTRATOR, -1)\n"),
+    ("an administrator's LOGTO is told by SD's own flag, which LOGTO has cleared", "cproc", "   logto.admin = kernel(K$OS.SDSYS.USER, -1)\n", "   logto.admin = kernel(K$ADMINISTRATOR, -1)\n"),
+    ("an administrator's LOGTO is told by the desktop elevation again", "cproc", "   logto.admin = kernel(K$OS.SDSYS.USER, -1)\n", "   logto.admin = kernel(K$OS.ELEVATED, -1) and kernel(K$INTERACTIVE, -1)\n"),     # 02 Dec 26 RELEASE_1.1 424
     ("EXIT starts the screen without the flag", "exit", "if hflag and @tty[1, 5] = '/dev/' then", "if @tty[1, 5] = '/dev/' then"),
     ("EXIT never ends the session", "exit", "      execute 'quit'\n", "      null\n"),
     ("SET.START.DEFAULT does not ask for the administrator", "setstart", "   if not(kernel(K$ADMINISTRATOR, -1)) then\n      stop sysmsg(2001) ;* Command requires administrator privileges\n   end\n", ""),

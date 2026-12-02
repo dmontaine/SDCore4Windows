@@ -314,7 +314,7 @@ def checks(srcs, messages_dir):
     ck("B3 the API server loads them at EVERY entry, an SDLogto included (owner, 2 Dec), not inside the master.login.done test", m is not None
        and not re.search(r"if not\(master\.login\.done\) then\s*\n\s*void kernel\(K\$VOC\.EDIT", ap), "")
     ck("B3b ...and an entry to any account but sdsys clears K$ADMINISTRATOR; sdsys gives it back only to a session that started as the administrator",
-       re.search(r"if downcase\(who\) = 'sdsys' then\s*\n\s*void kernel\(K\$ADMINISTRATOR, api\.admin\.start\)[^\n]*\nend else\s*\n\s*void kernel\(K\$ADMINISTRATOR, 0\)\s*\nend", ap) is not None
+       re.search(r"if downcase\(who\) = 'sdsys' then\s*\n\s*void kernel\(K\$ADMINISTRATOR, api\.admin\.start\)[^\n]*\nend else\s*\n\s*void kernel\(K\$ADMINISTRATOR, 0\)\s*\n", ap) is not None
        and "and api.admin.start" in ap and "kernel(K$ADMINISTRATOR, -1)\n" not in ap[ap.find("ent.member = (local.session"):ap.find("ent.member = (local.session") + 200], "")
     ck("B4 each of the three fields starts off for every call of the API server's account routine",
        all(re.search(r"api\.%s\.grant = @false" % k, ap) for k in ("voc", "bp", "dict")), "")
@@ -560,7 +560,7 @@ MUTANTS = [
     ("LOGIN forgets the bp gate", "login", "   void kernel(K$BP.EDIT,   upcase(trim(acc.rec<ACC$BP.EDIT>)) = 'YES')\n", ""),
     ("the API server keeps the sign-on account's gates at an SDLogto", "apisrvr", "\nvoid kernel(K$VOC.EDIT,  api.voc.grant)\nvoid kernel(K$BP.EDIT,   api.bp.grant)\nvoid kernel(K$DICT.EDIT, api.dict.grant)",
      "\nif not(master.login.done) then\n   void kernel(K$VOC.EDIT,  api.voc.grant)\n   void kernel(K$BP.EDIT,   api.bp.grant)\n   void kernel(K$DICT.EDIT, api.dict.grant)\nend"),     # 02 Dec 26 RELEASE_1.1 420
-    ("an SDLogto keeps the administrator flag in another account", "apisrvr", "end else\n   void kernel(K$ADMINISTRATOR, 0)\nend", "end else\n   null\nend"),
+    ("an SDLogto keeps the administrator flag in another account", "apisrvr", "end else\n   void kernel(K$ADMINISTRATOR, 0)\n", "end else\n   null\n"),
     ("the way back into sdsys asks the live flag again", "apisrvr", "and (ent.who = 'SDSYS') and api.admin.start", "and (ent.who = 'SDSYS') and kernel(K$ADMINISTRATOR, -1)"),
     ("MODIFY.ACCOUNT loses DICT-OFF", "modifya", "case action = 'DICT-OFF'", "case action = 'DICT-OFFX'"),     # 18 Nov 26 (round 6, D3): Linux's do.action form
     ("a new user account is written with the voc field blank", "create_account", "     acc.rec<ACC$VOC.EDIT> = if edit.voc.want then 'yes' else 'no'\n", ""),

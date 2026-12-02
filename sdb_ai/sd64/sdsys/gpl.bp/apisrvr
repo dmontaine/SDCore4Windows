@@ -969,9 +969,13 @@ return
 
 vb.account:
 * Run the ON.LOGTO paragraph, if it exists
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): not for a session that started as SDSYS's administrator while it stands in
+*   another account - the account's own code does not run in that process (sdsys's own ON.LOGTO still runs).  As CPROC's LOGTO.
 
-readv i from @voc,'ON.LOGTO',0 on error null
-then execute 'ON.LOGTO' trapping aborts capturing response
+if not(api.admin.start) or downcase(who) = 'sdsys' then
+   readv i from @voc,'ON.LOGTO',0 on error null
+   then execute 'ON.LOGTO' trapping aborts capturing response
+end
 
 new.account = downcase(cmnd)       ;* 12 Nov 26 (RELEASE_1.1 266): lower case, as Linux apisrvr:683
 
@@ -1295,6 +1299,11 @@ if downcase(who) = 'sdsys' then
    void kernel(K$ADMINISTRATOR, api.admin.start)   ;* set either way, never left as found (Fable review 2 Dec, finding 6)
 end else
    void kernel(K$ADMINISTRATOR, 0)
+*  02 Dec 26 RELEASE_1.1 424 (spec draft 3, P1): SDSYS in another account has no shell and no OS.EXECUTE, whatever the account says.
+   if api.admin.start then
+      api.sh.grant = @false
+      api.os.grant = @false
+   end
 end
 * 17 Nov 26 Windows port - four-version audit round 1 (P-3230, P-3233, P-3235): the account's switches are loaded AFTER the private catalogue
 *   is set, in Linux's order (no refusal lies between, so nothing changes in effect).
@@ -1347,13 +1356,17 @@ end
 *   @voc is a DYNAMIC file, so this is an exact byte match; without the second
 *   attempt an API session would silently stop running the LOGIN paragraph the
 *   moment the VOC id moves.  Blocked THEN/ELSE deliberately - see 5.12 trap 3.
-readv i from @voc, 'LOGIN', 0 on error null
-then
-   execute 'LOGIN' trapping aborts capturing response
-end else
-   readv i from @voc, 'login', 0 on error null
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): and not the entered account's LOGIN for a session that started as SDSYS's
+*   administrator, outside sdsys - as CPROC's LOGTO by the administrator runs none (owner, 14 Nov).
+if not(api.admin.start) or downcase(who) = 'sdsys' then
+   readv i from @voc, 'LOGIN', 0 on error null
    then
-      execute 'login' trapping aborts capturing response
+      execute 'LOGIN' trapping aborts capturing response
+   end else
+      readv i from @voc, 'login', 0 on error null
+      then
+         execute 'login' trapping aborts capturing response
+      end
    end
 end
 

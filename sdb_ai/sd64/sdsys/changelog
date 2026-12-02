@@ -8,9 +8,10 @@ Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
                            as signing on to that account would, beside the switches it already took from that account.
                            A user who LOGTOs into a group account can compile there if the group has bp-on, and not if
                            it has not, whatever their own account allows; every member has the same rights there.
-                           The administrator who LOGTOs into an account has that account's rights and no more, so a
-                           program can be tried as its users would run it.  The same holds for a logto made through
-                           the API.
+                           The administrator who LOGTOs into an account has that account's rights and no more, except
+                           that SH and OS.EXECUTE stay off for the administrator there, and the account's ON.LOGTO and
+                           LOGIN paragraphs do not run: the account's own code never runs with the administrator's
+                           power.  The same holds for a logto made through the API.
              Why         - Before, the account a person had signed on to decided these three rights wherever LOGTO
                            took them, so SDSYS in another account was refused things the account's users may do.
              Does NOT    - Change how the administrator changes another account: that is done from SDSYS, with the

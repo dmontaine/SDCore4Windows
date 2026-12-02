@@ -370,8 +370,12 @@ def checks(src, voc_text, newvoc_names, extra=None):
        and not any("K$ADMINISTRATOR, 1" in s for n, s in run + rev), "%s" % sets_run)
     lsw_txt = "\n".join(s for n, s in lsw)
     ck("R43 (B) load.account.switches never turns SH or OS.EXECUTE on while a run is in progress (not(ri.active) and ...)",
-       "void kernel(K$SH,      not(ri.active) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))" in lsw_txt
-       and "void kernel(K$OS.EXEC, not(ri.active) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))" in lsw_txt)
+       "void kernel(K$SH,      not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))" in lsw_txt
+       and "void kernel(K$OS.EXEC, not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))" in lsw_txt)
+    # 02 Dec 26 RELEASE_1.1 424 (spec draft 3, P1): and never in a session that came from SDSYS, whatever the account says
+    ck("R43b (P1) ...nor in a session that came from SDSYS: lsw.from.sdsys is K$OS.SDSYS.USER, asked at the top of the routine",
+       "lsw.from.sdsys = kernel(K$OS.SDSYS.USER, -1)" in lsw_txt
+       and lsw_txt.find("lsw.from.sdsys = kernel(K$OS.SDSYS.USER, -1)") < lsw_txt.find("void kernel(K$SH,"))
     rv = [s for n, s in rev]
     i_cd = next((i for i, s in enumerate(rv) if "OS$CD" in s), None)
     i_flag = next((i for i, s in enumerate(rv) if "K$ADMINISTRATOR, ri.sw<10>" in s), None)
@@ -580,9 +584,11 @@ MUTANTS = [
     ("compile.dict is given bp-edit", "cproc", "(ri.cmd = 'decatalog') or (ri.cmd = 'delete.catalog'))", "(ri.cmd = 'decatalog') or (ri.cmd = 'delete.catalog') or (ri.cmd = 'compile.dict'))"),
     ("every command is given voc-edit", "cproc", "   void kernel(K$VOC.EDIT,  0)\n   void kernel(K$BP.EDIT,", "   void kernel(K$VOC.EDIT,  1)\n   void kernel(K$BP.EDIT,"),
     ("SH stays on for the command", "cproc", "   void kernel(K$SH, 0)\n   void kernel(K$OS.EXEC, 0)\n   void kernel(K$ADMINISTRATOR, 0)\n", "   void kernel(K$OS.EXEC, 0)\n   void kernel(K$ADMINISTRATOR, 0)\n"),
-    ("SH follows the account's record during a run", "cproc", "   void kernel(K$SH,      not(ri.active) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))", "   void kernel(K$SH,      (upcase(trim(acc.record<ACC$SH>)) = 'YES'))"),
-    ("OS.EXECUTE follows the account's record during a run", "cproc", "   void kernel(K$OS.EXEC, not(ri.active) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))",
-     "   void kernel(K$OS.EXEC, (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))"),
+    ("SH follows the account's record during a run", "cproc", "   void kernel(K$SH,      not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))", "   void kernel(K$SH,      not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))"),
+    ("OS.EXECUTE follows the account's record during a run", "cproc", "   void kernel(K$OS.EXEC, not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))",
+     "   void kernel(K$OS.EXEC, not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))"),
+    ("SDSYS in another account gets the account's SH", "cproc", "   void kernel(K$SH,      not(ri.active) and not(lsw.from.sdsys) and", "   void kernel(K$SH,      not(ri.active) and"),     # 02 Dec 26 RELEASE_1.1 424 P1
+    ("the came-from-SDSYS mark is never asked", "cproc", "   lsw.from.sdsys = kernel(K$OS.SDSYS.USER, -1)\n", "   lsw.from.sdsys = 0\n"),
     ("revert does not restore the flag", "cproc", "   void kernel(K$ADMINISTRATOR, ri.sw<10>)   ;* 10 Nov 26, S.213: LAST - see the note above\n", ""),
     ("revert restores the flag first", "cproc", "revert.account:\n   ri.active = 0\n", "revert.account:\n   ri.active = 0\n   void kernel(K$ADMINISTRATOR, 1)\n"),
     ("revert leaves the account's edit gate on", "cproc", "   void kernel(K$BP.EDIT,   ri.sw<8>)\n", ""),

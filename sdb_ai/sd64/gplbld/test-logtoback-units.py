@@ -102,7 +102,15 @@ def checks(s):
     audit = lg.find("void kernel(K$AUDIT, 'logto refused account=sdsys reason=sdsys is entered by its own session only')", refuse)
     reg = lg.find("openpath @sdsys:@ds:'accounts' to acc.f then")
     ck("C1 cproc refuses LOGTO SDSYS unless K$OS.SDSYS.USER, before the register is read (10002, audited)",
-       0 <= gate < refuse < msg < audit < reg and lg.count("K$OS.SDSYS.USER") == 1, "gate %d refuse %d msg %d audit %d reg %d" % (gate, refuse, msg, audit, reg))
+       0 <= gate < refuse < msg < audit < reg and lg.count("if into.sdsys and not(kernel(K$OS.SDSYS.USER, -1)) then") == 1, "gate %d refuse %d msg %d audit %d reg %d" % (gate, refuse, msg, audit, reg))
+    # 02 Dec 26 RELEASE_1.1 424 (spec draft 3, P1): the mark is asked twice more in int.logto, and only for these: no ON.LOGTO of another
+    #   account in a session that came from SDSYS, and logto.admin (no LOGIN paragraph, no home screen for the administrator's LOGTO).
+    #   (The range read as int.logto runs on through load.account.switches, which asks it once for SH and OS.EXECUTE.)
+    ck("C1b ...and the mark is asked in int.logto only for that refusal, the ON.LOGTO gate, logto.admin and load.account.switches (P1)",
+       lg.count("K$OS.SDSYS.USER") == 4
+       and "if not(kernel(K$OS.SDSYS.USER, -1)) or downcase(who) = 'sdsys' then" in lg and "logto.admin = kernel(K$OS.SDSYS.USER, -1)" in lg
+       and "lsw.from.sdsys = kernel(K$OS.SDSYS.USER, -1)" in lg,
+       "count %d" % lg.count("K$OS.SDSYS.USER"))
     ck("C2 ...run.in's refusal (15073) comes before it", 0 <= ri < refuse and "display sysmsg(15073" in lg[ri:refuse])
     back = lg.find("if into.sdsys then\n      acc.rec = @sdsys\n      new.account = 'sdsys'\n   end")
     auth = lg.find("if into.sdsys then logto.ok = @true else gosub logto.authorised")
@@ -152,8 +160,8 @@ def main():
     rows = checks(s)
     for name, ok, why in rows:
         print("  [%s] %s%s" % ("PASS" if ok else "FAIL", name, ("   <- " + why) if (not ok and why) else ""))
-    if len(rows) != 8:
-        print("CANNOT RUN: expected 8 checks, made %d" % len(rows))
+    if len(rows) != 9:     # 02 Dec 26: C1b added (RELEASE_1.1 424)
+        print("CANNOT RUN: expected 9 checks, made %d" % len(rows))
         return 2
     failed = sum(1 for r in rows if not r[1])
     print("test-logtoback-units: %d checks, %d failed" % (len(rows), failed))
