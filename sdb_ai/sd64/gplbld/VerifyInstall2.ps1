@@ -128,6 +128,7 @@ param(
     [string]$NamePrefix  = '',   # verify-apiname.ps1   - one account
     [string]$PortPrefix  = '',   # verify-apiport.ps1   - one account
     [string]$ScramPrefix = '',   # verify-scramlogin.ps1 - one account
+    [string]$MigPrefix   = '',   # verify-accountmigration.ps1 - one account (2 Dec 26)
     # 18 Sep 26 - $TierApiPrefix WAS HERE AND WENT WITH verify-tierapi.ps1,
     # RELEASE_1.1 64.
     [string]$ApiIdPrefix = '',   # verify-apiidentity.ps1 - one account
@@ -263,6 +264,7 @@ if ($Run) {
     if (-not $PSBoundParameters.ContainsKey('RulesPrefix'))   { $RulesPrefix   = "sdar$Run"    }
     if (-not $PSBoundParameters.ContainsKey('DelPrefix'))     { $DelPrefix     = "sddel$Run"   }
     if (-not $CatPrefix)     { $CatPrefix     = "sdcatg$Run" }
+    if (-not $MigPrefix)     { $MigPrefix     = "sdmig$Run" }
     if (-not $SshPrefix)     { $SshPrefix     = "sdssh$Run"  }
     if (-not $NamePrefix)    { $NamePrefix    = "sdapin$Run" }
     if (-not $PortPrefix)    { $PortPrefix    = "sdapi$Run"  }
@@ -316,7 +318,7 @@ if ($Run) {
 # fresh literals here would just add six more to that pile.
 foreach ($p in @(@{ N = 'CatPrefix'; V = $CatPrefix }, @{ N = 'SshPrefix'; V = $SshPrefix },
                  @{ N = 'NamePrefix'; V = $NamePrefix }, @{ N = 'PortPrefix'; V = $PortPrefix },
-                 @{ N = 'ScramPrefix'; V = $ScramPrefix }
+                 @{ N = 'ScramPrefix'; V = $ScramPrefix }, @{ N = 'MigPrefix'; V = $MigPrefix }
                  # 18 Sep 26 - verify-tierapi.ps1's $TierApiPrefix WAS HERE, and
                  # so was verify-tierchange.ps1's $TcPrefix, with a note saying
                  # why a prefix empty at this point is worth refusing by name.
@@ -367,7 +369,7 @@ foreach ($p in @(@{ N = 'RoutePrefix'; V = $RoutePrefix }, @{ N = 'RulesPrefix';
                  # 22 Aug 26 - the six new ones, same rule and the same reason.
                  @{ N = 'CatPrefix';   V = $CatPrefix },  @{ N = 'SshPrefix';     V = $SshPrefix },
                  @{ N = 'NamePrefix';  V = $NamePrefix }, @{ N = 'PortPrefix';    V = $PortPrefix },
-                 @{ N = 'ScramPrefix'; V = $ScramPrefix },
+                 @{ N = 'ScramPrefix'; V = $ScramPrefix }, @{ N = 'MigPrefix'; V = $MigPrefix },
                  # 20 Sep 26 - verify-accountmodel.ps1's, same rule: it derives a
                  # Windows account name (<prefix>a) from this.
                  @{ N = 'AccountModelPrefix'; V = $AccountModelPrefix },
@@ -400,6 +402,7 @@ foreach ($p in @(@{ N = 'Account';     V = $Account },
                  @{ N = 'DelPrefix';  V = $DelPrefix },  @{ N = 'CatPrefix';   V = $CatPrefix },
                  @{ N = 'SshPrefix';  V = $SshPrefix },  @{ N = 'NamePrefix';  V = $NamePrefix },
                  @{ N = 'PortPrefix'; V = $PortPrefix }, @{ N = 'ScramPrefix'; V = $ScramPrefix },
+                 @{ N = 'MigPrefix';  V = $MigPrefix },
                  # 20 Sep 26 - verify-accountmodel.ps1's one account, <prefix>a.
                  @{ N = 'AccountModelPrefix'; V = $AccountModelPrefix },
                  # 8 Oct 26 - verify-acctmsgs.ps1's four accounts, <prefix>a, b, c and u.
@@ -635,6 +638,12 @@ $steps = @(
     # in a gate that refuses rather than requires.  Grep found the role and
     # assumed the sign.  Read the branch, not the symbol.
     @{ Name = 'verify-catgate.ps1';       P = @{ Account = $CatPrefix } },
+    # 02 Dec 26 - sdimport (github dmontaine/AccountMigration, cloned to
+    # %USERPROFILE%\SDCoreProject\AccountMigration) the way its README has the
+    # administrator run it: SDSYS makes the account, LOGTOs into it, compiles
+    # and imports (owner, 2 Dec: "only supposed to be run as sdsys").  Linux mail
+    # 2026-12-02T1150.  It refuses (exit 2) when the clone is not there.
+    @{ Name = 'verify-accountmigration.ps1'; P = @{ Prefix = $MigPrefix } },
     # 20 Aug 26 - section 8's per-account ACLs.  It is the only step that
     # deliberately breaks an ACL (icacls /reset) before putting it back.
     #

@@ -289,7 +289,11 @@ $stems = @('sdtiert', 'sdapiid', 'sdscram', 'sdacct', 'sdapia', 'sdapin',
            # NOT $notProfiles: sdam<run>a is a real Windows account made by
            # CREATE.ACCOUNT and removed by DELETE.ACCOUNT, the same shape as
            # sdpyg above.
-           'sdam')
+           'sdam',
+           # 02 Dec 26 - verify-accountmigration.ps1, new: VerifyInstall2's MigPrefix composes sdmig<Run>,
+           # one real Windows account made by CREATE.ACCOUNT and removed by DELETE.ACCOUNT.  Added in the
+           # commit that invents the family.
+           'sdmig')
 
 # THE FAMILIES THAT ARE DELIBERATELY NOT SWEPT.  A name here is one the runners
 # compose that creates no Windows account and no profile, so this script has
@@ -378,6 +382,8 @@ if ($SelfTest) {
         # 8 Oct 26 - verify-acctmsgs's family, what VerifyInstall2 -Run b244 composes: four
         # accounts per run, suffixes a, b, c and u.  Added in the commit that wired the step.
         'sdmsb244a', 'sdmsb244b', 'sdmsb244c', 'sdmsb244u',
+        # 2 Dec 26 - verify-accountmigration's family: one account, no suffix, what -Run am1204 composes.
+        'sdmigam1204', 'sdmigb99',
         # the bare literals
         'sdsshprobe', 'sdnotyet',
         # and the .<COMPUTERNAME> form Windows creates when a stale
@@ -404,6 +410,8 @@ if ($SelfTest) {
         # 30 Aug 26 - the near-misses the two new stems open up.  Both fail on
         # the required digit, which is the guard the shape note above describes.
         'sdgateway', 'sdgatekeeper', 'sdtutorial', 'sdtuning',
+        # 2 Dec 26 - the near-miss sdmig opens up: letters, no digit.
+        'sdmigrate',
         # 30 Aug 26 - and the ones sdprof/sdsw open up.  "sdsweep" is the sharp
         # one: it starts with the stem AND continues with letters, so it is the
         # shape that would match if the required digit were ever relaxed.
