@@ -2,6 +2,20 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+2 Dec 26   AFTER LOGTO, THE SESSION HAS THE ACCOUNT'S OWN VOC, PROGRAM AND DICTIONARY RIGHTS.
+
+             What        - LOGTO now gives the session the voc.edit, bp.edit and dict.edit of the account it enters,
+                           as signing on to that account would, beside the switches it already took from that account.
+                           A user who LOGTOs into a group account can compile there if the group has bp-on, and not if
+                           it has not, whatever their own account allows; every member has the same rights there.
+                           The administrator who LOGTOs into an account has that account's rights and no more, so a
+                           program can be tried as its users would run it.  The same holds for a logto made through
+                           the API.
+             Why         - Before, the account a person had signed on to decided these three rights wherever LOGTO
+                           took them, so SDSYS in another account was refused things the account's users may do.
+             Does NOT    - Change how the administrator changes another account: that is done from SDSYS, with the
+                           master files page and RUN.IN, as before.
+
 30 Nov 26  SSH SIGN-IN WORKS WHATEVER SHELL THE SSH SERVER IS SET TO USE.
 
              What        - SD's ssh setting that starts SD for every ssh sign-in (ForceCommand) now names

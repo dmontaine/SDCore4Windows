@@ -18,6 +18,10 @@
 * 
 * 
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 420 (spec B1, parity/account-work-spec.md; owner 2 Dec: "the whole purpose of being able to logto
+*           another user is to be able to test programs as that user"): load.account.switches loads the three edit gates too, from the
+*           entered account's own record, so after LOGTO the session has that account's VOC, program and dictionary rights - not the
+*           sign-on account's (the 17 Oct S.64 rule, superseded).  RUN.IN is unchanged in effect: ri.narrow still sets them after.
 * 20 Nov 26 Windows port - RELEASE_1.1 364 (Linux fc54d055, S.277): int.update.accounts no longer says 5200 before $LOGIN; LOGIN says it
 *           after the mode 4 refusal test.
 * 17 Nov 26 Windows port - four-version audit round 4 (P-5468, P-7691 to P-7693), layout as Linux: .S reads a sentence's name once and
@@ -3220,6 +3224,14 @@ load.account.switches:
 *   write.  Fail closed.  new.account cannot tell the two cases apart (it is reassigned from the path above); the record's path field can.
    void kernel(K$SHARED.READ,  (acc.record<ACC$PATH> # '') and (upcase(trim(acc.record<ACC$SHARED.READ>)) # 'NO'))
    void kernel(K$SHARED.WRITE, (acc.record<ACC$PATH> # '') and (upcase(trim(acc.record<ACC$SHARED.WRITE>)) = 'YES'))
+* 02 Dec 26 Windows port - RELEASE_1.1 420 (spec B1; owner 2 Dec: after a LOGTO the session is the entered account, "to see what that user
+*   sees", and a user in a group account has "the group accounts permissions").  THE EDIT GATES ARE THE ENTERED ACCOUNT'S, read here like the
+*   others, off unless 'yes' (a path-attached account has no record, so all three read off).  Replaces the S.64 rule of 17 Oct (the sign-on
+*   account's gates followed the session through LOGTO).  RUN.IN: off here while a run is in progress, as SH and OS.EXECUTE are; ri.narrow
+*   then turns on only the one its command needs, and revert.account puts back ri.sw<7..9>.
+   void kernel(K$VOC.EDIT,  not(ri.active) and (upcase(trim(acc.record<ACC$VOC.EDIT>)) = 'YES'))
+   void kernel(K$BP.EDIT,   not(ri.active) and (upcase(trim(acc.record<ACC$BP.EDIT>)) = 'YES'))
+   void kernel(K$DICT.EDIT, not(ri.active) and (upcase(trim(acc.record<ACC$DICT.EDIT>)) = 'YES'))
    return
 
 *****************************************************************************

@@ -1,0 +1,219 @@
+# verify-accountwork.ps1 - working on another account (spec parity/account-work-spec.md, B6), SD Core for Windows
+#
+#   VerifyInstall2.ps1 -Run <token> -Only verify-accountwork      ELEVATED, SDSYS signed in; the only supported way
+#
+# Exit 0 every decisive check passed, 1 a check failed, 2 refused/VOID.
+#
+# 02 Dec 26 - New, RELEASE_1.1 420 and 422.  The owner, 2 Dec 2026: "The whole purpose of being able to logto another user is to be
+#   able to test programs as that user"; "make sure ... that the target user actually has the ability to run the changes that are
+#   made"; "It is important that all users in the group have the same access."  Spec B1 (LOGTO is the entered account) and B4
+#   (what SDSYS creates in an account belongs to it), measured on an install.  B3 (copy between accounts) is not built yet: its
+#   case T2 is added with it.
+#
+#   THREE THROWAWAY ACCOUNTS, made and removed here:  <prefix>a  a USER account, ssh, voc-on bp-on dict-on;
+#                                                     <prefix>n  a USER account, ssh, no gate;
+#                                                     <prefix>g  a GROUP account, bp-on, with <prefix>n as a member.
+#
+#   T1  SDSYS, from SDSYS: a program copied into a's bp and g's bp through a SET.FILE pointer (COPY), compiled there by RUN.IN.
+#   T7  straight after T1, before anyone else touches them: the Windows owner and the access list of the source and the object
+#       in each account.  B4: owner = the account's Windows user (a) or its Windows group (g); the account's group has Modify,
+#       inherited from the account directory.
+#   T3  SDSYS LOGTOs into a: the program runs; BASIC and a VOC and a dictionary write are ALLOWED (a's gates).  Then into n:
+#       BASIC (12413) and a VOC write (12410) are REFUSED (n's gates) - the session is the entered account, not SDSYS.
+#   T5  ...then LOGTO SDSYS from there: back, the administrator again (MODIFY.ACCOUNT answers with the account's gates, 12414).
+#   T4  a's own Windows user signs on over ssh: runs the program SDSYS made, overwrites its source, recompiles, runs it again.
+#   T6  n's own Windows user signs on over ssh: BASIC is refused in n (12413, the control), then LOGTO g: the program runs and
+#       BASIC compiles - the group's bp.edit, not n's.
+#
+# NOT SHIPPED.  assert-current exempts every verify- script stage.py and sd.iss do not name.
+
+param(
+    [string]$Prefix = ''
+)
+
+$ErrorActionPreference = 'Stop'
+$Gplbld = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+if ($Prefix -eq '' -or $Prefix -notmatch '^[a-z][a-z0-9]{2,14}$') {
+    Write-Host "verify-accountwork: refusing - no usable -Prefix ('$Prefix'). Run it as:"
+    Write-Host '    VerifyInstall2.ps1 -Run <token nobody has used> -Only verify-accountwork     (ELEVATED PowerShell)'
+    exit 2
+}
+$id = [Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Host 'verify-accountwork: refusing - not elevated; the SDSYS seat needs an elevated caller.'
+    exit 2
+}
+
+$logDir = Join-Path $env:LOCALAPPDATA 'SD-verify'
+if (-not (Test-Path -LiteralPath $logDir)) { $null = New-Item -ItemType Directory -Path $logDir -Force }
+$log = Join-Path $logDir ('verify-accountwork-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+try { Start-Transcript -Path $log -Force | Out-Null } catch { }
+Write-Host "transcript: $log"
+
+$script:checks = @()
+function Note($check, $expected, $got, $decisive = $true) {
+    $pass = ("$expected" -eq "$got")
+    $script:checks += [pscustomobject]@{
+        Check = $check; Expected = $expected; Observed = $got
+        Result = $(if ($pass) { 'PASS' } else { 'FAIL' }); Decisive = $(if ($decisive) { 'yes' } else { 'no' })
+    }
+    Write-Host ("  [{0}] {1}: expected {2}, got {3}{4}" -f $(if ($pass) { 'PASS' } else { 'FAIL' }), $check, $expected, $got,
+                $(if ($decisive) { '' } else { '   (reported, not decisive)' }))
+}
+function Refuse($msg) { Write-Host ''; Write-Host "verify-accountwork: COULD NOT RUN - $msg"; throw 'REFUSED' }
+function Step($n, $m) { Write-Host ''; Write-Host "== [$n] $m" }
+function Show($label, $text) {
+    Write-Host "   --- $label ---"
+    foreach ($l in ($text -split "`r?`n")) { if ($l.Trim()) { Write-Host "   | $l" } }
+}
+function Count-Of($text, $literal) { return ([regex]::Matches($text, [regex]::Escape($literal))).Count }
+
+& (Join-Path $Gplbld 'assert-current.ps1')
+if ($LASTEXITCODE -ne 0) { Write-Host 'verify-accountwork: COULD NOT RUN - assert-current refuses.'; exit 2 }
+
+. (Join-Path $Gplbld 'sdsys-seat.ps1')
+. (Join-Path $Gplbld 'sdtestuser.ps1')
+Assert-SdSeat -Label 'verify-accountwork'
+Assert-SdSeat -Label 'verify-accountwork' -Internal
+
+function Strip($t) { return ($t -replace ([char]27 + '\[[0-9]*[A-Za-z]'), '') }
+function Invoke-SDSys([string[]]$commands) { return (Strip (Invoke-SdSeatText -Commands $commands -TimeoutSec 240)) }
+function Invoke-SDInternal([string[]]$commands) { return (Strip (Invoke-SdSeatText -Commands $commands -TimeoutSec 300 -Internal)) }
+
+# The register record, read from the disk: field 1 the path, field 3 the Windows group (keys.h ACC$PATH, ACC$GROUP).
+function Get-Register($name) {
+    $f = Join-Path $env:ProgramData ('SD\sdsys\accounts\' + $name)
+    if (-not (Test-Path -LiteralPath $f)) { return $null }
+    $t = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($f))
+    $fl = $t -split [char]0xFE
+    return [pscustomobject]@{ Path = $fl[0]; Group = $(if ($fl.Count -ge 3) { $fl[2] } else { '' }) }
+}
+function Find-File($dir, $name) {
+    if (-not (Test-Path -LiteralPath $dir)) { return $null }
+    return @(Get-ChildItem -LiteralPath $dir -File -Force | Where-Object { $_.Name -ieq $name }) | Select-Object -First 1
+}
+
+$A = $Prefix + 'a'; $N = $Prefix + 'n'; $G = $Prefix + 'g'
+$computer = $env:COMPUTERNAME
+$sysBp = Join-Path $env:ProgramData 'SD\sdsys\bp'
+$sysObj = Join-Path $env:ProgramData 'SD\sdsys\bp.out'
+$ptrA = 'ZAWP' + $Prefix.ToUpper() + 'A'; $ptrG = 'ZAWP' + $Prefix.ToUpper() + 'G'
+Write-Host 'verify-accountwork (spec B6: T1, T7, T3, T5, T4, T6)'
+Write-Host "  accounts : $A (user, voc-on bp-on dict-on)   $N (user, no gate)   $G (group, bp-on, member $N)"
+Write-Host "  computer : $computer"
+
+$made = @()
+$exitCode = 0
+try {
+    Step 'setup' 'SDSYS makes the three accounts'
+    $pwA = New-SdTestPassword
+    $pwN = New-SdTestPassword
+    $o = Invoke-SDSys @("CREATE.ACCOUNT USER $A SSH voc-on bp-on dict-on", $pwA, $pwA,
+                        "CREATE.ACCOUNT USER $N SSH", $pwN, $pwN,
+                        "CREATE.ACCOUNT GROUP $G NO.QUERY",
+                        "MODIFY.ACCOUNT $G bp-on",
+                        "MODIFY.ACCOUNT $G ADD $N")
+    Show 'CREATE.ACCOUNT x3, MODIFY.ACCOUNT x2' (($o -split "`n" | ForEach-Object { if ($_ -ceq $pwA -or $_ -ceq $pwN) { '<password>' } else { $_ } }) -join "`n")
+    foreach ($x in @($A, $N, $G)) { if ($null -ne (Get-Register $x)) { $made += $x } }
+    $rA = Get-Register $A; $rN = Get-Register $N; $rG = Get-Register $G
+    Note 'the three accounts are in the register' 3 $made.Count
+    if ($made.Count -ne 3) { Refuse 'an account was not made - the output above says why.' }
+    $dirA = Join-Path $env:ProgramData ('SD\user_accounts\' + $A)
+    $dirG = $rG.Path -replace '/', '\'
+    if ($dirG -notmatch '^[A-Za-z]:\\') { $dirG = Join-Path $env:ProgramData ('SD\group_accounts\' + $G) }
+    Write-Host "   $A : $dirA   group $($rA.Group)"
+    Write-Host "   $N : group $($rN.Group)"
+    Write-Host "   $G : $dirG   group $($rG.Group)"
+    $gMembers = @()
+    try { $gMembers = @(Get-LocalGroupMember -Group $rG.Group -ErrorAction Stop | ForEach-Object { ($_.Name -split '\\')[-1] }) } catch { }
+    Note "$N is a member of $G's Windows group ($($rG.Group))" $true (@($gMembers | Where-Object { $_ -ieq $N }).Count -eq 1)
+    foreach ($d in @($dirA, $dirG)) { if (-not (Test-Path -LiteralPath (Join-Path $d 'bp'))) { Refuse "no bp directory at $d" } }
+
+    Step 'T1' 'SDSYS, from SDSYS: a program into a and into g (SET.FILE pointer, COPY), compiled there by RUN.IN'
+    [IO.File]::WriteAllText((Join-Path $sysBp 'zt1'), "crt 'ZT1 RAN ' : @who`n")
+    [IO.File]::WriteAllText((Join-Path $sysBp 'zg6'), "crt 'ZG6 RAN ' : @who`n")
+    $o1 = Invoke-SDSys @("SET.FILE $A bp $ptrA", "SET.FILE $G bp $ptrG",
+                         "COPY FROM BP TO $ptrA ZT1", "COPY FROM BP TO $ptrG ZG6",
+                         "RUN.IN $A BASIC BP ZT1", "RUN.IN $G BASIC BP ZG6")
+    Show 'SET.FILE, COPY, RUN.IN' $o1
+    Note 'COPY wrote both programs (6189 "1 record(s) copied.")' 2 (Count-Of $o1 '1 record(s) copied.')
+    Note 'RUN.IN compiled both, in their accounts' 2 (Count-Of $o1 'Compiled 1 program(s) with no errors')
+    $fA = Find-File (Join-Path $dirA 'bp') 'zt1'; $oA = Find-File (Join-Path $dirA 'bp.out') 'zt1'
+    $fG = Find-File (Join-Path $dirG 'bp') 'zg6'; $oG = Find-File (Join-Path $dirG 'bp.out') 'zg6'
+    Note 'source and object exist in both accounts' 4 (@($fA, $oA, $fG, $oG) | Where-Object { $null -ne $_ }).Count
+    if ($null -eq $fA -or $null -eq $oA -or $null -eq $fG -or $null -eq $oG) { Refuse 'T1 did not leave the four files - nothing below would measure them.' }
+
+    Step 'T7' 'B4: who owns what SDSYS made, and who may use it (read before anyone else touches the files)'
+    $ownerA = "$computer\$A"
+    # Spec draft 2: the owner is the account's OS user for a USER account; a GROUP account's files keep SDSYS's owner (as Linux's sdsys)
+    # and are reached through the group - so the group rows report the owner and decide on access only.
+    foreach ($row in @(@($fA, $ownerA, $rA.Group), @($oA, $ownerA, $rA.Group), @($fG, '', $rG.Group), @($oG, '', $rG.Group))) {
+        $acl = Get-Acl -LiteralPath $row[0].FullName
+        Write-Host ("   {0}" -f $row[0].FullName)
+        Write-Host ("      owner: {0}   protected: {1}" -f $acl.Owner, $acl.AreAccessRulesProtected)
+        foreach ($r in $acl.Access) { Write-Host ("      {0,-32} {1,-6} {2,-40} inherited={3}" -f $r.IdentityReference, $r.AccessControlType, $r.FileSystemRights, $r.IsInherited) }
+        if ($row[1] -ne '') { Note ("owner of " + $row[0].Directory.Name + '\' + $row[0].Name + " in " + $row[0].Directory.Parent.Name) $row[1].ToLower() $acl.Owner.ToLower() }
+        Note ("no explicit (non-inherited) entry on " + $row[0].Name) 0 (@($acl.Access | Where-Object { -not $_.IsInherited })).Count
+        $grp = @($acl.Access | Where-Object { ($_.IdentityReference.Value -split '\\')[-1] -ieq $row[2] -and $_.AccessControlType -eq 'Allow' -and
+                 ((($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Modify) -eq [Security.AccessControl.FileSystemRights]::Modify)) -and $_.IsInherited })
+        Note ("the account's group " + $row[2] + " has Modify, inherited, on " + $row[0].Name) $true ($grp.Count -ge 1)
+    }
+
+    Step 'T3' 'SDSYS LOGTO a (gates on): run, BASIC, a VOC write, a dictionary write; then LOGTO n (no gate): BASIC and a VOC write refused'
+    $o3 = Invoke-SDInternal @("LOGTO $A", 'RUN BP ZT1', 'BASIC BP ZT1', 'COPY FROM VOC TO VOC WHO,ZTVOC3',
+                              'CREATE.FILE ZTF3', 'COPY FROM DICT ZTF3 TO DICT ZTF3 @ID,ZTD3',
+                              "LOGTO $N", 'BASIC BP ZT1', 'COPY FROM VOC TO VOC WHO,ZTVOC3N',
+                              'LOGTO SDSYS', "MODIFY.ACCOUNT $A")
+    Show 'LOGTO a; LOGTO n; LOGTO SDSYS (T3, T5)' $o3
+    Note "T3 the program SDSYS made runs in $A ('ZT1 RAN $A')" $true ($o3 -match ("ZT1 RAN " + [regex]::Escape($A) + '\b'))
+    Note "T3 in ${A}: BASIC compiles, the VOC and the dictionary take a write (its gates)" 3 ((Count-Of $o3 'Compiled 1 program(s) with no errors') + (Count-Of $o3 '1 record(s) copied.'))
+    Note "T3 in ${N}: BASIC refused 12413 (its gates, not SDSYS's)" 1 (Count-Of $o3 'Programs can only be compiled or cataloged by an account that has bp.edit')
+    Note "T3 in ${N}: a VOC write refused 12410" 1 (Count-Of $o3 'The VOC can only be changed by an account that has voc.edit')
+    Step 'T5' 'LOGTO SDSYS from n: back, and the administrator again'
+    Note 'T5 MODIFY.ACCOUNT answers in SDSYS (12414 "Account ... has VOC.EDIT")' $true ($o3 -match ('Account ' + [regex]::Escape($A) + ' has VOC\.EDIT'))
+    Note 'T5 no refusal of the way back (10002) and no "not in your VOC"' 0 ((Count-Of $o3 'SDSYS Account access is restricted') + (Count-Of $o3 'MODIFY.ACCOUNT is not in your VOC'))
+
+    Step 'T4' "$A's own Windows user over ssh: runs what SDSYS made, overwrites its source, recompiles, runs again"
+    $r4 = Invoke-SdAsTestUser -Name $A -Password $pwA -Commands @('RUN BP ZT1', 'COPY FROM BP TO BP ZT1,ZT1B', 'COPY FROM BP TO BP ZT1B,ZT1 OVERWRITING', 'BASIC BP ZT1', 'RUN BP ZT1')
+    Show "ssh $A (exit $($r4.ExitCode))" ((Strip $r4.Out) + "`n" + $r4.Err)
+    Note "T4 $A's user ran the program twice ('ZT1 RAN $A')" 2 ([regex]::Matches($r4.Out, ('ZT1 RAN ' + [regex]::Escape($A) + '\b'))).Count
+    Note "T4 $A's user wrote two copies (one over SDSYS's source) and recompiled over SDSYS's object" 3 ((Count-Of $r4.Out '1 record(s) copied.') + (Count-Of $r4.Out 'Compiled 1 program(s) with no errors'))
+    Note 'T4 no access error' 0 ([regex]::Matches($r4.Out, '(?i)permission denied|access is denied|status 3035|status 3018')).Count
+
+    Step 'T6' "$N's own Windows user over ssh: BASIC refused in $N, then LOGTO ${G}: the group's program runs and BASIC compiles"
+    $r6 = Invoke-SdAsTestUser -Name $N -Password $pwN -Commands @('BASIC BP NOSUCH', "LOGTO $G", 'RUN BP ZG6', 'BASIC BP ZG6', 'RUN BP ZG6')
+    Show "ssh $N (exit $($r6.ExitCode))" ((Strip $r6.Out) + "`n" + $r6.Err)
+    Note "T6 control: in $N BASIC is refused 12413" 1 (Count-Of $r6.Out 'Programs can only be compiled or cataloged by an account that has bp.edit')
+    Note "T6 in $G the program runs twice ('ZG6 RAN $G')" 2 ([regex]::Matches($r6.Out, ('ZG6 RAN ' + [regex]::Escape($G) + '\b'))).Count
+    Note "T6 in $G BASIC compiles: the group's bp.edit, the same for every member" 1 (Count-Of $r6.Out 'Compiled 1 program(s) with no errors')
+}
+catch {
+    if ("$_" -ne 'REFUSED') { Write-Host "verify-accountwork: THREW - $_"; Write-Host $_.ScriptStackTrace }
+    $exitCode = 2
+}
+finally {
+    Write-Host ''
+    Write-Host '== removing what this run made'
+    try { Show 'pointers' (Invoke-SDSys @("DELETE VOC $ptrA", "DELETE VOC $ptrG")) } catch { Write-Host "   DELETE VOC threw: $_" }
+    foreach ($d in @($sysBp, $sysObj)) { foreach ($p in @('zt1', 'zg6')) {
+        @(Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $p }) |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } } }
+    foreach ($x in @($G, $A, $N)) {
+        if ($made -notcontains $x -and $null -eq (Get-Register $x)) { continue }
+        try { Show "DELETE.ACCOUNT $x" (Invoke-SDSys @("DELETE.ACCOUNT $x", 'Y', 'Y')) } catch { Write-Host "   DELETE.ACCOUNT $x threw: $_" }
+        $stillReg = ($null -ne (Get-Register $x))
+        $stillWin = [bool](Get-LocalUser -Name $x -ErrorAction SilentlyContinue)
+        Write-Host ("   {0}: register {1}   windows user {2}" -f $x, $(if ($stillReg) { 'STILL THERE' } else { 'gone' }), $(if ($stillWin) { 'STILL THERE' } else { 'gone' }))
+    }
+}
+
+Write-Host ''
+$script:checks | Format-Table -AutoSize | Out-String -Width 220 | Write-Host
+$failed = @($script:checks | Where-Object { $_.Decisive -eq 'yes' -and $_.Result -eq 'FAIL' })
+try { Stop-Transcript | Out-Null } catch { }
+if ($failed.Count -gt 0) { Write-Host "verify-accountwork: FAILED - $($failed.Count) decisive check(s)."; exit 1 }
+if ($exitCode -ne 0) { exit $exitCode }
+if ($script:checks.Count -lt 20) { Write-Host "verify-accountwork: VOID - only $($script:checks.Count) checks were made; a run that measured less is not a pass."; exit 2 }
+Write-Host 'verify-accountwork: PASSED - LOGTO was the entered account, the group gave every member its rights, and what SDSYS made belonged to the account.'
+exit 0

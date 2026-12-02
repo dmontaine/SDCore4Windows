@@ -213,6 +213,10 @@ $DECLARED = [ordered]@{
 
     'verify-elevdoor.ps1'         = @{ Role = 'GATE'; Why = 'the unelevated refusal and the elevated round-trip ARE the thing under test; not broken by 64, not this entry to fix' }
 
+    # 02 Dec 26 - RELEASE_1.1 420.  Its drivers are seat calls already (Invoke-SDSys, and Invoke-SDInternal through -Internal);
+    # the one live 'LOGTO SDSYS' is case T5, the way back from an account that SDSYS LOGTOd into, which IS the thing under test.
+    'verify-accountwork.ps1'      = @{ Role = 'GATE'; Why = "case T5 of spec B6: after LOGTO into a user account and on into another, 'LOGTO SDSYS' must take the session back and make it the administrator again" }
+
     # test-lcnameslegs-units.ps1 IS NOT HERE: its embedded synthetic legs dropped the
     # prefix in lockstep with verify-lcnames.ps1 (21 Sep 2026), so it carries the phrase
     # only in its help text now, and a declaration for that is a stale one.

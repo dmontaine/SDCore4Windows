@@ -18,6 +18,7 @@
 * 
 * 
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 420: the edit-gate comment says LOGTO now loads them from the entered account (comment only).
 * 22 Nov 26 Windows port - the sign-on banner is "SD Core for Windows, version <stamp>" (owner: "String Database" should appear
 *           nowhere a user could see it).
 * 20 Nov 26 Windows port - RELEASE_1.1 364 (Linux fc54d055, S.277): update.accounts all refused (10172) before any VOC is touched; 5200 is
@@ -1130,8 +1131,10 @@ deffun radmin_open(arg) calling '!radmin_open'
 *   record says 'no' (a BLANK field means on: the one gate that is open by default); write is OFF unless 'yes'.  The record always exists here.
    void kernel(K$SHARED.READ,  upcase(trim(acc.rec<ACC$SHARED.READ>)) # 'NO')      ;* blank = ON
    void kernel(K$SHARED.WRITE, upcase(trim(acc.rec<ACC$SHARED.WRITE>)) = 'YES')
-* 17 Oct 26 dm - S.64: the edit gates are loaded HERE ONLY, at sign-on, and CPROC's logto neither reloads nor restores them
-*   (owner, 17 Oct: the account the person signed on to decides, wherever they go with LOGTO).  Off unless 'yes'.
+* 17 Oct 26 dm - S.64: the edit gates are loaded here at sign-on.  Off unless 'yes'.
+* 02 Dec 26 Windows port - RELEASE_1.1 420 (spec B1): and CPROC's LOGTO now loads them from the ENTERED account's record (load.account.switches),
+*   as it loads the other switches.  The 17 Oct rule (the sign-on account decides, wherever LOGTO goes) is superseded by the owner's of 2 Dec:
+*   after a LOGTO the session is the entered account.
    void kernel(K$VOC.EDIT,  upcase(trim(acc.rec<ACC$VOC.EDIT>)) = 'YES')
    void kernel(K$BP.EDIT,   upcase(trim(acc.rec<ACC$BP.EDIT>)) = 'YES')
    void kernel(K$DICT.EDIT, upcase(trim(acc.rec<ACC$DICT.EDIT>)) = 'YES')

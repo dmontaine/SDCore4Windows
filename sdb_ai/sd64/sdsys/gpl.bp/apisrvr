@@ -19,6 +19,9 @@
 *
 *
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 420 (spec B1, owner 2 Dec): an SDLogto is the entered account, as CPROC's LOGTO: the edit gates are loaded
+*           at every entry (no longer the first only), K$ADMINISTRATOR holds in sdsys only, and api.admin.start (the session started as SDSYS's
+*           administrator) is the way back into sdsys.
 * 18 Nov 26 Windows port - RELEASE_1.1 344 (Linux S.264): SCRAM as sdsys from one of this machine's own addresses meets the local door.
 * 18 Nov 26 Windows port - RELEASE_1.1 339 (Linux S.267): SCRAM as sdsys from a loopback peer is never matched against remote.sdsys api's
 *           list or its "any"; it is admitted only for a program of a user on sd-tls\sdsys-local-api (K$SDSYS.LOCAL 'peer' / 'api', read
@@ -307,7 +310,8 @@ master.login.done,  ;* The MASTER.LOGIN paragraph has been run (it is run once p
 seqfiles(SEQ.MAX),  ;* Sequential files opened by vb.openseq, numbered SEQ.BASE + their index (sheet 441)
 seq.state(SEQ.MAX), ;* 1 while the slot holds an open sequential file
 seq.unbuf(SEQ.MAX), ;* 1 when it was opened unbuffered: every line written is flushed
-sdsys.api.remote    ;* 16 Nov 26 RELEASE_1.1 331: this is an SDSYS session the remote door admitted (the administrator); set at start, never cleared
+sdsys.api.remote,   ;* 16 Nov 26 RELEASE_1.1 331: this is an SDSYS session the remote door admitted (the administrator); set at start, never cleared
+api.admin.start     ;* 02 Dec 26 RELEASE_1.1 420: the session STARTED as SDSYS's administrator (either door); set at start, never cleared - the way back to sdsys
 
 * 19 Aug 26 Windows port - DECLARED HERE, NOT IN vb.login.  Both the old login
 *   and the SCRAM one screen the user name with it, and phase 5 of
@@ -443,6 +447,7 @@ if not(kernel(K$CPROC.LEVEL,0)) then
 *   SDSYS over the API is the administrator or nothing.  The audit line is the front's, written after the handover gave this token.
 *   sdsys.api.remote is in the common block, so an abort keeps it; account.entry.check reads it to let this session into sdsys.
    sdsys.api.remote = @false
+   api.admin.start = @false
    if api.preauth<1> = 1 and downcase(logname) = 'sdsys' then
       if api.preauth<3> # 1 then
          void kernel(K$AUDIT, 'api refused user=sdsys reason=the session started without an elevated token')
@@ -452,6 +457,7 @@ if not(kernel(K$CPROC.LEVEL,0)) then
       end
       void kernel(K$ADMINISTRATOR, 1)
       sdsys.api.remote = @true
+      api.admin.start = @true
    end
    if api.preauth<1> = 1 and downcase(logname) # 'sdsys' then
       api.in.sdapi = is_grp_member(logname, 'sdapi')
@@ -881,7 +887,9 @@ end
 if upcase(ent.name) = 'SDSYS' then
    ent.who = upcase(kernel(K$USERNAME, 0))
    if index(ent.who, '\', 1) > 0 then ent.who = field(ent.who, '\', dcount(ent.who, '\'))
-   ent.member = (local.session or sdsys.api.remote) and (ent.who = 'SDSYS') and kernel(K$ADMINISTRATOR, -1)
+* 02 Dec 26 Windows port - RELEASE_1.1 420 (spec B1): an SDLogto out of sdsys clears K$ADMINISTRATOR (below, at the entry), so the way back asks
+*   api.admin.start - the session STARTED as SDSYS's administrator - in its place.  Nothing else can set it.
+   ent.member = (local.session or sdsys.api.remote) and (ent.who = 'SDSYS') and api.admin.start
    ent.told = 0
    if not(ent.member) then
       void kernel(K$AUDIT, 'account refused branch=4 sdsys.not.local.elevated user=' : ent.who : ' local=' : local.session : ' remote.door=' : sdsys.api.remote : ' account=' : ent.name)
@@ -1280,6 +1288,14 @@ end
 
 i = kernel(K$PRIVATE.CATALOGUE, private.catalogue)
 
+* 02 Dec 26 Windows port - RELEASE_1.1 420 (spec B1; owner 2 Dec: after a LOGTO the session is the entered account).  SDSYS's administrator
+*   flag holds in sdsys only: an entry to any other account clears it, and an entry to sdsys gives it back to a session that started as the
+*   administrator (api.admin.start; account.entry.check let only such a session in).  As CPROC's LOGTO.
+if downcase(who) = 'sdsys' then
+   void kernel(K$ADMINISTRATOR, api.admin.start)   ;* set either way, never left as found (Fable review 2 Dec, finding 6)
+end else
+   void kernel(K$ADMINISTRATOR, 0)
+end
 * 17 Nov 26 Windows port - four-version audit round 1 (P-3230, P-3233, P-3235): the account's switches are loaded AFTER the private catalogue
 *   is set, in Linux's order (no refusal lies between, so nothing changes in effect).
 void kernel(K$SH,      api.sh.grant)    ;* 23 Oct 26 - S.63, Linux abcda0c: see where they were read, above
@@ -1293,11 +1309,11 @@ void kernel(K$NET, api.net.grant)   ;* 25 Oct 26, Linux 9d6f407 (S.65 slice 1): 
 *   (Linux's part 2 also gives an API session of the OS user sdsys entering the sdsys account all three.  Here SDSYS reaches the API by the
 *   local door and, since RELEASE_1.1 331, by the remote one, and both sessions hold K$ADMINISTRATOR, which passes every edit test (the
 *   13 Nov 26 note in the history), so that rule is not carried.)
-if not(master.login.done) then
-   void kernel(K$VOC.EDIT,  api.voc.grant)
-   void kernel(K$BP.EDIT,   api.bp.grant)
-   void kernel(K$DICT.EDIT, api.dict.grant)
-end
+* 02 Dec 26 Windows port - RELEASE_1.1 420 (spec B1): superseded - the edit gates are the ENTERED account's, loaded at EVERY entry, an SDLogto
+*   included, like the switches above (owner, 2 Dec).
+void kernel(K$VOC.EDIT,  api.voc.grant)
+void kernel(K$BP.EDIT,   api.bp.grant)
+void kernel(K$DICT.EDIT, api.dict.grant)
 
 * 14 Nov 26 Windows port: the 19 Oct carry of this paragraph's run had come in twice, a Windows-port copy and Linux's own below; the first set
 *   master.login.done, so the second could never run.  One copy is kept, Linux's, as in Linux's apisrvr.
@@ -1949,6 +1965,7 @@ vb.local.login:
                if index(local.who, '\', 1) > 0 then local.who = field(local.who, '\', dcount(local.who, '\'))
                if local.who = 'sdsys' and kernel(K$ADMINISTRATOR, -1) then
                   void kernel(K$AUDIT, 'elevation granted reason=sdsys api from=this machine')
+                  api.admin.start = @true   ;* 02 Dec 26 RELEASE_1.1 420: the way back to sdsys after an SDLogto cleared the flag
                end
 
                * dsm 20240612 i = kernel(K$ADMINISTRATOR,lgn.rec<LGN$ADMIN>)

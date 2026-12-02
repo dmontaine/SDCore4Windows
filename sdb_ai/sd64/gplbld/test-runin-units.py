@@ -58,6 +58,7 @@ S213_MESSAGES = [15070, 15071, 15072, 15073]              # Linux 14070 (a word 
 
 COMMANDS = ["basic", "catalog", "decatalog", "delete.catalog", "debug", "compile.dict"]
 SWITCHES = ["K$SH", "K$OS.EXEC", "K$SD.ACCOUNTS", "K$NET", "K$SHARED.READ", "K$SHARED.WRITE"]
+EDIT_GATES = ["K$VOC.EDIT", "K$BP.EDIT", "K$DICT.EDIT"]     # 02 Dec 26 RELEASE_1.1 420: loaded by load.account.switches too (spec B1)
 NEW_MESSAGES = [12452, 12453, 12454, 12181, 12182, 12183, 12246, 12247]
 BASIC = os.path.join(SD64, "sdsys", "gpl.bp", "basic")
 PARSERH = os.path.join(SD64, "sdsys", "syscom", "parser.h")
@@ -215,7 +216,13 @@ def checks(src, voc_text, newvoc_names, extra=None):
     kept = re.findall(r"kernel\((K\$[A-Z.]+), -1\)", next((s for n, s in run if s.startswith("ri.sw = ")), ""))
     ck("R19 ... and that is the order int.runin kept them in", kept == SWITCHES, "%s" % kept)
     loaded = re.findall(r"void kernel\((K\$[A-Z.]+),", "\n".join(s for n, s in lsw))
-    ck("R20 load.account.switches sets the same six, once, in the same order", loaded == SWITCHES, "%s" % loaded)
+    # 02 Dec 26 - RELEASE_1.1 420 (spec B1, owner 2 Dec): LOGTO is the entered account, so load.account.switches loads the three edit gates too,
+    #   after the six, each off while a run is in progress (ri.narrow then sets the one the command needs).
+    ck("R20 load.account.switches sets the same six, once, in the same order, then the three edit gates",
+       loaded == SWITCHES + EDIT_GATES, "%s" % loaded)
+    ck("R20b ...each edit gate from the entered account's own record, off unless 'yes', and off while a run is in progress",
+       all(re.search(r"void kernel\(%s,\s+not\(ri\.active\) and \(upcase\(trim\(acc\.record<ACC\$%s>\)\) = 'YES'\)\)" % (re.escape(k), re.escape(k[2:])),
+                     "\n".join(s for n, s in lsw)) for k in EDIT_GATES), "")
     ck("R21 the way back is fatal when it cannot get back (return to abort.cproc twice) and puts the name, the VOC, the catalogue and the object cache back",
        count(rev, "return to abort.cproc") == 2 and "void kernel(K$SET.ACCOUNT, who)" in rtxt and "voc = new.voc ; new.voc = 0" in rtxt and "gosub find.private.catalogue" in rtxt
        and "kernel(K$INVALIDATE.OBJECT, 0)" in rtxt and "account.path = ri.account.path" in rtxt and "who = ri.who" in rtxt)

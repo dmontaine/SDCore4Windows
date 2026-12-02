@@ -538,7 +538,8 @@ def checks(srcs):
        and re.search(r"api\.shared\.write\.grant = \(upcase\(trim\(acc\.rec<ACC\$SHARED\.WRITE>\)\) = 'YES'\)", ap) is not None
        and ordered(ap, "api.shared.read.grant = @false", "read acc.rec from acc.f, downcase(new.account) then", "api.shared.read.grant = (", "api.shared.write.grant = (",
                    "void kernel(K$SHARED.READ,  api.shared.read.grant)", "void kernel(K$SHARED.WRITE, api.shared.write.grant)", "void kernel(K$NET, api.net.grant)")
-       and 0 <= at(ap, "void kernel(K$SHARED.READ,  api.shared.read.grant)") < at(ap, "if not(master.login.done) then\n   void kernel(K$VOC.EDIT"), "")
+       # 02 Dec 26 RELEASE_1.1 420 (spec B1): the edit gates are loaded at every entry now too, no longer inside master.login.done
+       and 0 <= at(ap, "void kernel(K$SHARED.READ,  api.shared.read.grant)") < at(ap, "\nvoid kernel(K$VOC.EDIT,  api.voc.grant)"), "")
     # Linux G1c (the OS user sdsys entering sdsys over the API holds both gates ON) is not carried: the API is never open to SDSYS here
     # (modify.account refuses it and sdsys is denied network sign-in; apisrvr's 23 Oct 26 note).
     ck("G1d ...in CPROC's logto: the loads need the register record to have a PATH (a LOGTO by path has no record: both gates OFF, fail closed), read is 'not no', write is 'yes', and they come after "

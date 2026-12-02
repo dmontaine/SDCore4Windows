@@ -292,20 +292,30 @@ def checks(srcs, messages_dir):
     # 11 Nov 26 (S.213): run.in, and only run.in, now sets the three gates in CPROC - ri.narrow turns on the one its command needs for that command and
     #   revert.account puts back what the session had, from ri.sw<7..9> kept before the run.  That is not LOGTO loading them: no ACC$ field is read, and
     #   outside those two routines and the line that keeps them CPROC still never touches them.
+    # 02 Dec 26 - RELEASE_1.1 420 (spec B1, owner 2 Dec: after a LOGTO the session is the entered account): the 17 Oct rule (the sign-on account
+    #   decides) is superseded.  LOGTO loads the three from the ENTERED account's record in load.account.switches, off while a run is in progress;
+    #   outside that routine, ri.narrow, revert.account and the line that keeps them, CPROC still never touches them.
+    lsw_i = cp.find("load.account.switches:")
+    lsw_j = cp.find("\n   return", lsw_i)
+    lsw = cp[lsw_i:lsw_j] if 0 <= lsw_i < lsw_j else ""
     cp_out = cp
-    for lab in ("ri.narrow:", "revert.account:"):
+    for lab in ("ri.narrow:", "revert.account:", "load.account.switches:"):
         i = cp_out.find(lab)
         if i >= 0:
             j = cp_out.find("\n   return", i)
             cp_out = cp_out[:i] + cp_out[j:] if j > i else cp_out
     cp_out = re.sub(r"ri\.sw<7> = kernel\(K\$VOC\.EDIT, -1\) ; ri\.sw<8> = kernel\(K\$BP\.EDIT, -1\) ; ri\.sw<9> = kernel\(K\$DICT\.EDIT, -1\)", "", cp_out)
-    ck("B2 CPROC (LOGTO) never loads, restores or stacks them: the sign-on account decides (owner, 17 Oct); run.in's narrowing and its revert are the one exception (S.213), and read no register field",
-       all(s not in cp_out for s in ("K$VOC.EDIT", "K$BP.EDIT", "K$DICT.EDIT")) and all(s not in cp for s in ("ACC$VOC.EDIT", "ACC$BP.EDIT", "ACC$DICT.EDIT"))
-       and "ri.narrow:" in cp and "revert.account:" in cp, "")
-    m = re.search(r"if not\(master\.login\.done\) then\s*\n\s*void kernel\(K\$VOC\.EDIT,\s*api\.voc\.grant\)\s*\n\s*void kernel\(K\$BP\.EDIT,\s*api\.bp\.grant\)\s*"
-                  r"\n\s*void kernel\(K\$DICT\.EDIT,\s*api\.dict\.grant\)\s*\n\s*end", ap)
-    ck("B3 the API server loads them at the FIRST entry only (inside the master.login.done test), not at an SDLogto", m is not None, "")
-    ck("B3b ...and that test comes before master.login.done is set", m is not None and at(ap, "master.login.done = @true", m.start()) > m.start(), "")
+    ck("B2 CPROC (LOGTO) loads the three from the ENTERED account's record in load.account.switches, off unless 'yes' and off during a run (owner, 2 Dec)",
+       all(re.search(r"void kernel\(K\$%s,\s*not\(ri\.active\) and \(upcase\(trim\(acc\.record<ACC\$%s>\)\) = 'YES'\)\)" % (k, k), lsw) for k in ("VOC.EDIT", "BP.EDIT", "DICT.EDIT"))
+       and "gosub load.account.switches" in cp[cp.find("int.logto:"):], "")
+    ck("B2b ...and nowhere else in CPROC but run.in's narrowing, its revert and the line that keeps them",
+       all(s not in cp_out for s in ("K$VOC.EDIT", "K$BP.EDIT", "K$DICT.EDIT")) and "ri.narrow:" in cp and "revert.account:" in cp, "")
+    m = re.search(r"\nvoid kernel\(K\$VOC\.EDIT,\s*api\.voc\.grant\)\s*\nvoid kernel\(K\$BP\.EDIT,\s*api\.bp\.grant\)\s*\nvoid kernel\(K\$DICT\.EDIT,\s*api\.dict\.grant\)", ap)
+    ck("B3 the API server loads them at EVERY entry, an SDLogto included (owner, 2 Dec), not inside the master.login.done test", m is not None
+       and not re.search(r"if not\(master\.login\.done\) then\s*\n\s*void kernel\(K\$VOC\.EDIT", ap), "")
+    ck("B3b ...and an entry to any account but sdsys clears K$ADMINISTRATOR; sdsys gives it back only to a session that started as the administrator",
+       re.search(r"if downcase\(who\) = 'sdsys' then\s*\n\s*void kernel\(K\$ADMINISTRATOR, api\.admin\.start\)[^\n]*\nend else\s*\n\s*void kernel\(K\$ADMINISTRATOR, 0\)\s*\nend", ap) is not None
+       and "and api.admin.start" in ap and "kernel(K$ADMINISTRATOR, -1)\n" not in ap[ap.find("ent.member = (local.session"):ap.find("ent.member = (local.session") + 200], "")
     ck("B4 each of the three fields starts off for every call of the API server's account routine",
        all(re.search(r"api\.%s\.grant = @false" % k, ap) for k in ("voc", "bp", "dict")), "")
     mo = c["modifya"]
@@ -488,9 +498,12 @@ def checks(srcs, messages_dir):
     #   edit test (C2, C12, C13, G9), so the grant is the admission rule itself; anyone else is refused before the gates are loaded.
     #   16 Nov 26 (RELEASE_1.1 331, Linux S.256): the remote door's session is admitted too (sdsys.api.remote, set only for the Windows user
     #   SDSYS on an elevated token, which also makes it the administrator); the two other terms still hold for both doors.
-    ck("G25d SDSYS in its own account over the API passes the three gates: it is admitted only when the session is the administrator, and the entry "
-       "rule is asked before the first-entry load of the register's own gates",
-       "ent.member = (local.session or sdsys.api.remote) and (ent.who = 'SDSYS') and kernel(K$ADMINISTRATOR, -1)" in ap2
+    #   02 Dec 26 (RELEASE_1.1 420, spec B1): an SDLogto out of sdsys now clears the flag, so the entry rule asks api.admin.start (the session STARTED
+    #   as SDSYS's administrator, set only where the flag was granted at start) in its place, and the entry to sdsys gives the flag back.
+    ck("G25d SDSYS in its own account over the API passes the three gates: it is admitted only when the session started as the administrator, and the entry "
+       "rule is asked before the register's own gates are loaded",
+       "ent.member = (local.session or sdsys.api.remote) and (ent.who = 'SDSYS') and api.admin.start" in ap2
+       and ap2.count("api.admin.start = @true") == 2
        and re.search(r"if upcase\(ent\.name\) = 'SDSYS' then\s*\n\s*ent\.who = upcase\(kernel\(K\$USERNAME, 0\)\)", ap2) is not None
        and 0 <= at(ap2, "ent.member = (local.session or sdsys.api.remote) and (ent.who = 'SDSYS')") < at(ap2, "void kernel(K$VOC.EDIT,  api.voc.grant)"), "")
 
@@ -542,9 +555,13 @@ MUTANTS = [
     ("OPENSEQ no longer makes a blocked file read only", "op_seqio.c", "      if ((op_flags & P_READONLY) || access(fullpathname, 2) || edit_blocked) {", "      if ((op_flags & P_READONLY) || access(fullpathname, 2)) {"),
     ("DELETESEQ asks after the file is looked at", "op_seqio.c", "  if (!(process.program.flags & HDR_INTERNAL) && (edit_os_path_refusal(file_name, FALSE) != EDIT_NONE)) {\n    process.status = ER_PERM;\n    goto exit_op_delseq;\n  }\n\n  /* Check file exists */\n\n  if (stat(file_name, &stat_buf) != 0) {\n    process.status = ER_FNF;\n    goto exit_op_delseq;\n  }", "  /* Check file exists */\n\n  if (stat(file_name, &stat_buf) != 0) {\n    process.status = ER_FNF;\n    goto exit_op_delseq;\n  }\n\n  if (!(process.program.flags & HDR_INTERNAL) && (edit_os_path_refusal(file_name, FALSE) != EDIT_NONE)) {\n    process.status = ER_PERM;\n    goto exit_op_delseq;\n  }"),
     ("a print file is not looked at", "to_file.c", "    if (edit_os_path_refusal(fn, FALSE) != EDIT_NONE) {", "    if (0) {"),
-    ("LOGTO reloads the VOC gate", "cproc", "   void kernel(K$SD.ACCOUNTS, upcase(trim(acc.record<ACC$SD.ACCOUNTS>)) = 'YES')", "   void kernel(K$VOC.EDIT, upcase(trim(acc.record<ACC$VOC.EDIT>)) = 'YES')\n   void kernel(K$SD.ACCOUNTS, upcase(trim(acc.record<ACC$SD.ACCOUNTS>)) = 'YES')"),
+    ("LOGTO forgets the entered account's bp gate", "cproc", "   void kernel(K$BP.EDIT,   not(ri.active) and (upcase(trim(acc.record<ACC$BP.EDIT>)) = 'YES'))\n", ""),     # 02 Dec 26 RELEASE_1.1 420
+    ("LOGTO opens the voc gate during a run", "cproc", "   void kernel(K$VOC.EDIT,  not(ri.active) and (upcase(trim(acc.record<ACC$VOC.EDIT>)) = 'YES'))", "   void kernel(K$VOC.EDIT,  (upcase(trim(acc.record<ACC$VOC.EDIT>)) = 'YES'))"),
     ("LOGIN forgets the bp gate", "login", "   void kernel(K$BP.EDIT,   upcase(trim(acc.rec<ACC$BP.EDIT>)) = 'YES')\n", ""),
-    ("the API server reloads at every SDLogto", "apisrvr", "if not(master.login.done) then\n   void kernel(K$VOC.EDIT,  api.voc.grant)", "if 1 then\n   void kernel(K$VOC.EDIT,  api.voc.grant)"),
+    ("the API server keeps the sign-on account's gates at an SDLogto", "apisrvr", "\nvoid kernel(K$VOC.EDIT,  api.voc.grant)\nvoid kernel(K$BP.EDIT,   api.bp.grant)\nvoid kernel(K$DICT.EDIT, api.dict.grant)",
+     "\nif not(master.login.done) then\n   void kernel(K$VOC.EDIT,  api.voc.grant)\n   void kernel(K$BP.EDIT,   api.bp.grant)\n   void kernel(K$DICT.EDIT, api.dict.grant)\nend"),     # 02 Dec 26 RELEASE_1.1 420
+    ("an SDLogto keeps the administrator flag in another account", "apisrvr", "end else\n   void kernel(K$ADMINISTRATOR, 0)\nend", "end else\n   null\nend"),
+    ("the way back into sdsys asks the live flag again", "apisrvr", "and (ent.who = 'SDSYS') and api.admin.start", "and (ent.who = 'SDSYS') and kernel(K$ADMINISTRATOR, -1)"),
     ("MODIFY.ACCOUNT loses DICT-OFF", "modifya", "case action = 'DICT-OFF'", "case action = 'DICT-OFFX'"),     # 18 Nov 26 (round 6, D3): Linux's do.action form
     ("a new user account is written with the voc field blank", "create_account", "     acc.rec<ACC$VOC.EDIT> = if edit.voc.want then 'yes' else 'no'\n", ""),
     ("the manifest drops edit.bp", "acc_os_info", "info<-1> = 'edit.bp: ' : (if upcase(trim(acc.rec<ACC$BP.EDIT>)) = 'YES' then 1 else 0)", "null"),     # Windows: Core's spacing
@@ -605,7 +622,7 @@ MUTANTS = [
     ("the API server writes without asking", "apisrvr", "gosub check.edit   ;* 23 Oct 26, Linux b6186cc (S.64 part 2): this program is $internal", "null   ;* 23 Oct 26, Linux b6186cc (S.64 part 2): this program is $internal"),
     ("the API server clears the wrong file again", "apisrvr", "clearfile files(fno)   ;* 23 Oct 26, Linux b6186cc: was files(i)", "clearfile files(i)   ;* 23 Oct 26, Linux b6186cc: was files(i)"),
     ("SDOpenSeq opens a guarded file read and write", "apisrvr", "if not(os.edit.ok) then os.m = 1", "null"),
-    ("SDSYS over the API is admitted without being the administrator", "apisrvr", "(ent.who = 'SDSYS') and kernel(K$ADMINISTRATOR, -1)", "(ent.who = 'SDSYS')"),     # Windows: G25d
+    ("SDSYS over the API is admitted without being the administrator", "apisrvr", "(ent.who = 'SDSYS') and api.admin.start", "(ent.who = 'SDSYS')"),     # Windows: G25d (02 Dec 26: api.admin.start)
     ("CD asks for the DICT form too, or never", "cd", "data.form = @true", "data.form = @false"),
     ("SET.TRIGGER asks for the report form too", "settrig", "if token.type # PARSER$END then\n      if not(edit_guard(fu)) then", "if 1 then\n      if not(edit_guard(fu)) then"),
     ("GET.LIST asks for a plain read", "getlist", "if deleting then\n      if not(edit_guard(saved.lists.file)) then", "if 1 then\n      if not(edit_guard(saved.lists.file)) then"),

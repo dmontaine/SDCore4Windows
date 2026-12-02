@@ -129,6 +129,7 @@ param(
     [string]$PortPrefix  = '',   # verify-apiport.ps1   - one account
     [string]$ScramPrefix = '',   # verify-scramlogin.ps1 - one account
     [string]$MigPrefix   = '',   # verify-accountmigration.ps1 - one account (2 Dec 26)
+    [string]$AwPrefix    = '',   # verify-accountwork.ps1 - three accounts, <prefix>a, n and g (2 Dec 26, RELEASE_1.1 420/422)
     # 18 Sep 26 - $TierApiPrefix WAS HERE AND WENT WITH verify-tierapi.ps1,
     # RELEASE_1.1 64.
     [string]$ApiIdPrefix = '',   # verify-apiidentity.ps1 - one account
@@ -265,6 +266,7 @@ if ($Run) {
     if (-not $PSBoundParameters.ContainsKey('DelPrefix'))     { $DelPrefix     = "sddel$Run"   }
     if (-not $CatPrefix)     { $CatPrefix     = "sdcatg$Run" }
     if (-not $MigPrefix)     { $MigPrefix     = "sdmig$Run" }
+    if (-not $AwPrefix)      { $AwPrefix      = "sdaw$Run" }
     if (-not $SshPrefix)     { $SshPrefix     = "sdssh$Run"  }
     if (-not $NamePrefix)    { $NamePrefix    = "sdapin$Run" }
     if (-not $PortPrefix)    { $PortPrefix    = "sdapi$Run"  }
@@ -318,7 +320,7 @@ if ($Run) {
 # fresh literals here would just add six more to that pile.
 foreach ($p in @(@{ N = 'CatPrefix'; V = $CatPrefix }, @{ N = 'SshPrefix'; V = $SshPrefix },
                  @{ N = 'NamePrefix'; V = $NamePrefix }, @{ N = 'PortPrefix'; V = $PortPrefix },
-                 @{ N = 'ScramPrefix'; V = $ScramPrefix }, @{ N = 'MigPrefix'; V = $MigPrefix }
+                 @{ N = 'ScramPrefix'; V = $ScramPrefix }, @{ N = 'MigPrefix'; V = $MigPrefix }, @{ N = 'AwPrefix'; V = $AwPrefix }
                  # 18 Sep 26 - verify-tierapi.ps1's $TierApiPrefix WAS HERE, and
                  # so was verify-tierchange.ps1's $TcPrefix, with a note saying
                  # why a prefix empty at this point is worth refusing by name.
@@ -369,7 +371,7 @@ foreach ($p in @(@{ N = 'RoutePrefix'; V = $RoutePrefix }, @{ N = 'RulesPrefix';
                  # 22 Aug 26 - the six new ones, same rule and the same reason.
                  @{ N = 'CatPrefix';   V = $CatPrefix },  @{ N = 'SshPrefix';     V = $SshPrefix },
                  @{ N = 'NamePrefix';  V = $NamePrefix }, @{ N = 'PortPrefix';    V = $PortPrefix },
-                 @{ N = 'ScramPrefix'; V = $ScramPrefix }, @{ N = 'MigPrefix'; V = $MigPrefix },
+                 @{ N = 'ScramPrefix'; V = $ScramPrefix }, @{ N = 'MigPrefix'; V = $MigPrefix }, @{ N = 'AwPrefix'; V = $AwPrefix },
                  # 20 Sep 26 - verify-accountmodel.ps1's, same rule: it derives a
                  # Windows account name (<prefix>a) from this.
                  @{ N = 'AccountModelPrefix'; V = $AccountModelPrefix },
@@ -402,7 +404,7 @@ foreach ($p in @(@{ N = 'Account';     V = $Account },
                  @{ N = 'DelPrefix';  V = $DelPrefix },  @{ N = 'CatPrefix';   V = $CatPrefix },
                  @{ N = 'SshPrefix';  V = $SshPrefix },  @{ N = 'NamePrefix';  V = $NamePrefix },
                  @{ N = 'PortPrefix'; V = $PortPrefix }, @{ N = 'ScramPrefix'; V = $ScramPrefix },
-                 @{ N = 'MigPrefix';  V = $MigPrefix },
+                 @{ N = 'MigPrefix';  V = $MigPrefix },  @{ N = 'AwPrefix'; V = $AwPrefix },
                  # 20 Sep 26 - verify-accountmodel.ps1's one account, <prefix>a.
                  @{ N = 'AccountModelPrefix'; V = $AccountModelPrefix },
                  # 8 Oct 26 - verify-acctmsgs.ps1's four accounts, <prefix>a, b, c and u.
@@ -644,6 +646,10 @@ $steps = @(
     # and imports (owner, 2 Dec: "only supposed to be run as sdsys").  Linux mail
     # 2026-12-02T1150.  It refuses (exit 2) when the clone is not there.
     @{ Name = 'verify-accountmigration.ps1'; P = @{ Prefix = $MigPrefix } },
+    # 02 Dec 26 - RELEASE_1.1 420/422, spec parity/account-work-spec.md B6: LOGTO is the entered account (SDSYS into a user
+    # account, a member into a group account), and what SDSYS makes in an account is that account's.  Three accounts,
+    # <prefix>a, n and g; a and n sign on over ssh, so their profiles are swept by clean-test-profiles (sdaw).
+    @{ Name = 'verify-accountwork.ps1'; P = @{ Prefix = $AwPrefix } },
     # 20 Aug 26 - section 8's per-account ACLs.  It is the only step that
     # deliberately breaks an ACL (icacls /reset) before putting it back.
     #

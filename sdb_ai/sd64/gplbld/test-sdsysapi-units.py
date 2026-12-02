@@ -149,9 +149,12 @@ def checks(src):
     common = region(a, "common /$APISRVR/", "deffun ")
     ck("D5", "sdsys.api.remote is in the /$APISRVR/ common block, so an abort keeps it", "sdsys.api.remote" in common, "")
 
+    # 02 Dec 26 RELEASE_1.1 420 (spec B1): an SDLogto out of sdsys now clears K$ADMINISTRATOR, so the way back asks api.admin.start - set only
+    #   where the session was made the administrator at start (the remote door's grant, and the local door's elevated SDSYS) - in its place.
     ck("D6", "account.entry.check admits sdsys for the local door or the remote door's session, and still only for the Windows user SDSYS "
-       "holding K$ADMINISTRATOR",
-       "ent.member = (local.session or sdsys.api.remote) and (ent.who = 'SDSYS') and kernel(K$ADMINISTRATOR, -1)" in a, "")
+       "that started as the administrator (api.admin.start, set at the two grants only)",
+       "ent.member = (local.session or sdsys.api.remote) and (ent.who = 'SDSYS') and api.admin.start" in a
+       and a.count("api.admin.start = @true") == 2, "")
 
     disp = region(a, "handoff.ok = kernel(K$HANDOFF, scram.user)", "until done")
     ok1, pos1 = ordered(disp, ["if not(handoff.ok) then", "end else",

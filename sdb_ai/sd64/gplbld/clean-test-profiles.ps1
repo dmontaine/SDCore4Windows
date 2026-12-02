@@ -293,7 +293,10 @@ $stems = @('sdtiert', 'sdapiid', 'sdscram', 'sdacct', 'sdapia', 'sdapin',
            # 02 Dec 26 - verify-accountmigration.ps1, new: VerifyInstall2's MigPrefix composes sdmig<Run>,
            # one real Windows account made by CREATE.ACCOUNT and removed by DELETE.ACCOUNT.  Added in the
            # commit that invents the family.
-           'sdmig')
+           'sdmig',
+           # 02 Dec 26 - verify-accountwork.ps1, new, RELEASE_1.1 420 and 422: VerifyInstall2's AwPrefix composes sdaw<Run>; the
+           # verifier makes <prefix>a and <prefix>n, USER accounts that sign on over ssh and so leave a profile, and <prefix>g, a GROUP.
+           'sdaw')
 
 # THE FAMILIES THAT ARE DELIBERATELY NOT SWEPT.  A name here is one the runners
 # compose that creates no Windows account and no profile, so this script has
@@ -383,7 +386,11 @@ if ($SelfTest) {
         # accounts per run, suffixes a, b, c and u.  Added in the commit that wired the step.
         'sdmsb244a', 'sdmsb244b', 'sdmsb244c', 'sdmsb244u',
         # 2 Dec 26 - verify-accountmigration's family: one account, no suffix, what -Run am1204 composes.
-        'sdmigam1204', 'sdmigb99',
+        # A run token of ONE letter then digits (-Run w1202), the shape the suffix class takes; a two-letter token
+        # (am1204) is not swept, by the 26 Aug rule above - use a one-letter token for these runs.
+        'sdmigw1204', 'sdmigb99',
+        # 2 Dec 26 - verify-accountwork's family: three accounts per run, suffixes a, n and g.
+        'sdaww1202a', 'sdaww1202n', 'sdawb99g',
         # the bare literals
         'sdsshprobe', 'sdnotyet',
         # and the .<COMPUTERNAME> form Windows creates when a stale
@@ -412,6 +419,8 @@ if ($SelfTest) {
         'sdgateway', 'sdgatekeeper', 'sdtutorial', 'sdtuning',
         # 2 Dec 26 - the near-miss sdmig opens up: letters, no digit.
         'sdmigrate',
+        # 2 Dec 26 - the near-miss sdaw opens up: letters, no digit.
+        'sdawning',
         # 30 Aug 26 - and the ones sdprof/sdsw open up.  "sdsweep" is the sharp
         # one: it starts with the stem AND continues with letters, so it is the
         # shape that would match if the required digit were ever relaxed.
