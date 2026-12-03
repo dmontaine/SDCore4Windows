@@ -86,7 +86,9 @@ function Get-Register($name) {
     $f = Join-Path $env:ProgramData ('SD\sdsys\accounts\' + $name)
     if (-not (Test-Path -LiteralPath $f)) { return $null }
     $t = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($f))
-    $fl = $t -split [char]0xFE
+    # 03 Dec 26: a register record is a directory file's record - mark mapping on - so its fields end at a LINE BREAK as well as a field mark
+    # (sdsvc/sdrunin.c register_field reads it so).  Run w1203 split on the mark only, got one field, an empty group, and threw.
+    $fl = ($t -replace "`r", '') -split "[\xFE`n]"
     return [pscustomobject]@{ Path = $fl[0]; Group = $(if ($fl.Count -ge 3) { $fl[2] } else { '' }) }
 }
 function Find-File($dir, $name) {
@@ -125,6 +127,7 @@ try {
     Write-Host "   $A : $dirA   group $($rA.Group)"
     Write-Host "   $N : group $($rN.Group)"
     Write-Host "   $G : $dirG   group $($rG.Group)"
+    foreach ($r in @(@($A, $rA), @($N, $rN), @($G, $rG))) { if ("$($r[1].Group)".Trim() -eq '') { Refuse "the register record of $($r[0]) gave no group - the reader, not the product, is wrong" } }
     $gMembers = @()
     try { $gMembers = @(Get-LocalGroupMember -Group $rG.Group -ErrorAction Stop | ForEach-Object { ($_.Name -split '\\')[-1] }) } catch { }
     Note "$N is a member of $G's Windows group ($($rG.Group))" $true (@($gMembers | Where-Object { $_ -ieq $N }).Count -eq 1)
