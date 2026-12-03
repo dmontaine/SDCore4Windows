@@ -64,7 +64,9 @@ def checks(s):
        and len(re.findall(r"#define K_\w+\s+88\b", s["keys"])) == 1 and len(re.findall(r"\$define K\$[\w.]+\s+88\b", s["intkeys"])) == 1)
     ck("A1 acct_owner: only the administrator's session (K$OS.SDSYS.USER), and nothing for sdsys, shared or a group account",
        re.search(r"if not\(kernel\(K\$OS\.SDSYS\.USER, -1\)\) then\s*\n\s*result = 'ER'", ao) is not None
-       and "if best.id = '' or best.id = 'sdsys' or best.id = 'shared' then return" in ao
+       and "if best.id = 'sdsys' or best.id = 'shared' then return" in ao
+       # 3 Dec 26 (RELEASE_1.1 422, as Linux 9867799c): a path in no registered account is 'ER', not 'OK' 0
+       and re.search(r"if best\.id = '' then\s*\n\s*result = 'ER' : @fm : 'the path is in no registered account'\s*\n\s*return", ao) is not None
        and "if ao.group[1, 4] # 'sdu_' or len(ao.group) < 5 then return" in ao)
     ck("A2 ...the account is the NEAREST registered directory holding the path, at a separator, and the user is the sdu_ group's name",
        "if ao.n <= best.len then continue" in ao and "if win = ao.low or win[1, ao.n + 1] = ao.low : '\\' then" in ao
@@ -86,7 +88,8 @@ MUTANTS = [
     ("a group can be the owner", "owner", "(use != SidTypeUser)", "(use == SidTypeInvalid)"),
     ("the key answers anybody", "op_kernel", "|| !(MY_ADMIN() || sdsys_entered || win32_sdsys_desktop_ok(why, sizeof(why)))) {", ") {"),
     ("a group account's files are given away", "acct_owner", "   if ao.group[1, 4] # 'sdu_' or len(ao.group) < 5 then return", "   if len(ao.group) < 5 then return"),
-    ("sdsys's own files are given away", "acct_owner", "if best.id = '' or best.id = 'sdsys' or best.id = 'shared' then return", "if best.id = '' then return"),
+    ("sdsys's own files are given away", "acct_owner", "if best.id = 'sdsys' or best.id = 'shared' then return", "if best.id = 'shared' then return"),
+    ("a path in no account is OK 0 again", "acct_owner", "      result = 'ER' : @fm : 'the path is in no registered account'\n", ""),
     ("the first match wins, not the nearest", "acct_owner", "      if ao.n <= best.len then continue\n", ""),
     ("RUN.IN leaves SDSYS's object", "cproc", "   call !acct_owner(acc.rec, ri.own.res)\n", ""),
     ("LOGTO out leaves what SDSYS made", "cproc", "      call !acct_owner(account.path, logto.own.res)\n", ""),

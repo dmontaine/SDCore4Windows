@@ -18,6 +18,8 @@
 #   T7  straight after T1, before anyone else touches them: the Windows owner and the access list of the source and the object
 #       in each account.  B4: owner = the account's Windows user (a) or its Windows group (g); the account's group has Modify,
 #       inherited from the account directory.
+#   T2  (3 Dec 26, B3) copy.to.account a bp zt1 g: copied and compiled in g; refused again without replace (15194); replaced with
+#       replace (15193); refused into sdsys.
 #   T3  SDSYS LOGTOs into a: the program runs; BASIC and a VOC and a dictionary write are ALLOWED (a's gates).  Then into n:
 #       BASIC (12413) and a VOC write (12410) are REFUSED (n's gates) - the session is the entered account, not SDSYS.
 #   T5  ...then LOGTO SDSYS from there: back, the administrator again (MODIFY.ACCOUNT a voc-on answers 10080, not 2001; 3 Dec 26).
@@ -101,7 +103,7 @@ $computer = $env:COMPUTERNAME
 $sysBp = Join-Path $env:ProgramData 'SD\sdsys\bp'
 $sysObj = Join-Path $env:ProgramData 'SD\sdsys\bp.out'
 $ptrA = 'ZAWP' + $Prefix.ToUpper() + 'A'; $ptrG = 'ZAWP' + $Prefix.ToUpper() + 'G'
-Write-Host 'verify-accountwork (spec B6: T1, T7, T3, T5, T4, T6)'
+Write-Host 'verify-accountwork (spec B6: T1, T7, T2, T3, T5, T4, T6)'
 Write-Host "  accounts : $A (user, voc-on bp-on dict-on)   $N (user, no gate)   $G (group, bp-on, member $N)"
 Write-Host "  computer : $computer"
 
@@ -163,11 +165,23 @@ try {
         Note ("the account's group " + $row[2] + " has Modify, inherited, on " + $row[0].Name) $true ($grp.Count -ge 1)
     }
 
+    # 3 Dec 26 - RELEASE_1.1 421 (spec B3): copy.to.account, what the master files page's T runs.  After T7, so T7 read the files untouched.
+    Step 'T2' 'B3: copy.to.account a bp zt1 -> g, compiled there; again refused without replace; with replace; never into sdsys'
+    $o2 = Invoke-SDSys @("COPY.TO.ACCOUNT $A BP ZT1 $G", "COPY.TO.ACCOUNT $A BP ZT1 $G", "COPY.TO.ACCOUNT $A BP ZT1 $G REPLACE",
+                         "COPY.TO.ACCOUNT $A BP ZT1 SDSYS")
+    Show 'COPY.TO.ACCOUNT x4' $o2
+    Note "T2 the first copy is written (15192 'Copied ZT1 from $A to $G')" 1 (Count-Of $o2.ToLower() ('copied zt1 from ' + $A + ' to ' + $G))
+    Note "T2 it is compiled in $G after the copy and after the replace (15195, twice)" 2 (Count-Of $o2.ToLower() ('compiled zt1 in ' + $G + ' by run.in'))
+    Note 'T2 the second, without replace, is refused (15194 "Nothing was copied"), and so is the copy into sdsys' 2 (Count-Of $o2 'Nothing was copied: ')
+    Note "T2 the third, with replace, replaces and keeps the old one for undo (15193)" 1 (Count-Of $o2.ToLower() ('replaced zt1 in ' + $G))
+    Note "T2 the copy is in $G's bp" $true ($null -ne (Find-File (Join-Path $dirG 'bp') 'zt1'))
+    Note 'T2 no usage line, no compile failure' 0 ((Count-Of $o2 'Usage: copy.to.account') + (Count-Of $o2 'did not compile in'))
+
     Step 'T3' 'SDSYS LOGTO a (gates on): run, BASIC, a VOC write, a dictionary write; then LOGTO n (no gate): BASIC and a VOC write refused'
     $o3 = Invoke-SDInternal @("LOGTO $A", 'RUN BP ZT1', 'BASIC BP ZT1', 'COPY FROM VOC TO VOC WHO,ZTVOC3',
                               'CREATE.FILE ZTF3', 'COPY FROM DICT ZTF3 TO DICT ZTF3 @ID,ZTD3',
                               "LOGTO $N", 'BASIC BP ZT1', 'COPY FROM VOC TO VOC WHO,ZTVOC3N',
-                              'LOGTO SDSYS', "MODIFY.ACCOUNT $A voc-on")   # 3 Dec 26: an action it already has - 10080 is the administrator's answer, 2001 anyone else's
+                              'LOGTO SDSYS', "MODIFY.ACCOUNT $A voc-on")   # 3 Dec 26: an action it already has - 10080 answers SDSYS, 2001 anyone else
     Show 'LOGTO a; LOGTO n; LOGTO SDSYS (T3, T5)' $o3
     Note "T3 the program SDSYS made runs in $A ('ZT1 RAN $A')" $true ($o3 -match ("ZT1 RAN " + [regex]::Escape($A) + '\b'))
     # 3 Dec 26 (w1204): the LOGTO from a to n must itself be admitted, or the n rows below are read in a (they were: "got 5" for a)

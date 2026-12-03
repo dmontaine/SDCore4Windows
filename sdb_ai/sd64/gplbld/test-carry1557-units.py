@@ -78,8 +78,8 @@ def checks(s):
     la = cp[cp.find("\nlogto.authorised:"):]
     ex = la.find("if kernel(K$INTERNAL,-1) and kernel(K$ADMINISTRATOR,-1) then\n      logto.ok = @true\n      return")
     su = la.find("if upcase(trim(acc.record<ACC$SUSPENDED>, ' ', 'B')) = 'SUSPENDED' then\n      display sysmsg(10107, new.account)")
-    gr = la.find("if not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then")
-    ck("C5 LOGTO: the internal administrator session is the one exemption, then the suspended refusal for everyone, then the group",
+    gr = la.find("if not(kernel(K$OS.SDSYS.USER, -1)) and not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then")   # 3 Dec 26: the mark or the group (Linux S.319)
+    ck("C5 LOGTO: the internal administrator session is the one exemption, then the suspended refusal for everyone, then the mark or the group",
        0 <= ex < su < gr and la[:su].count("logto.ok = @true") == 1, "%s" % [ex, su, gr])
     want = {"vbackup": "Verb to back up accounts to a zip file (administrator)", "vrestore": "Verb to restore an account from a backup zip file (administrator)",
             "vreport": "Verb to write a reference report of the system's settings (administrator)",

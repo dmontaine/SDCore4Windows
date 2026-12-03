@@ -13,6 +13,8 @@
 * GNU General Public License for more details.
 *
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 422: a path in no registered account is answered 'ER', not 'OK' 0 (as Linux 9867799c); the SELECT list
+*           is assigned first for BCOMP (cycle 20261203-005017).
 * 02 Dec 26 Windows port - New.  Spec parity/account-work-spec.md, B4, agreed with Linux (mails 1705, 1750): a user account's files are
 *           owned by its own Windows user; a group account's keep the owner SDSYS gave them and are reached through the group.  The
 *           owner, 2 Dec: "I can't imagine that sdsys would own files that are created by a different account in their own directory."
@@ -28,7 +30,8 @@
 *   is given that account's Windows user as owner: kernel(K$ACCOUNT.OWNER), win32owner.c.  Nothing else is touched: a group
 *   account, sdsys, shared, a path in no account, or a file somebody else owns.
 *
-*   RESULT is 'OK' <FM> how many entries changed (0 when there was nothing to do), or 'ER' <FM> why.  Only the administrator's
+*   RESULT is 'OK' <FM> how many entries changed (0 when there was nothing to do), or 'ER' <FM> why - a path in no registered
+*   account is 'ER' (3 Dec 26, as Linux 9867799c), so a caller that passed the wrong path is told.  Only the administrator's
 *   session (K$OS.SDSYS.USER: in sdsys, or LOGTOd elsewhere): anyone else is answered 'ER' and nothing is changed.
 *
 *   Called at the named points of B4: RUN.IN after its command (cproc), the master files page after an edit, a new record or a
@@ -85,7 +88,14 @@ $include int$keys.h
    repeat
    close ao.f
 
-   if best.id = '' or best.id = 'sdsys' or best.id = 'shared' then return
+* 03 Dec 26 - RELEASE_1.1 422, as Linux 9867799c (!acc_own counts only what it did): a path in NO registered account is 'ER', not 'OK' 0 - a
+*   caller that passed a wrong path (Linux's sdimport did, through ospath's key 10 outside $internal) is told so instead of being told it was done.
+*   sdsys, shared and a group account are still 'OK' 0: nothing is to be done there, by design.
+   if best.id = '' then
+      result = 'ER' : @fm : 'the path is in no registered account'
+      return
+   end
+   if best.id = 'sdsys' or best.id = 'shared' then return
    ao.group = downcase(trim(best.rec<ACC$GROUP>))
    if ao.group[1, 4] # 'sdu_' or len(ao.group) < 5 then return     ;* a group account (sdg_) keeps SDSYS's owner (B4)
 

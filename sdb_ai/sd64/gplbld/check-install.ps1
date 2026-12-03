@@ -705,6 +705,7 @@ if ($null -ne $sshSvc) {
     } catch {
         Info 'Other firewall rules for port 22 could not be read.'
     }
+    # The MSI's server is Program Files\OpenSSH (RELEASE_1.1 399); $env:ProgramFiles is that folder for a 64-bit PowerShell.
     $sshExes = @(@((Join-Path $env:SystemRoot 'System32\OpenSSH\sshd.exe'), (Join-Path $env:ProgramFiles 'OpenSSH\sshd.exe')) |
                  Where-Object { Test-Path -LiteralPath $_ })
     if ($sshExes.Count -gt 1) {

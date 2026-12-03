@@ -183,8 +183,8 @@ FAIL_CLOSED = {
         "tool.gates' key column for an administrator: display only; shown only for a Windows user SD made",
     ("tool_mygates", "if status() = 0 and k.made then s = (if is_grp_member(@logname, ggrp<k>) then 0 else 1)"):
         "the holder's key sign-in row: display only; shown only for a Windows user SD made",
-    ("cproc", "if not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then"):
-        "the logto gate: an access check fails closed with 10003",
+    ("cproc", "if not(kernel(K$OS.SDSYS.USER, -1)) and not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then"):
+        "the logto gate (the mark or the group, 3 Dec 26 as Linux S.319): an access check fails closed with 10003",
     # 15 Nov 26 - RELEASE_1.1 299 (Linux d15ace15, S.242 stage 3): the file transfer server's two membership tests, each a refusal.
     ("xfersrv", "if not(is_grp_member(lgn, 'sdusers')) then"):
         "the transfer server refuses a person not in sdusers (5009): a could-not-tell refuses",

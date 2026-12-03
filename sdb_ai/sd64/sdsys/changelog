@@ -2,6 +2,14 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   THE INSTALLATION CHECK REPORTS WHAT AN EARLIER SSH SERVER LEFT.
+
+             What        - A default shell set for the ssh server, another firewall rule that opens port 22 beside
+                           SD Core's own (reported as a problem: more computers can reach ssh than SD Core's setting
+                           allows), and two OpenSSH servers installed side by side, with the one in use.
+             Why         - Each is left by an ssh server set up before SD Core, and each can change what ssh does on
+                           this computer without SD Core knowing.
+
 3 Dec 26   FOUR BEHAVIOURS NOW MATCH SD CORE FOR LINUX.
 
              What        - SPOOLER in sd.conf is the print command a job is handed to, with Linux's arguments

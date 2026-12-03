@@ -27193,7 +27193,7 @@
 "part": "reference/tcl-verbs.md",
 "since": "-",
 "tier": "reference",
-"words": 100
+"words": 108
 },
 "tcl:count": {
 "kind": "tcl.verb+keyword",
@@ -29412,7 +29412,7 @@
 "part": "reference/tcl-verbs.md",
 "since": "WC2.0-0",
 "tier": "reference",
-"words": 157
+"words": 169
 },
 "tcl:tool.files": {
 "kind": "tcl.verb",

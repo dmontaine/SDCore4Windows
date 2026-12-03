@@ -8,8 +8,15 @@
 #   run on either operating system).  They are NOT part of SD.  Owner, in chat 2 Dec: "this script is only supposed to be run
 #   as sdsys" - so this follows the repository's README step 3 as the administrator does it, through the SDSYS seat:
 #
-#   3.1 SDSYS makes the account;  3.2 the dump and sdimport are put in its directory (sdimport as a Windows git clone
-#   checks it out, CRLF);  3.3 LOGTO the account, BASIC BP SDIMPORT;  3.4 RUN BP SDIMPORT <dump> CHECK, then the import.
+#   3.1 SDSYS makes the account;  3.2 the dump is put in its directory, sdimport in SDSYS's bp (as a Windows git clone
+#   checks it out, CRLF);  3.3 BASIC BP SDIMPORT in SDSYS;  3.4 RUN BP SDIMPORT <account> <dump> CHECK, then <dump> ALL, from SDSYS.
+#
+#   03 Dec 26 - RELEASE_1.1 426 (spec B5): THE README'S ROUTE SINCE AccountMigration 94918f5.  sdimport runs in SDSYS, names the
+#   account, and never LOGTOs; its report is written in SDSYS's directory (sdimport-report-<ACCOUNT>-<stamp>.txt); on SD Core for
+#   Windows 2.0-1 it gives what it wrote to the account through !acct_owner (e8e4fb5), and the report says so - T8 of the spec,
+#   checked here as the report's "was given to the account" line and the Windows owner of an imported program.  The paragraphs
+#   below about the LOGTO route are history: the first version (am1203-am1207) ran sdimport inside the account.  The listing
+#   (zzamlst) still runs after a LOGTO into the account, to see what arrived as its users see it.
 #
 #   A first version ran as the account's own user (-Run am1203): sdexport and sdimport compiled from the CRLF clone, sdexport
 #   ran, and a dictionary write without dict.edit aborted a probe.  This one measures the README's route.  Where step 3.3 is
@@ -112,8 +119,9 @@ try {
     Note 'account registered' $true $made
     if (-not (Test-Path -LiteralPath (Join-Path $acct 'bp'))) { Refuse "no bp directory at $acct\bp" }
 
-    Step '3.2' 'The dump and sdimport into the account directory'
-    Copy-Item -LiteralPath $srcImp -Destination (Join-Path $acct 'bp\sdimport') -Force
+    Step '3.2' 'The dump into the account directory, sdimport into SDSYS''s bp'
+    Copy-Item -LiteralPath $srcImp -Destination (Join-Path $sysBp 'sdimport') -Force
+    $t0 = Get-Date
     $U = '\' + 'u00'   # sdexport's byte escape, built here so this file stays ASCII: $U + 'fd' is the six characters of a \u00XX
     $recs = @(
      @('{"id":"a|b","rec":["pipe"]}', 'a|b', 'pipe'),
@@ -152,17 +160,17 @@ try {
     }
     [IO.File]::WriteAllText((Join-Path $acct 'zzfo.json'), (New-Dump 'ZZFH' 'ZZFD' "`n"))
     [IO.File]::WriteAllText((Join-Path $acct 'zzwo.json'), (New-Dump 'ZZWH' 'ZZWD' "`r`n"))
-    foreach ($n in @('bp\sdimport', 'zzfo.json', 'zzwo.json')) { Write-Host ("   {0,-12} {1}" -f $n, (Count-Bytes (Join-Path $acct $n))) }
+    foreach ($n in @('zzfo.json', 'zzwo.json')) { Write-Host ("   {0,-12} {1}" -f $n, (Count-Bytes (Join-Path $acct $n))) }
+    Write-Host ("   {0,-12} {1}" -f 'SDSYS bp\sdimport', (Count-Bytes (Join-Path $sysBp 'sdimport')))
 
-    Step '3.3' 'LOGTO the account, BASIC BP SDIMPORT (the README, as written)'
-    $o33 = Invoke-SDIn @('basic bp sdimport')
-    Show 'LOGTO + basic bp sdimport' $o33
+    Step '3.3' 'BASIC BP SDIMPORT in SDSYS (README 3.2)'
+    $o33 = Invoke-SDSys @('BASIC BP SDIMPORT')
+    Show 'basic bp sdimport' $o33
     $compiled = ($o33 -match 'Compiled 1 program\(s\) with no errors') -and ($o33 -notmatch 'with errors in')
-    $bpRefused = ($o33 -match 'can only be compiled or cataloged by an account that has bp\.edit')
-    Note 'README 3.3 compiles sdimport in the LOGTOed account' $true $compiled $false
-    Write-Host "   refused for bp.edit (message 12413): $bpRefused"
+    Note 'sdimport compiles in SDSYS (from the CRLF clone)' $true $compiled
+    if (-not $compiled) { Refuse 'sdimport did not compile in SDSYS - the output above says why.' }
 
-    # The lister, and sdimport if 3.3 was refused: compiled AS SDSYS and the object handed to the account (verify-apiadmin).
+    # The lister: compiled AS SDSYS and its object handed to the account (verify-apiadmin's route), to list what arrived there.
     $lst = @'
 * zzamlst: list a file's records in hex
       words = trim(@sentence)
@@ -201,9 +209,7 @@ try {
    end
 '@
     $progs = @('zzamlst')
-    if (-not $compiled) { $progs += 'sdimport' }
     [IO.File]::WriteAllBytes((Join-Path $sysBp 'zzamlst'), [Text.Encoding]::ASCII.GetBytes((($lst -split "`r?`n") -join "`n") + "`n"))
-    if (-not $compiled) { Copy-Item -LiteralPath $srcImp -Destination (Join-Path $sysBp 'sdimport') -Force }
     $acctObj = Join-Path $acct 'bp.out'
     if (-not (Test-Path -LiteralPath $acctObj)) {
         $mk = Invoke-SDIn @('CREATE.FILE DATA bp.out DIRECTORY')
@@ -223,26 +229,39 @@ try {
                 ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } } }
     }
     $okN = ([regex]::Matches($oc, 'Compiled 1 program\(s\) with no errors')).Count
-    Note 'compiled as SDSYS without errors (sdimport from the CRLF clone when 3.3 was refused)' $progs.Count $okN
+    Note 'the lister compiled as SDSYS without errors' $progs.Count $okN
     if ($okN -ne $progs.Count) { Refuse 'a program did not compile as SDSYS - the output above says why.' }
 
-    Step '3.4' 'RUN BP SDIMPORT <dump> CHECK, then the import, for both dumps; then list what arrived'
-    $before = @(Get-ChildItem -LiteralPath $acct -Filter 'sdimport-report-*' -ErrorAction SilentlyContinue).Count
-    $o34 = Invoke-SDIn @('run bp sdimport zzfo.json check', 'run bp sdimport zzfo.json',
-                         'run bp sdimport zzwo.json check', 'run bp sdimport zzwo.json',
-                         'run bp zzamlst zzfh', 'run bp zzamlst dict zzfh', 'run bp zzamlst zzfd', 'run bp zzamlst zzfh.dic.invalid',
-                         'run bp zzamlst zzwh', 'run bp zzamlst dict zzwh', 'run bp zzamlst zzwd', 'run bp zzamlst zzwh.dic.invalid',
-                         'run bp zzamlst voc.invalid', 'run bp zzamlst voc')
-    Show 'LOGTO + the imports and listings' $o34
-    if ($o34 -notmatch 'LSTEND voc') { Refuse 'the session never reached its last listing - nothing decisive was measured, and that is NOT a pass.' }
+    Step '3.4' 'From SDSYS: RUN BP SDIMPORT <account> <dump> CHECK, then ALL, for both dumps; then LOGTO and list what arrived'
+    $sysDir = Join-Path $env:ProgramData 'SD\sdsys'
+    $fo = Join-Path $acct 'zzfo.json'; $wo = Join-Path $acct 'zzwo.json'
+    $o34i = Invoke-SDSys @("RUN BP SDIMPORT $Prefix $fo CHECK", "RUN BP SDIMPORT $Prefix $fo ALL",
+                          "RUN BP SDIMPORT $Prefix $wo CHECK", "RUN BP SDIMPORT $Prefix $wo ALL")
+    Show 'the imports, from SDSYS' $o34i
+    $o34l = Invoke-SDIn @('run bp zzamlst zzfh', 'run bp zzamlst dict zzfh', 'run bp zzamlst zzfd', 'run bp zzamlst zzfh.dic.invalid',
+                          'run bp zzamlst zzwh', 'run bp zzamlst dict zzwh', 'run bp zzamlst zzwd', 'run bp zzamlst zzwh.dic.invalid',
+                          'run bp zzamlst voc.invalid', 'run bp zzamlst voc')
+    Show 'LOGTO + the listings' $o34l
+    $o34 = $o34i + "`n" + $o34l
+    if ($o34l -notmatch 'LSTEND voc') { Refuse 'the session never reached its last listing - nothing decisive was measured, and that is NOT a pass.' }
+    Note 'sdimport ran in SDSYS and was not refused there (no "refuses", no usage line)' $true ($o34i -notmatch '(?i)sdimport (refuses|runs only)|usage:')
     Note 'the LF dump (Linux) was read to its end' $true ($o34 -notmatch "zzfo\.json, line")
     Note 'the CRLF dump (QM on Windows) was read to its end' $true ($o34 -notmatch "zzwo\.json, line")
 
     $got = @{}
-    foreach ($m in [regex]::Matches($o34, '(?m)^R (\S+) (\S*) (\S*)\s*$')) { $got[$m.Groups[1].Value + ' ' + $m.Groups[2].Value] = $m.Groups[3].Value }
+    foreach ($m in [regex]::Matches($o34l, '(?m)^R (\S+) (\S*) (\S*)\s*$')) { $got[$m.Groups[1].Value + ' ' + $m.Groups[2].Value] = $m.Groups[3].Value }
 
-    $reps = @(Get-ChildItem -LiteralPath $acct -Filter 'sdimport-report-*' -ErrorAction SilentlyContinue | Sort-Object Name)
-    Note 'reports written in the account directory (two imports; check writes none)' 2 ($reps.Count - $before)
+    # The reports are SDSYS's now (README 3.4), named for the account and the time; check writes none.
+    $reps = @(Get-ChildItem -LiteralPath $sysDir -File -Filter ('sdimport-report-' + $Prefix + '-*') -ErrorAction SilentlyContinue |
+              Where-Object { $_.LastWriteTime -ge $t0 } | Sort-Object Name)
+    Note 'reports written in SDSYS''s directory, one per import (check writes none)' 2 $reps.Count
+    # T8 (spec B5 / B4): Windows' route gives what SDSYS wrote to the account through !acct_owner, and says so in the report.
+    $given = @($reps | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match ('What SDSYS made in ' + [regex]::Escape($Prefix) + ' was given to the account \(\d+ entries changed\)') }).Count
+    Note "T8 each report says what SDSYS made in $Prefix was given to the account (!acct_owner)" 2 $given
+    $owned = @(Get-ChildItem -LiteralPath (Join-Path $acct 'zzfd') -File -Force -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($owned.Count -eq 1) {
+        Note "T8 an imported record's Windows owner is $Prefix's user" ($env:COMPUTERNAME + '\' + $Prefix).ToLower() ((Get-Acl -LiteralPath $owned[0].FullName).Owner).ToLower()
+    } else { Note 'T8 an imported record exists to read the owner of' $true $false }
     $repTxt = ''
     foreach ($rp in $reps) {
         Write-Host "   --- $($rp.Name): $(Count-Bytes $rp.FullName) ---"
@@ -301,6 +320,13 @@ catch {
     $exitCode = 2
 }
 finally {
+    # 3 Dec 26: what this run put in SDSYS - sdimport, its object, and this run's reports (they name the throwaway account)
+    foreach ($d in @($sysBp, $sysObj)) {
+        @(Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq 'sdimport' }) |
+            ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+    }
+    @(Get-ChildItem -LiteralPath (Join-Path $env:ProgramData 'SD\sdsys') -File -Filter ('sdimport-report-' + $Prefix + '-*') -ErrorAction SilentlyContinue) |
+        ForEach-Object { Write-Host "   removing $($_.Name)"; Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
     if ($made) {
         Write-Host ''
         Write-Host "== removing the throwaway account $Prefix"
@@ -317,5 +343,5 @@ $failed = @($script:checks | Where-Object { $_.Decisive -eq 'yes' -and $_.Result
 try { Stop-Transcript | Out-Null } catch { }
 if ($failed.Count -gt 0) { Write-Host "verify-accountmigration: FAILED - $($failed.Count) decisive check(s)."; exit 1 }
 if ($exitCode -ne 0) { exit $exitCode }
-Write-Host 'verify-accountmigration: PASSED - sdimport ran as SDSYS by the README, both dumps were read, and nothing was lost unnamed.'
+Write-Host 'verify-accountmigration: PASSED - sdimport ran from SDSYS by the README, both dumps were read, nothing was lost unnamed, and what it made was given to the account.'
 exit 0
