@@ -68,6 +68,7 @@ $include int$keys.h
 
 * the nearest registered directory holding the path (the longest that is a prefix of it at a separator)
    best.id = '' ; best.rec = '' ; best.dir = '' ; best.len = 0
+   ao.list = 0          ;* 03 Dec 26: assigned for BCOMP - the bootstrap fails the whole compile on "AO.LIST is not assigned a value" (cycle 20261203-005017)
    select ao.f to ao.list
    loop
       readnext ao.id from ao.list else exit
