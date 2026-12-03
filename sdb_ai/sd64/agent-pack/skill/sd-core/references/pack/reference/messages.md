@@ -551,7 +551,7 @@ Insufficient memory to allocate new array chunk
 New password: 
 ```
 
-cited by: `login`
+cited by: `login`, `sdsys_pw_setup`
 
 ### msg:10091
 > kind=message tier=reference since=- src=sdsys/messages/10091:1#c10d17af
@@ -560,7 +560,7 @@ cited by: `login`
 Repeat new password: 
 ```
 
-cited by: `login`
+cited by: `login`, `sdsys_pw_setup`
 
 ### msg:10092
 > kind=message tier=reference since=- src=sdsys/messages/10092:1#f0842e18
@@ -569,7 +569,7 @@ cited by: `login`
 The passwords do not match.  That was attempt %1 of %2.
 ```
 
-cited by: `login`
+cited by: `login`, `sdsys_pw_setup`
 
 ### msg:10093
 > kind=message tier=reference since=- src=sdsys/messages/10093:1#11bbad47
@@ -578,7 +578,7 @@ cited by: `login`
 Password set for account %1.
 ```
 
-cited by: `login`
+cited by: `login`, `sdsys_pw_setup`
 
 ### msg:10094
 > kind=message tier=reference since=- src=sdsys/messages/10094:1#c779ef1a
@@ -587,7 +587,7 @@ cited by: `login`
 Unable to set the password, status %1
 ```
 
-cited by: `login`
+cited by: `login`, `sdsys_pw_setup`
 
 ### msg:10095
 > kind=message tier=reference since=- src=sdsys/messages/10095:1#f86f43fb
@@ -1485,7 +1485,7 @@ cited by: `delacc`
 A password needs at least 8 characters, with a lower-case letter, an upper-case letter, a digit and a symbol.
 ```
 
-cited by: `create_account`, `login`, `radmin`, `set_acc_password`, `set_passwd`
+cited by: `create_account`, `login`, `radmin`, `sdsys_pw_setup`, `set_acc_password`, `set_passwd`
 
 ### msg:10921
 > kind=message tier=reference since=- src=sdsys/messages/10921:1#5ac6a81c
@@ -1494,7 +1494,7 @@ cited by: `create_account`, `login`, `radmin`, `set_acc_password`, `set_passwd`
 That was attempt %1 of %2.
 ```
 
-cited by: `login`, `set_acc_password`, `set_passwd`
+cited by: `login`, `sdsys_pw_setup`, `set_acc_password`, `set_passwd`
 
 ### msg:1100
 > kind=message tier=reference since=- src=sdsys/messages/1100:1#3d4de48f
@@ -5232,8 +5232,6 @@ run.in account command name ...; the commands are basic, catalog, decatalog, del
 ```
 %1 is not a command run.in runs (it runs basic, catalog, decatalog, delete.catalog, debug and compile.dict)
 ```
-
-cited by: `cproc`
 
 ### msg:12454
 > kind=message tier=reference since=- src=sdsys/messages/12454:1#8bf50d4e
@@ -11648,6 +11646,15 @@ cited by: `cproc`
 
 ```
 run.in: %1 is not in %2 in account %3; nothing was run
+```
+
+cited by: `cproc`
+
+### msg:15201
+> kind=message tier=reference since=- src=sdsys/messages/15201:1#9cb0804d
+
+```
+%1 is not a command run.in runs (it runs basic, catalog, decatalog, delete.catalog, run, debug and compile.dict)
 ```
 
 cited by: `cproc`

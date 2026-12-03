@@ -5,6 +5,8 @@
 * it and/or modify it under the terms of the GNU General Public License, version 3 or later.
 *
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 431: REMOTE.API moves the running SD's listener with no restart (K$API.LISTEN), so A's box and help
+*           say so; $tk_restart's box stays for the one case REMOTE.API still answers 10136 (the kernel refused).
 * 19 Nov 26 Windows port - RELEASE_1.1 361 (VM sit7): A's restart label is "Restart SD if needed"; the old one was 34 characters and
 *              $tk_form cuts a label at 28 ("...listener c").
 * 18 Nov 26 Windows port - RELEASE_1.1 339, from Linux 38cfb301 (S.267): the remote admin view shows two fields, Local ssh users and Local API
@@ -564,7 +566,7 @@ draw.detail:
    begin case
       case view = 1
          lines<-1> = 'API ON: SD listens on port 4247 and the firewall rule lets other computers on the network connect. LOCAL: SD listens on 127.0.0.1:4247 only, so only this computer may connect. OFF: SD opens no API socket at all.'
-         lines<-1> = 'SD opens the API socket only when it starts, so any change of on, local or off needs SD restarted, and a restart ends every session, this one too. After A changes it, a box asks whether to restart SD now or leave the change for the next start.'
+         lines<-1> = 'A change of on, local or off takes effect within ten seconds: SD moves its API socket without a restart, and no session ends.'     ;* 03 Dec 26 (RELEASE_1.1 431)
          lines<-1> = 'ssh ON lets other computers on the network connect over ssh; OFF lets only this computer connect, and ssh to this machine itself keeps working. It scopes the firewall rule and never stops or removes the ssh server.'
          lines<-1> = 'What is shown above is what the machine says, read back from sd.conf and the firewall rules, not what this page meant. A and S choose from a list that starts on off; turning a door on lets other computers reach this one; its box says so.'
       case view = 2
@@ -852,8 +854,7 @@ do.api:
       case 1
          el<-1> = 'SD opens no API socket at all.'
    end case
-   el<-1> = 'SD opens its socket only when it starts, so a change of the listener (on, local or off) needs SD restarted. The firewall part takes effect at once.'
-   el<-1> = 'Nothing restarts yet: if the listener moves, the next box asks whether to restart SD now, which ends every session.'
+   el<-1> = 'The change takes effect within ten seconds, the firewall part at once. Nothing is restarted and no session ends.'     ;* 03 Dec 26 (RELEASE_1.1 431)
    gosub confirm.and.run
    if res = 'run' and err = '' then
       * 10136 holds a written line break (LF and CR from messages.c), and the capture comes back one line to a field: both are flattened alike

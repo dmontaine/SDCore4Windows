@@ -17,6 +17,7 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
+ * 03 Dec 26 Windows port - RELEASE_1.1 431: K_API_LISTEN (89), REMOTE.API without a restart; Windows only.
  * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): K_PHANTOM_ACCOUNT (87), a phantom's parent's account; Windows only.
  * 21 Nov 26 Windows port - RELEASE_1.1 379 (Linux sd-elevate cred-own): K_CRED_OWN (86), a session's own SD password; Windows only.
  * 18 Nov 26 Windows port - RELEASE_1.1 339 (Linux S.267): K_SDSYS_LOCAL (175), SDSYS reached from this computer by a listed user.
@@ -627,6 +628,11 @@
    SDSYS made under winpath (two levels, no link followed, only entries still owned by this process's user or Administrators) the Windows
    owner user; "OK" <FM> count or "ER" <FM> reason.  Only a $internal program in a session holding the administrator flag (!ACCT_OWNER). */
 #define K_ACCOUNT_OWNER      88
+/* 03 Dec 26 Windows port - RELEASE_1.1 431 (deviation record row 21, a choice, not OS).  WINDOWS ONLY, in 58-89 (the last of it).
+   K_API_LISTEN: "ON", "LOCAL" or "OFF" sets the API listener the running SD uses (sysseg api_port / api_local), and sdwind reopens it
+   within one tick, so REMOTE.API takes effect with no restart, as Linux's socket unit does.  Only a $internal program in a session
+   holding the administrator flag (REMOTEAPI); 1 done, 0 refused.  sd.conf is the record for the next start (api-listener.ps1). */
+#define K_API_LISTEN         89
 
 /* PTERM() function action keys */
 #define PT_BREAK              1

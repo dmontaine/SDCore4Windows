@@ -1,13 +1,18 @@
-"""test-spooler-units.py - sd.conf's SPOOLER is the printer SD prints to when SETPTR names none, and it never reaches PowerShell unquoted.
+"""test-spooler-units.py - SPOOLER is Linux's command (RELEASE_1.1 430), and nothing a user can set reaches PowerShell unquoted.
 
-WHY IT EXISTS (RELEASE_1.1 219, 12 Nov 2026; owner: parity decides).  On Linux SPOOLER is the lp command a job is handed to.  Windows prints
-with PowerShell's Out-Printer, so here SPOOLER is a printer NAME: spool_print_job() (gplsrc/linuxprt.c) passes it as Out-Printer -Name when
-the print unit has no printer of its own.  The text is put into a PowerShell command line, so it must go through ps_quote() exactly as an
-AT name does; anything else would let a line in sd.conf run a command.
+WHY IT EXISTS.  RELEASE_1.1 219 (12 Nov 2026; owner: parity decides) made sd.conf's SPOOLER a printer NAME here, where Linux's is the
+command a job is handed to.  The 3 Dec re-check of the deviations (RELEASE_1.1 423) found that a choice, not an OS need, and RELEASE_1.1
+430 made it Linux's: spool_print_job() (gplsrc/linuxprt.c) runs "<SPOOLER> [-n copies] [-d printer] [-t banner] [-o options]
+[-o landscape] <job file>" through PowerShell.  The SPOOLER text is the administrator's and is run as written, as Linux hands it to sh;
+every argument after it can be set by any program (SETPTR, SETPU) and so goes through ps_quote().  A print unit's own SPOOLER counts only
+with the OS access gate (Linux 5315c65).  Empty is the Windows default printer (Out-Printer; Linux agreed, mail 2026-12-03T1000).  A
+SPOOLER whose first word is no command PowerShell can find is still a printer NAME, so a 2.0-0 setting prints where it did.
 
-WHAT IT CHECKS.  S1 spool_print_job() reads pcfg.spooler only as ps_quote(qprinter, sizeof(qprinter), pcfg.spooler); S2 that read is in
-the branch taken when the print unit has no printer name (SETPTR's AT name still wins); S3 config.table says SPOOLER is live, and no row
-is still marked inert for it.  Free: reads files.  --selftest breaks a copy of each in memory and each check must go red.
+WHAT IT CHECKS.  S1 the SPOOLER text reaches the script only as the command itself, its first word through spooler_first_word() and
+the whole through ps_quote() (for the printer-name fallback); the banner, the options and the printer are each ps_quote()d; S2 a print
+unit's own SPOOLER only with os_gate_open(), else sd.conf's; S3 config.table says SPOOLER is live; S4 the command runs only when
+Get-Command finds its first word, else the 2.0-0 printer name; S5 with no SPOOLER the Windows default printer (Out-Printer, no
+command).  Free: reads files.  --selftest breaks a copy of each in memory and each check must go red.
 """
 import os
 import re
@@ -38,15 +43,27 @@ def body_of(src, name):
 def checks(prt, table):
     out = []
     body = body_of(prt, 'spool_print_job')
-    uses = re.findall(r'[^\n]*pcfg\.spooler[^\n]*', body)
-    reads = [u for u in uses if 'pcfg.spooler[0]' not in u]
-    s1 = bool(body) and len(reads) == 1 and 'ps_quote(qprinter, sizeof(qprinter), pcfg.spooler)' in reads[0]
-    out.append(('S1 spool_print_job reads SPOOLER only through ps_quote into qprinter', s1, 'uses: %s' % [u.strip() for u in uses]))
-    m = re.search(r'if \(pu->printer_name != NULL && pu->printer_name\[0\] != \'\\0\'\) \{.*?\} else if \(pcfg\.spooler\[0\] != \'\\0\'\) \{', body, re.S)
-    out.append(('S2 SPOOLER is used only when the print unit names no printer (AT wins)', m is not None, ''))
+    uses = [u.strip() for u in re.findall(r'[^\n]*\bspooler\b[^\n]*', body) if not u.strip().startswith(('/*', '*'))]
+    s1 = (bool(body) and 'spooler_first_word(qfirst, sizeof(qfirst), spooler) < 0' in body
+          and 'ps_quote(qspool, sizeof(qspool), spooler) < 0' in body
+          and 'ps_quote(qarg, sizeof(qarg), pu->banner) < 0' in body and 'ps_quote(qarg, sizeof(qarg), pu->options) < 0' in body
+          and 'ps_quote(qprinter, sizeof(qprinter), pu->printer_name) < 0' in body
+          and '"$global:LASTEXITCODE = 0; & %s%s %s; if ($LASTEXITCODE) { exit $LASTEXITCODE } } "' in body
+          and 'qfirst, spooler, args, qfile, qfile, copies, qprinter[0] ? qprinter : qspool' in body)
+    out.append(('S1 the SPOOLER text is the command as written; every argument after it (printer, banner, options, file) is ps_quote()d', s1,
+                'uses: %s' % uses))
+    s2 = ("if ((pu->spooler != NULL) && (pu->spooler[0] != '\\0') && os_gate_open())\n    spooler = pu->spooler;\n"
+          "  else if (pcfg.spooler[0] != '\\0')\n    spooler = pcfg.spooler;" in body)
+    out.append(('S2 a print unit\'s own SPOOLER only with the OS access gate, else sd.conf\'s (Linux 5315c65)', s2, ''))
     rows = [l for l in table.splitlines() if l.startswith('SPOOLER|')]
     s3 = len(rows) == 1 and rows[0].split('|')[6] == 'live'
     out.append(('S3 config.table has one SPOOLER row and it is live', s3, 'rows: %s' % [r[:60] for r in rows]))
+    s4 = '"try { if (Get-Command -Name %s -ErrorAction SilentlyContinue) { "' in body and \
+         '"else { $t = Get-Content -LiteralPath %s; 1..%d | ForEach-Object { $t | Out-Printer -Name %s } } } "' in body
+    out.append(('S4 the command runs only when Get-Command finds its first word; else SPOOLER is the 2.0-0 printer name', s4, ''))
+    s5 = re.search(r'\} else\s*\n(?:\s*/\*.*?\*/\s*\n)?\s*if \(snprintf\(script, sizeof\(script\),\s*\n\s*"\$ErrorActionPreference = \'Stop\'; "\s*\n\s*'
+                   r'"try \{ \$t = Get-Content -LiteralPath %s; "\s*\n\s*"1\.\.%d \| ForEach-Object \{ \$t \| Out-Printer%s%s \} \} "', body, re.S)
+    out.append(('S5 with no SPOOLER the job goes to Out-Printer (the Windows default printer, or AT\'s), and no command runs', s5 is not None, ''))
     return out
 
 
@@ -63,9 +80,12 @@ def run(prt, table, quiet=False):
 
 def selftest(prt, table):
     mutants = [
-        ('S1', 'SPOOLER put in the command unquoted', lambda p, t: (p.replace('ps_quote(qprinter, sizeof(qprinter), pcfg.spooler) < 0', 'snprintf(qprinter, sizeof(qprinter), "%s", pcfg.spooler) < 0', 1), t)),
-        ('S2', 'SPOOLER chosen before the AT name', lambda p, t: (p.replace('} else if (pcfg.spooler[0] != \'\\0\') {', '} if (pcfg.spooler[0] != \'\\0\') {', 1), t)),
+        ('S1', 'the banner goes into the command unquoted', lambda p, t: (p.replace('ps_quote(qarg, sizeof(qarg), pu->banner) < 0', 'snprintf(qarg, sizeof(qarg), "%s", pu->banner) < 0', 1), t)),
+        ('S1', 'the printer-name fallback takes SPOOLER unquoted', lambda p, t: (p.replace('ps_quote(qspool, sizeof(qspool), spooler) < 0', 'snprintf(qspool, sizeof(qspool), "%s", spooler) < 0', 1), t)),
+        ('S2', 'a print unit\'s SPOOLER without the OS gate', lambda p, t: (p.replace("(pu->spooler[0] != '\\0') && os_gate_open())", "(pu->spooler[0] != '\\0'))", 1), t)),
         ('S3', 'config.table marks SPOOLER inert again', lambda p, t: (p, t.replace('SPOOLER|text||||session|live|', 'SPOOLER|text||||session|inert|', 1))),
+        ('S4', 'the command runs without asking Get-Command', lambda p, t: (p.replace('"try { if (Get-Command -Name %s -ErrorAction SilentlyContinue) { "', '"try { if ($true -or %s) { "', 1), t)),
+        ('S5', 'no SPOOLER runs lp, as on Linux', lambda p, t: (p.replace('"1..%d | ForEach-Object { $t | Out-Printer%s%s } } "', '"1..%d | ForEach-Object { lp %s%s } } "', 1), t)),
     ]
     missed = 0
     for want, label, fn in mutants:
@@ -93,5 +113,5 @@ if __name__ == '__main__':
             sys.exit(1)
         sys.exit(selftest(prt, table))
     bad = run(prt, table)
-    print('test-spooler-units: %s' % ('PASSED - 3 checks' if not bad else 'FAILED - %d of 3' % len(bad)))
+    print('test-spooler-units: %s' % ('PASSED - 5 checks' if not bad else 'FAILED - %d of 5' % len(bad)))
     sys.exit(1 if bad else 0)

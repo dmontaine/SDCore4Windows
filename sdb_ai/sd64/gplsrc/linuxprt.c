@@ -17,6 +17,10 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  *
  * START-HISTORY:
+ * 03 Dec 26 Windows port - RELEASE_1.1 430 (deviation record row 17, a choice, not OS; owner 12 Nov "parity decides"): SPOOLER is Linux's
+ *           COMMAND, given Linux's arguments (-n, -d, -t, -o, -o landscape, the job file) and run by PowerShell; a print unit's own
+ *           SPOOLER only with the OS access gate.  Empty is the Windows default printer (Linux agreed, mail 2026-12-03T1000).  A SPOOLER
+ *           whose first word is no command is still a printer NAME, so a 2.0-0 setting prints where it did after an upgrade.
  * 13 Nov 26 Windows port - RELEASE_1.1 219: a refused job names the printer it was sent to.  When that name came from SPOOLER
  *           the message printed the print unit's own name, which is unset on that path ("printer (null)").  Found by reading.
  *           It prints qprinter, the quoted name Windows was given, so SPOOLER is still read only through ps_quote.
@@ -156,12 +160,40 @@ static int ps_quote(char* dst, int dst_size, const char* src) {
 /* ======================================================================
    spool_print_job()  -  Hand the finished job file to Windows printing   */
 
+/* 03 Dec 26 Windows port - RELEASE_1.1 430: the first word of a SPOOLER command, PowerShell-quoted, for Get-Command: up to the first
+   blank, or a whole "double-quoted" path.  -1 when it does not fit or is empty. */
+static int spooler_first_word(char* dst, int dst_size, const char* spooler) {
+  char w[MAX_PATHNAME_LEN + 1];
+  int n = 0;
+  const char* p = spooler;
+
+  while (*p == ' ')
+    p++;
+  if (*p == '"') {
+    for (p++; (*p != '\0') && (*p != '"') && (n < (int)sizeof(w) - 1); p++)
+      w[n++] = *p;
+  } else {
+    for (; (*p != '\0') && (*p != ' ') && (n < (int)sizeof(w) - 1); p++)
+      w[n++] = *p;
+  }
+  w[n] = '\0';
+  if (n == 0)
+    return -1;
+  return ps_quote(dst, dst_size, w);
+}
+
 void spool_print_job(PRINT_UNIT* pu) {
   char psh[MAX_PATHNAME_LEN + 1];
   char qfile[MAX_PATHNAME_LEN + 8];
   char qprinter[MAX_PATHNAME_LEN + 8];
-  char script[2 * MAX_PATHNAME_LEN + 256];
+  char qfirst[MAX_PATHNAME_LEN + 8];
+  char qspool[MAX_PATHNAME_LEN + 8];
+  char qarg[MAX_PATHNAME_LEN + 8];
+  char args[4 * MAX_PATHNAME_LEN + 64];
+  char script[8 * MAX_PATHNAME_LEN + 512];
+  const char* spooler = NULL;
   int copies = (pu->copies > 1) ? pu->copies : 1;
+  int an = 0;
   pid_t cpid;
   int status = 0;
 
@@ -169,20 +201,70 @@ void spool_print_job(PRINT_UNIT* pu) {
     tio_printf("Print job not sent: the job file's name is too long\n");
     return;
   }
+
+  /* 03 Dec 26 Windows port - RELEASE_1.1 430 (deviation record row 17, a choice, not OS; the owner, 12 Nov: "parity decides").  SPOOLER is
+     Linux's: the COMMAND a job is handed to, "<spooler> [-n copies] [-d printer] [-t banner] [-o options] [-o landscape] <job file>".
+     A print unit's own SPOOLER (SETPTR ... SPOOLER, SETPU PU$SPOOLER) counts only in a session that holds the OS access gate, as Linux's
+     5315c65; otherwise sd.conf's.  It is run by PowerShell as written (the administrator's text, as Linux's goes to sh), and every
+     argument after it is a single-quoted literal (ps_quote).  Empty, as delivered, is the Windows default printer (Out-Printer), as
+     Linux's empty SPOOLER is lp's default - agreed with Linux, mail 2026-12-03T1000.  KEPT FROM 2.0-0 FOR AN UPGRADE: a SPOOLER whose
+     first word is no command PowerShell can find is a printer NAME, as it was (12 Nov, RELEASE_1.1 219), so a setting made then still
+     prints where it did. */
+  if ((pu->spooler != NULL) && (pu->spooler[0] != '\0') && os_gate_open())
+    spooler = pu->spooler;
+  else if (pcfg.spooler[0] != '\0')
+    spooler = pcfg.spooler;
+
   qprinter[0] = '\0';
   if (pu->printer_name != NULL && pu->printer_name[0] != '\0') {
     if (ps_quote(qprinter, sizeof(qprinter), pu->printer_name) < 0) {
       tio_printf("Print job not sent: the printer name is too long\n");
       return;
     }
-  } else if (pcfg.spooler[0] != '\0') {
-    /* 12 Nov 26 (RELEASE_1.1 219): sd.conf's SPOOLER, the printer SD uses when SETPTR names none */
-    if (ps_quote(qprinter, sizeof(qprinter), pcfg.spooler) < 0) {
-      tio_printf("Print job not sent: the SPOOLER printer name is too long\n");
-      return;
-    }
   }
 
+  if (spooler != NULL) {
+    if ((spooler_first_word(qfirst, sizeof(qfirst), spooler) < 0) || (ps_quote(qspool, sizeof(qspool), spooler) < 0)) {
+      tio_printf("Print job not sent: the SPOOLER setting is too long or empty\n");
+      return;
+    }
+    /* Linux's arguments, in Linux's order, each only when Linux gives it */
+    args[0] = '\0';
+    if (copies > 1)
+      an += snprintf(args + an, sizeof(args) - an, " '-n' '%d'", copies);
+    if (qprinter[0] && (an < (int)sizeof(args)))
+      an += snprintf(args + an, sizeof(args) - an, " '-d' %s", qprinter);
+    if ((pu->banner != NULL) && (an < (int)sizeof(args))) {
+      if (ps_quote(qarg, sizeof(qarg), pu->banner) < 0) {
+        tio_printf("Print job not sent: the banner is too long\n");
+        return;
+      }
+      an += snprintf(args + an, sizeof(args) - an, " '-t' %s", qarg);
+    }
+    if ((pu->options != NULL) && (an < (int)sizeof(args))) {
+      if (ps_quote(qarg, sizeof(qarg), pu->options) < 0) {
+        tio_printf("Print job not sent: the options are too long\n");
+        return;
+      }
+      an += snprintf(args + an, sizeof(args) - an, " '-o' %s", qarg);
+    }
+    if ((pu->flags & PU_LAND) && (an < (int)sizeof(args)))
+      an += snprintf(args + an, sizeof(args) - an, " '-o' 'landscape'");
+    if (an >= (int)sizeof(args)) {
+      tio_printf("Print job not sent: the print command is too long\n");
+      return;
+    }
+    if (snprintf(script, sizeof(script),
+                 "$ErrorActionPreference = 'Stop'; "
+                 "try { if (Get-Command -Name %s -ErrorAction SilentlyContinue) { "
+                 "$global:LASTEXITCODE = 0; & %s%s %s; if ($LASTEXITCODE) { exit $LASTEXITCODE } } "
+                 "else { $t = Get-Content -LiteralPath %s; 1..%d | ForEach-Object { $t | Out-Printer -Name %s } } } "
+                 "catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }",
+                 qfirst, spooler, args, qfile, qfile, copies, qprinter[0] ? qprinter : qspool) >= (int)sizeof(script)) {
+      tio_printf("Print job not sent: the print command is too long\n");
+      return;
+    }
+  } else
   /* The job text is read once; each copy is one Out-Printer.  With no -Name
      Out-Printer uses the session user's default printer.  The try/catch is
      for the user's screen: PowerShell's child shares this session's stderr,
@@ -229,6 +311,8 @@ void spool_print_job(PRINT_UNIT* pu) {
   if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
     if (WIFEXITED(status) && WEXITSTATUS(status) == 127)
       tio_printf("Print job not sent: PowerShell did not start (%s)\n", psh);
+    else if (spooler != NULL)      /* 03 Dec 26 - RELEASE_1.1 430: the SPOOLER command, or the SPOOLER printer of 2.0-0 */
+      tio_printf("Print job not sent: SPOOLER %s ended with status %d\n", qspool, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
     else if (qprinter[0])
       tio_printf("Print job not sent: Windows refused it for printer %s (exit %d) - is the name right?\n",
                  qprinter, WIFEXITED(status) ? WEXITSTATUS(status) : -1);

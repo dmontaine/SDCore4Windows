@@ -746,6 +746,8 @@ if ($SdsysAsks -or $AttachAsks) {
     Write-Host ''
     $n = 0
     if ($SdsysAsks)  { $n++; Write-Host ($n.ToString() + '. the local Windows sdsys account   - administration account') }
+    # 03 Dec 26 - RELEASE_1.1 433: and SDSYS's SD Core password, asked here as SD Core for Linux's installer asks it.
+    if ($SdsysAsks)  { Write-Host ''; $n++; Write-Host ($n.ToString() + '. the SDSYS SD Core account        - ssh and remote API access') }
     if ($AttachAsks) {
         if ($SdsysAsks) { Write-Host '' }
         $n++; Write-Host ($n.ToString() + '. your SD Core account              - remote API access')
@@ -788,6 +790,47 @@ switch ($SdsysCode) {
 }
 
 # ---------------------------------------------------------------------------
+# 03 Dec 26 - RELEASE_1.1 433 (deviation record row 36, a choice, not OS): SDSYS'S SD CORE PASSWORD, the one ssh and the SD API
+# check (SCRAM, never the Windows password).  SD Core for Linux's installer asks it; Windows asked it only at SDSYS's first console
+# sign-in (LOGIN, 10089), which still asks when nobody answers here.  The 20 Sep note above ("two passwords, not three, because there
+# is no separate SD-side SDSYS credential here") predates S.256, which gave SDSYS one.  MODIFY.PASSWORD cannot set it from here
+# (only SDSYS may set another account's), so gpl.bp SDSYS_PW_SETUP does, through !CRED_SET, under the one-shot internal marker, on
+# this console: LOGIN's prompt and rule.  Enter keeps a password SDSYS has, or leaves the first sign-in to ask.  Its last line says
+# what happened, and $cred is read afterwards rather than believed.
+if ($SdsysAsks) {
+    $SdsysStep++
+    Write-Host '---------------------------------------------------------------'
+    Write-Host ("$SdsysStep of " + [Math]::Max($n, 1) + ': SD Core password for SDSYS (ssh and remote API)')
+    Write-Host '---------------------------------------------------------------'
+    Write-Host ''
+    $sdsysCred = Join-Path (Join-Path $SysDir '$cred') 'sdsys'
+    $hadCred = Test-SdCredentialSet -Path $sdsysCred
+    if ($hadCred) { Write-Wrapped -Text 'SDSYS already has an SD Core password.  Press Enter to keep it, or type a new one.' }
+    else { Write-Wrapped -Text 'For SD Core, not Windows.  Press Enter to set it at SDSYS''s first sign-in instead.' }
+    Write-Host ''
+    try {
+        . (Join-Path $PSScriptRoot 'internal-marker.ps1')
+        $marked = Set-SdInternalMarker -SdsysDir $SysDir -Writer 'finish-install'
+        try {
+            $p = Start-Process -FilePath $SdExe -ArgumentList '-internal', '-QUIET', 'RUN', 'gpl.bp', 'SDSYS_PW_SETUP' `
+                    -NoNewWindow -Wait -PassThru -ErrorAction Stop
+        }
+        finally {
+            if ($marked) { $null = Remove-SdInternalMarker -SdsysDir $SysDir }
+        }
+        $null = $p
+    }
+    catch {
+        Write-Host ('ERROR: SD Core could not be started: ' + $_.Exception.Message)
+    }
+    Write-Host ''
+    if (-not (Test-SdCredentialSet -Path $sdsysCred)) {
+        Write-Wrapped -Text 'SDSYS has no SD Core password yet.  It is asked at SDSYS''s first sign-in.'
+        Write-Host ''
+    }
+}
+
+# ---------------------------------------------------------------------------
 # 19 Sep 26 - AND THE INSTALLING USER'S OWN SD PASSWORD, RELEASE_1.1 70.
 #
 # AFTER SDSYS, because that is the order they matter in: SDSYS is how the
@@ -800,7 +843,7 @@ switch ($SdsysCode) {
 # a working password, which is the fault the sixteenth pass had to fix for SDSYS
 # precisely because a Windows password cannot be inspected that way.
 if ($AttachAsks) {
-    $AttachStep = $SdsysStep + 1
+    $AttachStep = $SdsysStep + 1     # 03 Dec 26: $SdsysStep counts both SDSYS sections (RELEASE_1.1 433)
     Write-Host '---------------------------------------------------------------'
     Write-Host ("$AttachStep of " + [Math]::Max($n, 1) + ": Password for $AttachUser" + "'s SD Core account")
     Write-Host '---------------------------------------------------------------'

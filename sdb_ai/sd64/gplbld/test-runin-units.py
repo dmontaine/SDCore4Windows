@@ -61,7 +61,7 @@ SWITCHES = ["K$SH", "K$OS.EXEC", "K$SD.ACCOUNTS", "K$NET", "K$SHARED.READ", "K$S
 EDIT_GATES = ["K$VOC.EDIT", "K$BP.EDIT", "K$DICT.EDIT"]     # 02 Dec 26 RELEASE_1.1 420: loaded by load.account.switches too (spec B1)
 # 02 Dec 26 RELEASE_1.1 424 (P2, Linux d0d859c8 / 6e549956): the usage line is 15199 (Linux 14199; 12452 stays, uncited, as Linux keeps 11447), and
 # 15198 (a status), 15200 (a name not in the account) and Windows' own 12759 (a run that could not start; 12986 is Solo's, 12818 retired) are new
-NEW_MESSAGES = [15199, 12453, 12454, 12181, 12182, 12183, 12246, 12247, 15198, 15200, 12759]
+NEW_MESSAGES = [15199, 15201, 12454, 12181, 12182, 12183, 12246, 12247, 15198, 15200, 12759]     # 3 Dec 26: 15201 (Linux 14201) for 12453
 BASIC = os.path.join(SD64, "sdsys", "gpl.bp", "basic")
 PARSERH = os.path.join(SD64, "sdsys", "syscom", "parser.h")
 KW_NEWVOC = os.path.join(SD64, "sdsys", "newvoc", "no.catalog")
@@ -475,6 +475,8 @@ def checks(src, voc_text, newvoc_names, extra=None):
     ck("R53b the two names are resolved after the VOC trigger refusal and before the own-words check; the data file's trigger is refused (12566) "
        "before it is read; a name not there is 15200; the names are tried as typed, lower, upper",
        None not in (rg, vg_ret, ow) and vg_ret < rg < ow and 0 <= t_open < t_trig < t_read and "sysmsg(12566, ri.f1[1, 40], ri.acct)" in rnt
+       # 3 Dec 26 (Linux 34aa8ba1): a data part or dictionary outside the account is refused (12567) BEFORE it is opened
+       and 0 <= rnt.find("if not(kernel(K$PATH.IN, acc.rec : @fm : ri.dp)) then") < t_open and "sysmsg(12567, ri.f1[1, 40], ri.acct)" in rnt
        and "sysmsg(15200, ri.n2[1, 40], ri.n1[1, 40], ri.acct)" in rnt and rnt.count("ri.n1 : @fm : downcase(ri.n1) : @fm : upcase(ri.n1)") == 1
        and rnt.count("ri.n2 : @fm : downcase(ri.n2) : @fm : upcase(ri.n2)") == 1, "resolve %s return %s own %s; open %d trigger %d read %d" % (rg, vg_ret, ow, t_open, t_trig, t_read))
     gc = first(run, "if ri.file.ok then gosub ri.account.checks")
@@ -673,6 +675,7 @@ MUTANTS += [
 M_R253 = len(MUTANTS)
 MUTANTS += [
     ("debug is run in this session again", "cproc", "   if ri.cmd = 'debug' or ri.cmd = 'run' then\n      gosub ri.debug\n      return\n   end\n", ""),
+    ("a data part outside the account is opened", "cproc", "   if not(kernel(K$PATH.IN, acc.rec : @fm : ri.dp)) then\n", "   if 0 then\n"),
     ("the data file's trigger is not asked before the name is read", "cproc", "      if fileinfo(ri.rd.f, FL$TRIGGER) # '' then\n         close ri.rd.f\n", "      if 0 then\n         close ri.rd.f\n"),
     ("the names are resolved before the VOC trigger is asked", "cproc",
      "   gosub ri.voc.trigger\n   if ri.why # '' then\n      display sysmsg(12566, 'voc'", "   gosub ri.resolve.names\n   gosub ri.voc.trigger\n   if ri.why # '' then\n      display sysmsg(12566, 'voc'"),

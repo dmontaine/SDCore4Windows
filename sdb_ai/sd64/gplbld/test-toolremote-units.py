@@ -121,7 +121,7 @@ def checks(raw):
     # its words carry 10136 (the listener moved, SD not restarted) $tk_restart's box asks.  The terminal is never given to it.  Linux restarts a socket unit.
     ck("RM6", "A and S choose, never type (S.244 (1)): A is one form with the door a choice of on, local or off STARTING ON OFF, checked against those words before the sentence, "
        "which always carries no.restart; when the verb answered 10136, $tk_restart's box asks Restart or Not now (RELEASE_1.1 382); S picks on or off from a list starting on off; (S.314) turning a door on is Run in its box, no word typed "
-       "(nothing in do.api or do.ssh names typed), and the box says what on opens: every address and other computers for the API, other computers for ssh; A's box says a restart ends every session; BOTH run through the routine and neither gives the terminal to the verb",
+       "(nothing in do.api or do.ssh names typed), and the box says what on opens: every address and other computers for the API, other computers for ssh; A's box says nothing is restarted and no session ends (RELEASE_1.1 431); BOTH run through the routine and neither gives the terminal to the verb",
        "screen ask" not in da and "screen ask" not in ds and "screen pick" not in da
        and "spec<-1> = 'door' : @vm : 'API' : @vm : '' : @vm : '' : @vm : 2 : @vm : '' : @vm : 'on' : @sm : 'local' : @sm : 'off'" in da
        and "'Restart SD if needed'" not in da
@@ -134,7 +134,9 @@ def checks(raw):
        and re.search(r"case aw = 'on'\s*\n\s*el<-1> = 'SD listens on port 4247 on EVERY address and the firewall is opened for it: other computers may connect", da) is not None
        and re.search(r"if sw = 'on' then\s*\n\s*el<-1> = 'The firewall rule for the ssh server lets other computers on the network connect", ds) is not None
        and 0 < da.find("call $tk_form('close'") < da.find("if aw # 'on'") < da.find("sent = ") and 0 < ds.find("if pk < 1") < ds.find("sent = ")
-       and "other computers may connect to the API" in da and "firewall" in ds and "ends every session" in da   # 17 Nov 26 (audit round 1, P-3477): Linux's words
+       and "other computers may connect to the API" in da and "firewall" in ds   # 17 Nov 26 (audit round 1, P-3477): Linux's words
+       # 03 Dec 26 - RELEASE_1.1 431: REMOTE.API moves the listener with no restart, so A's box says no session ends (it said a restart ends every one)
+       and "Nothing is restarted and no session ends." in da and "ends every session" not in da
        and da.count("gosub confirm.and.run") == 1 and "confirm.and.hand.over" not in da
        and ds.count("gosub confirm.and.run") == 1 and "gosub confirm.and.hand.over" not in ds, da[:200])
     dx = block(pg, "do.delete")
@@ -251,9 +253,10 @@ MUTANTS = [
     ("A never offers the restart box (RELEASE_1.1 382)", "RM6", sub("page", "         call $tk_restart(ctx, why, rres, rmsg)\n", "")),
     ("a failed restart leaves the page closed (RELEASE_1.1 382)", "RM6", sub("page", "         if rres = 'failed' then gosub take.screen", "         if 0 then null")),
     ("A types its word again", "RM6", sub("page", "   aw = fv<1>\n", "   screen ask 'REMOTE.API: on, local or off' width 8 value '' title 'The API door' returning aw else return\n")),
-    ("A gives the terminal to the verb again", "RM6", sub("page", "which ends every session.'\n   gosub confirm.and.run",
-                                                           "which ends every session.'\n   gosub confirm.and.hand.over")),
-    ("A no longer says a restart ends every session", "RM6", sub("page", "whether to restart SD now, which ends every session.'", "whether to restart SD now.'")),
+    # 03 Dec 26 - RELEASE_1.1 431: re-aimed at A's new last line (no restart, no session ends)
+    ("A gives the terminal to the verb again", "RM6", sub("page", "(RELEASE_1.1 431)\n   gosub confirm.and.run",
+                                                           "(RELEASE_1.1 431)\n   gosub confirm.and.hand.over")),
+    ("A no longer says no session ends", "RM6", sub("page", "Nothing is restarted and no session ends.'", "Nothing is restarted.'")),
     # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): the mutants that took the word open away now bring it back, and the box's words are held instead
     ("API on wants open typed again", "RM6", sub("page", "      case aw = 'on'\n", "      case aw = 'on'\n         typed = 'open'\n")),
     ("ssh on wants open typed again", "RM6", sub("page", "   if sw = 'on' then\n", "   if sw = 'on' then\n      typed = 'open'\n")),

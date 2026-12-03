@@ -17,6 +17,7 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
+ * 03 Dec 26 Windows port - RELEASE_1.1 431: K_API_LISTEN (89), the running SD's API listener (sdwind reopens it).
  * 02 Dec 26 Windows port - RELEASE_1.1 424 (P2): K_RUNIN_DEBUG 'O' names the command (run or debug) and takes record ids for the file
  *           and the program; 'X' answers the child's exit code.
  * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): phantom_account_import() and K_PHANTOM_ACCOUNT (87): a phantom enters the account
@@ -2118,6 +2119,30 @@ void op_kernel() {
           snprintf(msg, sizeof(msg), "OK\xFE%d", n);
           k_put_c_string(msg, &result);
         }
+      }
+      break;
+
+    /* 03 Dec 26 Windows port - RELEASE_1.1 431 (deviation record row 21, a choice, not OS).  K_API_LISTEN: "ON", "LOCAL" or "OFF" puts
+       the API listener the running SD uses into the shared segment; sdwind compares it on every pass of its loop (at most a tick,
+       ten seconds) and reopens its socket, so REMOTE.API takes effect without a restart and no session ends - as Linux's restart
+       of its socket unit does.  Only the administrator's REMOTEAPI ($internal, the flag).  1 done, 0 refused or not a word. */
+    case K_API_LISTEN:
+      {
+        char w[16];
+
+        result.data.value = 0;
+        if (!(process.program.flags & HDR_INTERNAL) || !MY_ADMIN() || (k_get_c_string(descr, w, sizeof(w) - 1) < 1))
+          break;
+        if (!strcmp(w, "OFF")) {
+          sysseg->api_local = 0;
+          sysseg->api_port = 0;
+        } else if (!strcmp(w, "ON") || !strcmp(w, "LOCAL")) {
+          sysseg->api_local = (w[0] == 'L') ? 1 : 0;
+          sysseg->api_port = SD_API_PORT;
+        } else {
+          break;
+        }
+        result.data.value = 1;
       }
       break;
 

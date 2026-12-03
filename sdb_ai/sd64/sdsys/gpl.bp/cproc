@@ -3354,7 +3354,7 @@ int.runin:
          ri.n.names = 2
    end case
    if ri.n.names = 0 then
-      display sysmsg(12453, ri.cmd[1, 40])   ;* %1 is not a command run.in runs
+      display sysmsg(15201, ri.cmd[1, 40])   ;* %1 is not a command run.in runs (3 Dec 26: Linux 14201, the list with run; 12453 stays)
       void kernel(K$AUDIT, 'run.in refused account=' : ri.acct[1, 40] : ' reason=command not on the list')
       unwinding = 2
       return
@@ -3681,6 +3681,12 @@ ri.resolve.names:
    ri.dp = (if ri.cmd = 'compile.dict' then ri.vr<3> else ri.vr<2>)
    if ri.dp[1, 1] = '@' then ri.dp = parse.pathname.tokens(ri.dp)
    if not(ri.dp[1, 1] = '\' or ri.dp[1, 1] = '/' or ri.dp[2, 1] = ':') then ri.dp = acc.rec : @ds : ri.dp
+*  3 Dec 26 (as Linux 34aa8ba1, found there): a data part or dictionary outside the account is refused BEFORE it is opened - the stock voc's
+*  dictionary is SDSYS's voc.dic, which "run.in <acct> compile.dict voc <item>" opened here with the flag on.  12567 (Linux 14174).
+   if not(kernel(K$PATH.IN, acc.rec : @fm : ri.dp)) then
+      ri.why = sysmsg(12567, ri.f1[1, 40], ri.acct)   ;* run.in: %1 in account %2 names a path outside the account; nothing was run
+      return
+   end
    ri.f2 = ''
    openpath ri.dp to ri.rd.f then
       if fileinfo(ri.rd.f, FL$TRIGGER) # '' then

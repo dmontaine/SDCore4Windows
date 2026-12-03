@@ -1,0 +1,91 @@
+* SDSYS_PW_SETUP
+* The installer's step for SDSYS's SD Core password (the one ssh and the SD API check), in finish-install.ps1's window.
+* Copyright (c) Donald Montaine
+*
+* This program is free software; you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation; either version 3, or (at your option)
+* any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+*
+* START-HISTORY:
+* 03 Dec 26 Windows port - written.  RELEASE_1.1 433 (deviation record row 36, a choice, not OS): SD Core for Linux's installer asks
+*           SDSYS's SD password; Windows asked it only at SDSYS's first console sign-in (LOGIN, 10089).  finish-install.ps1 now asks
+*           it too, through this program, after the SDSYS Windows password.  LOGIN's first-sign-in ask stays for an install where
+*           nobody was at the window (an unattended one) and for an Enter here.
+* END-HISTORY
+*
+* START-DESCRIPTION:
+*
+*   sd -internal RUN gpl.bp SDSYS_PW_SETUP        (finish-install.ps1 only, elevated, on the installer's console)
+*
+*   The prompt is LOGIN's (10090-10094) and so is the rule (!PW_COMPLEX, 10920, three tries).  Enter on the first line changes
+*   nothing: a password SDSYS already has is kept, and with none LOGIN asks at the first sign-in, as before.  !CRED_SET writes
+*   it, the same routine LOGIN and MODIFY.PASSWORD use; nothing here holds or prints the password.  The last line says what
+*   happened, one of: "SDSYS PASSWORD: SET", "SDSYS PASSWORD: KEPT", "SDSYS PASSWORD: NOT SET (asked at first sign-in)",
+*   "SDSYS PASSWORD: FAILED".
+*
+* END-DESCRIPTION
+*
+* START-CODE
+
+$internal
+program sdsys_pw_setup
+
+$include int$keys.h
+$include keys.h
+
+deffun pw_complex(pw) calling '!pw_complex'
+
+   had = @false
+   openpath @sdsys:@ds:'$cred' to cred.f then
+      read cred.rec from cred.f, 'sdsys' then
+         if cred.rec<CRED$STOREDKEY> # '' then had = @true
+      end
+      close cred.f
+   end
+
+   max.tries = 3
+   tries = 0
+   loop
+      tries += 1
+      display sysmsg(10090) :  ;* New password:
+      input pw1 HIDDEN
+      display
+      if pw1 = '' then
+         if had then display 'SDSYS PASSWORD: KEPT' else display 'SDSYS PASSWORD: NOT SET (asked at first sign-in)'
+         stop
+      end
+      if not(pw_complex(pw1)) then
+         display sysmsg(10920)  ;* A password needs at least 8 characters...
+         display sysmsg(10921, tries, max.tries) ;* That was attempt %1 of %2
+      end else
+         display sysmsg(10091) :  ;* Repeat new password:
+         input pw2 HIDDEN
+         display
+         if pw1 = pw2 then
+            acct = 'sdsys'
+            ok = @false
+            call !CRED_SET(acct, pw1, ok)
+            pw1 = '' ; pw2 = ''
+            if ok then
+               display sysmsg(10093, 'SDSYS') ;* Password set for account %1
+               display 'SDSYS PASSWORD: SET'
+               stop
+            end
+            display sysmsg(10094, status()) ;* Unable to set the password, status %1
+            display 'SDSYS PASSWORD: FAILED'
+            stop
+         end
+         display sysmsg(10092, tries, max.tries) ;* The passwords do not match.  That was attempt %1 of %2.
+      end
+   until tries >= max.tries
+   repeat
+   if had then display 'SDSYS PASSWORD: KEPT' else display 'SDSYS PASSWORD: NOT SET (asked at first sign-in)'
+end
+
+* END-CODE

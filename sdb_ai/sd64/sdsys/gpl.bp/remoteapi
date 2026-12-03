@@ -18,6 +18,9 @@
 *
 *
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 431 (deviation record row 21): the change reaches the running SD (K$API.LISTEN; sdwind reopens the
+*           listener within a tick) and nothing is restarted, as on Linux.  The restart question and run.restart below are no longer
+*           reached; RESTART and NO.RESTART are accepted and change nothing.
 * 19 Nov 26 Windows port - RELEASE_1.1 361: run.restart takes restart-sd.ps1's lines (ps_script_out) and shows them when it exits non-zero;
 *           -Detach now waits for the task's result, so a restart that did not happen says so instead of "ran (status 0)".
 * 18 Nov 26 Windows port - RELEASE_1.1 340: the restart is restart-sd.ps1 -Detach, a one-shot SYSTEM task, not a child of this session.
@@ -233,6 +236,13 @@ $include err.h
    if not(port.moved) then
       stop
    end
+
+*  03 Dec 26 Windows port - RELEASE_1.1 431 (deviation record row 21, a choice, not OS): NO RESTART ANY MORE.  The running SD is told the new
+*  listener (K$API.LISTEN) and sdwind reopens it within a tick; nobody's session ends, as on Linux, where REMOTE.API restarts only its socket
+*  unit.  RESTART and NO.RESTART are still accepted above (tool.remote gives one) and change nothing.  Only if the kernel refuses (it should
+*  not: this is the administrator's $internal verb) is the old way kept: the change waits for SD's next start (10136), never a restart.
+   if kernel(K$API.LISTEN, action) then stop
+   stop sysmsg(10136)  ;* Not restarted - it takes effect when SD is next started
 
 *  ***THE PROMPT SAYS WHICH ANSWER ENTER GIVES, AND ENTER GIVES IT.***  Owner's
 *  rule, 30 Aug 2026: "scripts need to indicate which is the default using

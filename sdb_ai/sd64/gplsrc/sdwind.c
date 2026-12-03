@@ -17,6 +17,8 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
+ * 03 Dec 26 Windows port - RELEASE_1.1 431: the listener follows the segment's api_port / api_local (K_API_LISTEN, from REMOTE.API) on
+ *           the next pass of the loop, so a change needs no restart.
  * 15 Nov 26 Windows port - RELEASE_1.1 317: with APILOCAL=1 the API listener binds 127.0.0.1 only, as Linux's LOCAL; it was every
  *           interface with the firewall restricting it, which made Windows ask whether to let sdwind through.
  * 13 Nov 26 Windows port - from Linux 12615e80 (W.11 F1, RELEASE_1.1 249): this daemon runs as LocalSystem, so it
@@ -110,6 +112,8 @@ bool terminate = FALSE;
    times; gplbld/stage.py's SD_CONF carries the record of why, and it is the
    one place to change it. */
 static int api_listener = -1;
+static int api_open_port = 0;      /* 03 Dec 26 - RELEASE_1.1 431: what api_listener was opened for, to see a change */
+static bool api_open_local = FALSE;
 
 /* 13 Nov 26 Windows port - from Linux 12615e80 (W.11 F1, RELEASE_1.1 249): the system directory, NOT from the shared
    segment, which every member of sdusers can write: this daemon runs as LocalSystem, so a segment that named another
@@ -233,6 +237,8 @@ int main() {
      API connection rather than once every five minutes.  With APIPORT unset
      there is no descriptor to watch and select() is just the old sleep.    */
   api_listener = open_api_listener((int)sysseg->api_port, sysseg->api_local != 0);
+  api_open_port = (int)sysseg->api_port;
+  api_open_local = (sysseg->api_local != 0);
 
   next_tick = time(NULL) + TICK_SECONDS;
 
@@ -241,6 +247,19 @@ int main() {
     struct timeval tv;
     long wait_secs;
     int nfds;
+
+    /* 03 Dec 26 Windows port - RELEASE_1.1 431 (deviation record row 21, a choice, not OS): REMOTE.API ON / LOCAL / OFF changes the
+       segment's api_port / api_local through K_API_LISTEN, and the listener follows here, on the next pass (a tick at most): the old
+       socket is closed and the new one opened, and no session ends.  It was opened once, at start, so the change needed SD restarted -
+       every session ended - where Linux restarts only its socket unit.  An open that fails is logged by open_api_listener and leaves
+       no listener, as at start; the next change tries again. */
+    if (((int)sysseg->api_port != api_open_port) || ((sysseg->api_local != 0) != api_open_local)) {
+      if (api_listener >= 0)
+        close(api_listener);
+      api_open_port = (int)sysseg->api_port;
+      api_open_local = (sysseg->api_local != 0);
+      api_listener = open_api_listener(api_open_port, api_open_local);
+    }
 
     wait_secs = (long)(next_tick - time(NULL));
     if (wait_secs < 0)

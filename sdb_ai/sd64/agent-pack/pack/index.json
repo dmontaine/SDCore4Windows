@@ -5241,35 +5241,35 @@
 "part": "reference/messages.md",
 "since": "-",
 "tier": "reference",
-"words": 7
+"words": 8
 },
 "msg:10091": {
 "kind": "message",
 "part": "reference/messages.md",
 "since": "-",
 "tier": "reference",
-"words": 8
+"words": 9
 },
 "msg:10092": {
 "kind": "message",
 "part": "reference/messages.md",
 "since": "-",
 "tier": "reference",
-"words": 16
+"words": 17
 },
 "msg:10093": {
 "kind": "message",
 "part": "reference/messages.md",
 "since": "-",
 "tier": "reference",
-"words": 10
+"words": 11
 },
 "msg:10094": {
 "kind": "message",
 "part": "reference/messages.md",
 "since": "-",
 "tier": "reference",
-"words": 12
+"words": 13
 },
 "msg:10095": {
 "kind": "message",
@@ -5990,14 +5990,14 @@
 "part": "reference/messages.md",
 "since": "-",
 "tier": "reference",
-"words": 28
+"words": 29
 },
 "msg:10921": {
 "kind": "message",
 "part": "reference/messages.md",
 "since": "-",
 "tier": "reference",
-"words": 13
+"words": 14
 },
 "msg:1100": {
 "kind": "message",
@@ -9049,7 +9049,7 @@
 "part": "reference/messages.md",
 "since": "-",
 "tier": "reference",
-"words": 21
+"words": 18
 },
 "msg:12454": {
 "kind": "message",
@@ -14237,6 +14237,13 @@
 "since": "-",
 "tier": "reference",
 "words": 17
+},
+"msg:15201": {
+"kind": "message",
+"part": "reference/messages.md",
+"since": "-",
+"tier": "reference",
+"words": 22
 },
 "msg:15995": {
 "kind": "message",
@@ -25667,7 +25674,7 @@
 "part": "reference/system-keys.md",
 "since": "-",
 "tier": "reference",
-"words": 1900
+"words": 1926
 },
 "sys:ikeys:lgn$": {
 "kind": "sys.keys",
@@ -28782,7 +28789,7 @@
 "part": "reference/tcl-verbs.md",
 "since": "W1.0-0",
 "tier": "reference",
-"words": 46
+"words": 43
 },
 "tcl:remote.sdsys": {
 "kind": "tcl.verb",
@@ -29454,7 +29461,7 @@
 "part": "reference/tcl-verbs.md",
 "since": "WC2.0-0",
 "tier": "reference",
-"words": 117
+"words": 108
 },
 "tcl:tool.sessions": {
 "kind": "tcl.verb",

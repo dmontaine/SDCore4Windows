@@ -2,6 +2,19 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   FOUR BEHAVIOURS NOW MATCH SD CORE FOR LINUX.
+
+             What        - SPOOLER in sd.conf is the print command a job is handed to, with Linux's arguments
+                           (-n copies, -d printer, -t banner, -o options).  Empty is still the Windows default printer,
+                           and a value that is no command is still a printer name, so a 2.0-0 setting keeps working.
+                         - remote.api on, local and off take effect within ten seconds with no restart: nobody's
+                           session ends.
+                         - The installer asks SDSYS's SD Core password (the one ssh and the SD API check) after
+                           its Windows password.  Enter leaves it to be asked at SDSYS's first sign-in, as before.
+                         - Uninstalling with "keep the configuration" keeps the remote API setting and the TLS
+                           certificate (the sd-tls folder) with sd.conf, and deleting the configuration removes both.
+             Why         - Each was a difference from SD Core for Linux that Windows did not need.
+
 2 Dec 26   THE ADMINISTRATOR CAN RUN A PROGRAM AS ANOTHER ACCOUNT: run.in <account> run <file> <program>.
 
              What        - The program runs in a separate process as the account's own Windows user (for a group

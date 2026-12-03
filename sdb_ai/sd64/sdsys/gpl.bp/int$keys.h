@@ -18,6 +18,7 @@
   	  * 
   	  * 
 	  * START-HISTORY:
+	  * 03 Dec 26 Windows port - RELEASE_1.1 431: K$API.LISTEN (89), Windows only.
 	  * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): K$PHANTOM.ACCOUNT (87), Windows only.
 	  * 21 Nov 26 Windows port - RELEASE_1.1 379 (Linux sd-elevate cred-own): K$CRED.OWN (86), Windows only.
 	  * 18 Nov 26 Windows port - RELEASE_1.1 339 (Linux S.267): K$SDSYS.LOCAL (175).
@@ -289,6 +290,7 @@
       $define K$CRED.OWN        86      ;* the session's OWN SD password via the SD service: 'query', 'verify', 'set' (RELEASE_1.1 379)
       $define K$PHANTOM.ACCOUNT 87      ;* a phantom's parent's account at its start, '' otherwise; $internal only (02 Dec 26, RELEASE_1.1 424)
       $define K$ACCOUNT.OWNER   88      ;* winpath<FM>user: SDSYS-owned files there become the user's; 'OK'<FM>n | 'ER'<FM>why (RELEASE_1.1 422)
+      $define K$API.LISTEN      89      ;* 'ON' | 'LOCAL' | 'OFF': the running SD's API listener, reopened by sdwind; 1 or 0 (03 Dec 26, RELEASE_1.1 431)
       * 13 Oct 26 dm (Linux 7ff476f) - The terminal's own size: kernel(K$WINSIZE, '') answers width, a field mark, height as the kernel last
       *   read them from the tty (start-up and every SIGWINCH), or null when it could not.  Must match gplsrc/keys.h.
       $define K$WINSIZE          92      ;* The terminal's size from the tty
