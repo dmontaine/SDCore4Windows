@@ -18621,10 +18621,10 @@ Use file '%1' (y/<n>)?
 cited by: `deletef`
 
 ### msg:6132
-> kind=message tier=reference since=- src=sdsys/messages/6132:1#619d35bf
+> kind=message tier=reference since=- src=sdsys/messages/6132:1#ff4f9fce
 
 ```
-Cannot delete system file %1
+Cannot delete %1: the account needs it, so it is deleted only with the account
 ```
 
 cited by: `deletef`

@@ -1,1 +1,1 @@
-Cannot delete system file %1
+Cannot delete %1: the account needs it, so it is deleted only with the account

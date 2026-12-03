@@ -18,6 +18,8 @@
 * 
 * 
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 457 (the owner, Windows first): BP, BP.OUT, $HOLD and $SAVEDLISTS, data and dictionary, are
+*           refused like VOC (check.essential: by name or by where the entry points); 6132 says the account needs it.
 * 8 Nov 26 Windows port - from Linux 7c910a16 (S.169): a refused delete.file no longer says 0 was deleted.
 * 8 Nov 26 Windows port - from Linux d241df26 (S.87): multifiles are gone.  DELETE.FILE name,part is no longer a form (a comma after the name is an unexpected token, 2018), the question "Delete all data components of multifile?" (6133, with its C answer) and the removal of an emptied multifile directory (6137) are gone, and only the first value of field 2 is looked at.  6134 goes too.
 * 8 Nov 26 Windows port - from Linux e150c47e (S.87 batch 8): OPTION NO.SEL.LIST.QUERY is gone; the question "Use active select list?" is skipped by NO.QUERY alone.
@@ -293,6 +295,18 @@ delete.upcased.file:
    locate upcase(file.name) in banned.files<1,1> setting pos then
       @system.return.code = -ER$VNF
       stop sysmsg(6132, file.name) ;* Cannot delete system file xx
+   end
+
+* 03 Dec 26 Windows port - RELEASE_1.1 457 (the owner, 3 Dec 2026: "The files essential to an accounts operation (BP included)
+*   should can not be deleted unless the whole account is deleted"; the list he chose: BP, BP.OUT, $HOLD, $SAVEDLISTS and their
+*   dictionaries).  Judged by WHERE the entry points as well as by its name, so a second VOC name for bp is refused too: a data or
+*   dictionary path that is the account's own bp, bp.out, $hold or $svlists (relative, or in this account's directory), with or
+*   without .dic.  The whole delete is refused, DATA and DICT alike, before anything is touched.
+   ess.why = ''
+   gosub check.essential
+   if ess.why # '' then
+      @system.return.code = -ER$VNF
+      stop sysmsg(6132, file.name) ;* Cannot delete xx: the account needs it
    end
 
    dummy = ospath("", os$flush.cache)
@@ -660,6 +674,40 @@ edit.check.path:
    ef.kind = kernel(K$EDIT.KIND, ef.path)
    @system.return.code = -ER$PERM
    stop edit_msg(ef.kind) ;* 12410 VOC, 12411 dictionary, 12412 program file, 12518 shared record, 12519 shared structure
+
+* 03 Dec 26 - RELEASE_1.1 457: is file.name (voc.rec) one of the account's essential files?  ess.why is set when it is: by its
+*   VOC name, or by a data or dictionary path that is the account's own bp, bp.out, $hold or $svlists, with or without .dic,
+*   written relative or as a path in this account's directory.  Paths are compared with / as \ and no trailing \, in lower case.
+check.essential:
+   ess.names = 'BP':@vm:'BP.OUT':@vm:'$HOLD':@vm:'$SAVEDLISTS'
+   ess.os = 'bp':@vm:'bp.out':@vm:'$hold':@vm:'$svlists':@vm:'bp.dic':@vm:'bp.out.dic':@vm:'$hold.dic':@vm:'$svlists.dic'
+   locate upcase(file.name) in ess.names<1,1> setting pos then
+      ess.why = 'name'
+      return
+   end
+   ess.home = downcase(change(@path, '/', '\'))
+   loop while len(ess.home) > 3 and ess.home[1] = '\' do ess.home = ess.home[1, len(ess.home) - 1] repeat
+   ess.paths = voc.rec<2,1> : @vm : voc.rec<3,1>
+   for ess.i = 1 to 2
+      ess.p = downcase(change(trim(ess.paths<1,ess.i>), '/', '\'))
+      loop while len(ess.p) > 3 and ess.p[1] = '\' do ess.p = ess.p[1, len(ess.p) - 1] repeat
+      ess.last = ''
+      ess.n = dcount(ess.p, '\')
+      if ess.n = 1 then
+         ess.last = ess.p                                     ;* relative: in this account
+      end else
+         if ess.n > 1 then
+            if field(ess.p, '\', 1, ess.n - 1) = ess.home then ess.last = field(ess.p, '\', ess.n)
+         end
+      end
+      if ess.last # '' then
+         locate ess.last in ess.os<1,1> setting pos then
+            ess.why = 'path ' : ess.p
+            return
+         end
+      end
+   next ess.i
+   return
 
    * Avoid compiler warnings
    dummy = dummy

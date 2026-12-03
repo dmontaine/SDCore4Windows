@@ -2,6 +2,13 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   AN ACCOUNT'S OWN FILES CANNOT BE DELETED WITH DELETE.FILE.
+
+             What        - DELETE.FILE refuses BP, BP.OUT, $HOLD and $SAVEDLISTS, data or dictionary, as it already
+                           refused VOC, whatever VOC name points at them: "Cannot delete xx: the account needs it, so it
+                           is deleted only with the account".  delete.account still removes them with the account.
+             Why         - Every account needs them to work (owner, 3 Dec 2026).
+
 3 Dec 26   SDSYS'S UNDO FILES ARE READABLE BY SDSYS ALONE, NOT BY EVERY WINDOWS ADMINISTRATOR.
 
              What        - The undo files the master files page, tool.bulk and copy.to.account keep in SDSYS's account
