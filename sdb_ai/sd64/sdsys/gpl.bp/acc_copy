@@ -3,6 +3,7 @@
 * Copyright (c) Donald Montaine
 *
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 435 (owner, 3 Dec 2026): keep.old makes &entries.undo& SYSTEM's and Administrators' alone first ($tk_lockundo).
 * 03 Dec 26 Windows port - RELEASE_1.1 421: the file and the program are record ids in any case (idword), as run.in takes them now; an
 *              upper-case program name was refused (verify-accountwork w1206, T2).  Linux's acc_copy has the same test (told by mail).
 * 02 Dec 26 Windows port - RELEASE_1.1 421, from Linux e1cddbb0 (S.320), carried: a path is absolute when it is a drive letter or either separator
@@ -326,6 +327,13 @@ keep.old:
          why = 'the undo file ' : UNDOF : ' cannot be made, so nothing was replaced'
          return
       end
+   end
+*  03 Dec 26 (RELEASE_1.1 435): it is in SDSYS, so SYSTEM's and Administrators' alone before a record of another account goes into it
+   call $tk_lockundo(uf, UNDOF, ulk, ulw)
+   if not(ulk) then
+      close uf
+      why = ulw
+      return
    end
    clearfile uf
    uhdr = 'entries-undo' : @fm : date() : @fm : time() : @fm : @logname : @fm : 'copy.to.account ' : facc : ' ' : fname : ' ' : id : ' ' : tacc : ' replace' : @fm : 1 : @fm : 'done'

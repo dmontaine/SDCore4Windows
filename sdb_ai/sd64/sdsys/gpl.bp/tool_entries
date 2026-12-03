@@ -4,6 +4,7 @@
 * it and/or modify it under the terms of the GNU General Public License, version 3 or later.
 *
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 435 (owner, 3 Dec 2026): check.undo makes &entries.undo& SYSTEM's and Administrators' alone ($tk_lockundo).
 * 02 Dec 26 Windows port - RELEASE_1.1 421, from Linux e1cddbb0 (S.320): T (copy to another account), carried; the box title is 15197 (Linux 14197
 *              + 1000).  B4 after the IDE stays Windows' !acct_owner (294947b4), in place of Linux's !acc_own.
 * 2 Dec 26 dm  S.320 (account-work-spec B3, Windows leading; owner, 2 Dec 2026: "Yes the ability to copy between accounts needs to be added"): T copies the record under
@@ -2306,6 +2307,7 @@ check.undo:
    uck = 0
    ucw = ''
    call $tk_ownfile(uf, UNDOF, uck, ucw)
+   if uck then call $tk_lockundo(uf, UNDOF, uck, ucw)           ;* 03 Dec 26 (RELEASE_1.1 435): in SDSYS, SYSTEM and Administrators only
    return
 
 undo.file:

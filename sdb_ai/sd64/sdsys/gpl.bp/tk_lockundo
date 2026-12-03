@@ -1,0 +1,79 @@
+* TK_LOCKUNDO
+* The full-screen toolkit, shared base: an undo file in SDSYS's own account is SDSYS's alone (RELEASE_1.1 435)
+* Copyright (c) 2026, SD Core for Windows.  This program is free software; you can redistribute
+* it and/or modify it under the terms of the GNU General Public License, version 3 or later.
+*
+* START-HISTORY:
+* 03 Dec 26 Windows port - new (RELEASE_1.1 435, the owner 3 Dec 2026: "Yes, lock them").  test-sysdirlock L7 found SDSYS's &entries.undo&
+*           on the installed tree with sdsys's inherited ACL, sdusers (RX): every SD user could read the records copy.to.account, the master
+*           files page's global change and a bulk update keep there from other accounts.  Linux has the same exposure (mail T1845; 0755 tree,
+*           umask 022) and builds the same rule.
+* END-HISTORY
+*
+* START-DESCRIPTION:
+*
+*   call $tk_lockundo(fv, name, ok, why)
+*
+*     fv     the undo file, open (&entries.undo&, &bulk.undo&)
+*     name   the VOC name it was opened by, for the sentence
+*     ok     returned: 1 when the file may be written, else 0
+*     why    returned: null when ok; else the sentence that says why not
+*
+*   A file standing directly in SDSYS's own directory has its data directory and its dictionary (name.dic) given SYSTEM and
+*   Administrators only, inheritance removed (secure-sysdirs.ps1 -AdminOnly's ACEs, by SID).  SDSYS's session is elevated, so it keeps
+*   its access through Administrators.  It is done on every use, not only when the file is made, so a file an earlier release left open
+*   is closed the first time it is used.  A file in any other account is left alone: that account's own ACL already keeps it.
+*   If icacls cannot be shown to have done it, ok is 0 and the page writes nothing: records are never kept where every user can read them.
+*
+* END-DESCRIPTION
+*
+* START-CODE
+$internal
+subroutine tk_lockundo(fv, name, ok, why)
+$catalog $tk_lockundo
+$include keys.h
+$include int$keys.h
+   ok = 0
+   why = ''
+   lup = fileinfo(fv, FL$PATH)
+   lwp = kernel(K$WINPATH, lup)
+   lws = kernel(K$WINPATH, @sdsys)
+   if lws = '' then lws = @sdsys
+   lwp = change(lwp, '/', '\')
+   lws = change(lws, '/', '\')
+   loop while len(lws) > 3 and lws[1] = '\' do lws = lws[1, len(lws) - 1] repeat
+   if lup = '' or lwp = '' then
+      why = 'the undo file ' : name : ' has no path, so nothing was written'
+      return
+   end
+   lwd = field(lwp, '\', 1, dcount(lwp, '\') - 1)          ;* the directory it stands in
+   if downcase(lwd) # downcase(lws) then
+      ok = 1                                                ;* not SDSYS's own: the account's ACL keeps it
+      return
+   end
+   if index(lwp, "'", 1) then
+      why = 'the undo file ' : name : ' has a quote in its path, so it was not locked and nothing was written'
+      return
+   end
+   lps = "$e = 0; foreach ($p in @('" : lwp : "', '" : lwp : ".dic')) { if (Test-Path -LiteralPath $p) { "
+   lps := "$o = (& icacls.exe $p /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' 2>&1 | Out-String); "
+   lps := "if (($LASTEXITCODE -ne 0) -or ($o -match 'Access is denied') -or ($o -match 'Failed processing [1-9]')) { $e = 1; Write-Output ('UNDO NOT LOCKED: ' + $p) } "
+   lps := "else { Write-Output ('UNDO LOCKED: ' + $p) } } else { $e = 1; Write-Output ('UNDO NOT LOCKED: ' + $p + ' is missing') } }; exit $e"
+   os.execute lps capturing lout
+   lerr = os.error()
+   lout = convert(char(13), '', lout)
+   ldone = 0 ; lbad = 0
+   lnl = dcount(lout, @fm)
+   for li = 1 to lnl
+      ll = lout<li>
+      if ll[1, 13] = 'UNDO LOCKED: ' then ldone += 1
+      if ll[1, 17] = 'UNDO NOT LOCKED: ' then lbad += 1
+   next li
+   if lerr = 0 and ldone = 2 and lbad = 0 then
+      ok = 1
+      return
+   end
+   why = 'the undo file ' : name : ' could not be made SDSYS' : "'" : 's alone (icacls), so nothing was written'
+   return
+end
+* END-CODE
