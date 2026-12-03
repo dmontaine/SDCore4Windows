@@ -364,14 +364,16 @@ plain:
    end
    return
 
-* 03 Dec 26 (RELEASE_1.1 421): a record id as run.in takes it for a file or a program - letters of either case, digits and . _ - $ % # & + = ,
-*   (win32runin.h runin_id_word, Linux sd-elevate's set), a letter or digit first, up to 64.  Out: wok.
+* 03 Dec 26 (RELEASE_1.1 421): a record id as run.in takes it for a file or a program - letters of either case, digits and . _ - $ % # & + =
+*   (win32runin.h runin_id_word, Linux sd-elevate's set, LESS the comma), a letter or digit first, up to 64.  Out: wok.
+*   No comma (Fable's review, 3 Dec): the compile is "basic <file> <id> no.catalog", and the parser splits a token at a comma, so A,B would be
+*   copied and then records A and B compiled, never A,B.
 idword:
    wok = (w # '' and len(w) <= 64)
    if wok then wok = (index('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', w[1, 1], 1) > 0)
    if wok then
       for ci = 2 to len(w)
-         if not(index('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-$%#&+=,', w[ci, 1], 1)) then wok = 0
+         if not(index('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-$%#&+=', w[ci, 1], 1)) then wok = 0
       next ci
    end
    return

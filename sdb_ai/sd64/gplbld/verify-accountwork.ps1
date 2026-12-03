@@ -19,7 +19,8 @@
 #       in each account.  B4: owner = the account's Windows user (a) or its Windows group (g); the account's group has Modify,
 #       inherited from the account directory.
 #   T2  (3 Dec 26, B3) copy.to.account a bp zt1 g: copied and compiled in g; refused again without replace (15194); replaced with
-#       replace (15193); refused into sdsys.
+#       replace (15193); refused into sdsys.  After the replace, SDSYS's &entries.undo& and its .dic are SYSTEM's and
+#       Administrators' only, protected, nothing inherited (RELEASE_1.1 435).
 #   T3  SDSYS LOGTOs into a: the program runs; BASIC and a VOC and a dictionary write are ALLOWED (a's gates).  Then into n:
 #       BASIC (12413) and a VOC write (12410) are REFUSED (n's gates) - the session is the entered account, not SDSYS.
 #   T5  ...then LOGTO SDSYS from there: back, the administrator again (MODIFY.ACCOUNT a voc-on answers 10080, not 2001; 3 Dec 26).
@@ -176,6 +177,19 @@ try {
     Note "T2 the third, with replace, replaces and keeps the old one for undo (15193)" 1 (Count-Of $o2.ToLower() ('replaced zt1 in ' + $G))
     Note "T2 the copy is in $G's bp" $true ($null -ne (Find-File (Join-Path $dirG 'bp') 'zt1'))
     Note 'T2 no usage line, no compile failure' 0 ((Count-Of $o2 'Usage: copy.to.account') + (Count-Of $o2 'did not compile in'))
+    # 3 Dec 26 - RELEASE_1.1 435 (owner "Yes, lock them"; Fable's review: L7 classes the names, nothing read the ACL).  The replace above
+    # kept the old record in SDSYS's &entries.undo&: its data directory and dictionary are SYSTEM's and Administrators' only, nothing inherited.
+    foreach ($un in @('&entries.undo&', '&entries.undo&.dic')) {
+        $up = Join-Path $env:ProgramData ('SD\sdsys\' + $un)
+        Write-Host "    $up"
+        if (-not (Test-Path -LiteralPath $up)) { Note "T2 $un exists after the replace" $true $false; continue }
+        $uacl = Get-Acl -LiteralPath $up
+        foreach ($r in $uacl.Access) { Write-Host ("      {0,-32} {1,-6} {2,-40} inherited={3}" -f $r.IdentityReference, $r.AccessControlType, $r.FileSystemRights, $r.IsInherited) }
+        $usids = @($uacl.Access | ForEach-Object { try { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $_.IdentityReference.Value } } | Sort-Object -Unique)
+        Note "T2 $un is protected (inheritance removed)" $true $uacl.AreAccessRulesProtected
+        Note "T2 $un has entries for SYSTEM and Administrators only" 'S-1-5-18,S-1-5-32-544' ($usids -join ',')
+        Note "T2 $un has no inherited entry" 0 (@($uacl.Access | Where-Object { $_.IsInherited })).Count
+    }
 
     Step 'T3' 'SDSYS LOGTO a (gates on): run, BASIC, a VOC write, a dictionary write; then LOGTO n (no gate): BASIC and a VOC write refused'
     $o3 = Invoke-SDInternal @("LOGTO $A", 'RUN BP ZT1', 'BASIC BP ZT1', 'COPY FROM VOC TO VOC WHO,ZTVOC3',

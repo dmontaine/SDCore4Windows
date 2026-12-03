@@ -114,7 +114,9 @@ def rows(t):
     ac = t["acccopy"]
     out.append(("C1", "acc_copy: the target account is a plain word; the file and the program are record ids in either case (as run.in since 6e549956)",
                 "if w = tacc then gosub plain else gosub idword" in ac and "\nidword:\n" in ac
-                and "'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-$%#&+=,'" in ac))
+                and "'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-$%#&+='" in ac
+                # 3 Dec 26 (Fable's review): no comma - the compile line's parser splits a token at one
+                and "+=,'" not in ac))
     return [(r[0], r[1], r[2], r[3] if len(r) > 3 else "") for r in rows_fix(out)]
 
 

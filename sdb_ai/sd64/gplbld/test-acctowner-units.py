@@ -60,7 +60,8 @@ def checks(s):
     # 3 Dec 26 (RELEASE_1.1 426, am1209 T8): the ANSI calls turned MSYS2's U+F0xx names (q?x, a|b) into '?' and the walk stopped at error 123
     ck("W4 ...the walk uses the wide calls only (a record id Windows reserves is a U+F0xx name), the account path read as UTF-8",
        all(c in o for c in ("GetFileAttributesW(path)", "FindFirstFileW(pattern, &fd)", "FindNextFileW(h, &fd)",
-                            "GetNamedSecurityInfoW(path,", "SetNamedSecurityInfoW((LPWSTR)path,", "MultiByteToWideChar(CP_UTF8,"))
+                            "GetNamedSecurityInfoW(path,", "SetNamedSecurityInfoW((LPWSTR)path,", "MultiByteToWideChar(CP_UTF8,",
+                            'wcscpy(wpath, L"\\\\\\\\?\\\\");', "if (wp[k] == L'/')"))
        and re.search(r"\b(GetFileAttributesA|FindFirstFileA|FindNextFileA|GetNamedSecurityInfoA|SetNamedSecurityInfoA|WIN32_FIND_DATAA)\b", o) is None)
     ck("K1 K_ACCOUNT_OWNER: only a $internal program in a session holding the flag or come from SDSYS",
        "if (!(process.program.flags & HDR_INTERNAL) || !(MY_ADMIN() || sdsys_entered || win32_sdsys_desktop_ok(why, sizeof(why)))) {" in k)

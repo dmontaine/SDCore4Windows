@@ -20,7 +20,8 @@
  *           gives the account's group Modify (create_account) - so only the owner is changed, and only where it is still SDSYS's.
  *           Linux does the same with a chown through its root helper.
  * 03 Dec 26 Windows port - the walk uses the wide calls (RELEASE_1.1 426, am1209 T8): the ANSI ones turned MSYS2's U+F0xx names for
- *           q?x, a|b and hi<c8> into '?', and the walk stopped at error 123, giving the import's files to nobody.
+ *           q?x, a|b and hi<c8> into '?', and the walk stopped at error 123, giving the import's files to nobody.  A drive path
+ *           is walked as \\?\ with backslashes, so an entry past 259 characters is reached, not a stop (Fable's review).
  * END-HISTORY
  *
  * START-DESCRIPTION:
@@ -189,10 +190,23 @@ int win32_account_owner(const char *winpath, const char *user, char *why, size_t
   }
   {
     wchar_t wpath[OWNER_PATHMAX + 1];
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, winpath, -1, wpath, OWNER_PATHMAX + 1) == 0)
-      MultiByteToWideChar(CP_ACP, 0, winpath, -1, wpath, OWNER_PATHMAX + 1);
+    wchar_t *wp;
+    size_t k;
+    /* "\\?\" before a drive path (Fable's review, 3 Dec 26): a sub-path past 259 characters would otherwise fail GetFileAttributesW
+       and stop the walk; the prefix needs backslashes throughout. */
+    wcscpy(wpath, L"\\\\?\\");
+    wp = wpath + 4;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, winpath, -1, wp, OWNER_PATHMAX + 1 - 4) == 0)
+      MultiByteToWideChar(CP_ACP, 0, winpath, -1, wp, OWNER_PATHMAX + 1 - 4);
     wpath[OWNER_PATHMAX] = L'\0';
-    rc = owner_walk(wpath, 0, (PSID)target, self, (PSID)admins, &changed, why, whylen);
+    for (k = 0; wp[k] != L'\0'; k++)
+      if (wp[k] == L'/')
+        wp[k] = L'\\';
+    if (!((((wp[0] >= L'A') && (wp[0] <= L'Z')) || ((wp[0] >= L'a') && (wp[0] <= L'z'))) && (wp[1] == L':') && (wp[2] == L'\\')))
+      wp = wpath + 4; /* not a drive path (a UNC or relative one): no prefix */
+    else
+      wp = wpath;
+    rc = owner_walk(wp, 0, (PSID)target, self, (PSID)admins, &changed, why, whylen);
   }
   if (oldlen > 0) {
     HANDLE t2;
