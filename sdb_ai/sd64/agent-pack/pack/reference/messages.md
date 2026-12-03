@@ -11546,6 +11546,78 @@ modify.account does not change sdsys, the administrator; its remote access is op
 
 cited by: `modifya`
 
+### msg:15190
+> kind=message tier=reference since=- src=sdsys/messages/15190:1#757d737f
+
+```
+Away from SDSYS, logto is accepted only when typed at the command prompt
+```
+
+cited by: `apisrvr`, `cproc`
+
+### msg:15191
+> kind=message tier=reference since=- src=sdsys/messages/15191:1#ec2fb884
+
+```
+Usage: copy.to.account <from-account> <file> <id> <to-account> [replace]   (file: a program file, voc, or dict <file>)
+```
+
+cited by: `copytoaccount`
+
+### msg:15192
+> kind=message tier=reference since=- src=sdsys/messages/15192:1#04bf8f29
+
+```
+Copied %1 from %2 to %3 (%4)
+```
+
+cited by: `copytoaccount`
+
+### msg:15193
+> kind=message tier=reference since=- src=sdsys/messages/15193:1#ecc0c037
+
+```
+Replaced %1 in %3 (%4) with the one from %2; the old one is kept for undo (U on tool.entries)
+```
+
+cited by: `copytoaccount`
+
+### msg:15194
+> kind=message tier=reference since=- src=sdsys/messages/15194:1#7fbfb175
+
+```
+Nothing was copied: %1
+```
+
+cited by: `copytoaccount`
+
+### msg:15195
+> kind=message tier=reference since=- src=sdsys/messages/15195:1#f9ec34e5
+
+```
+Compiled %1 in %2 by run.in
+```
+
+cited by: `copytoaccount`
+
+### msg:15196
+> kind=message tier=reference since=- src=sdsys/messages/15196:1#881b90f5
+
+```
+%1 did not compile in %2; the compiler said:
+```
+
+cited by: `copytoaccount`
+
+### msg:15197
+> kind=message tier=reference since=- src=sdsys/messages/15197:1#6f52047d
+
+```
+Copy this record to another account?
+```
+
+cited by: `tool_entries`
+
 ### msg:15995
 > kind=message tier=reference since=- src=sdsys/messages/15995:1#32ac8f74
 
@@ -11885,7 +11957,7 @@ User is not an administrator
 Command requires administrator privileges
 ```
 
-cited by: `apndpath`, `audit_read`, `backupa`, `catalog`, `config`, `cproc`, `createa`, `delacc` and 29 more
+cited by: `apndpath`, `audit_read`, `backupa`, `catalog`, `config`, `copytoaccount`, `cproc`, `createa` and 30 more
 
 ### msg:2002
 > kind=message tier=reference since=- src=sdsys/messages/2002:1#b8493524

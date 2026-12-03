@@ -1,0 +1,357 @@
+* ACC_COPY
+* Copy one record - a program, a VOC entry or a dictionary item - from one registered account into another (account-work-spec B3).
+* Copyright (c) Donald Montaine
+*
+* START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 421, from Linux e1cddbb0 (S.320), carried: a path is absolute when it is a drive letter or either separator
+*              (abs.pat, as tool_entries); what was written is given to the target account by !acct_owner (Windows' B4, 294947b4),
+*              which walks the account's directory, in place of Linux's !acc_own.
+* 02 Dec 26 dm S.320 New (account-work-spec B3, Windows leading; owner, 2 Dec 2026: "Yes the ability to copy between accounts needs to be added").
+*              Shared by COPY.TO.ACCOUNT and the master files page's T key.
+* END-HISTORY
+*
+* START-DESCRIPTION:
+*
+*    call !acc_copy(from, fname, id, to, replace, result, why, compiled, cout)
+*
+*    The administrator's only, from SDSYS.  from and to are registered accounts, not the same one; to is never sdsys (an account's
+*    code is never copied into SDSYS).  fname names the file in BOTH accounts by its VOC name: voc (the VOC), dict <file> (that
+*    file's dictionary), or a program file (a directory file named bp, or ending .bp, or with a <file>.out beside it, in the
+*    target).  The record goes into the file of the same name there: bp to bp, the VOC to the VOC, dict X to dict X.
+*
+*    THE POINTER RULE (the owner's, 3 Nov 26), as the master files page's E and N: each file, as its account's VOC names it and as
+*    the kernel opened it, lies inside its account (K$PATH.IN), and so do a hashed file's two subfiles.  A VOC entry that is itself
+*    a pointer is copied as text: an F pointer whose paths lie outside the target account, or a Q pointer into another account,
+*    is refused with the reason.
+*
+*    AN EXISTING RECORD IS NEVER REPLACED SILENTLY.  Without replace it is refused.  With replace the record as it was goes to the
+*    master files page's undo file &entries.undo& in SDSYS's account first, as the page's G keeps its records, so the page's U puts
+*    it back (one record; it becomes "the last run").  The file is made when it is not there.  A record another session holds is
+*    refused.
+*
+*    A PROGRAM is then compiled in the target account by run.in (basic), judged on the compiler's success line: compiled is 1 or 0
+*    ('' for a VOC entry or a dictionary item) and cout what the compiler said.  Cataloguing is left to the administrator.  What
+*    was written is given to the target account (!acct_owner, B4).
+*
+*    replace 'check' (the master files page, before its box): every check is made and nothing is written or audited; result is new
+*    or exists (or refused, with why).
+*
+*    result: written, replaced, refused or failed; why: the reason ('' when written or replaced).  Audit, one line:
+*      master copy account=<from> to=<to> file=<file> id=<id> result=<written|replaced|refused|failed> reason=<why>
+*
+* END-DESCRIPTION
+*
+* START-CODE
+
+$internal
+subroutine acc_copy(facc, fname, id, tacc, replace, result, why, compiled, cout)
+$catalog !acc_copy
+
+$include keys.h
+$include int$keys.h
+
+   result = 'refused'
+   why = ''
+   compiled = ''
+   cout = ''
+   facc = downcase(trim(facc))
+   tacc = downcase(trim(tacc))
+   fname = downcase(trim(fname))
+   UNDOF = '&entries.undo&'
+   abs.pat = "'" : @ds : "'0X" : @vm : "1A':\'0X" : @vm : "1A':/'0X"     ;* Windows: an absolute path (tool_entries' abs.pat)
+
+   if not(kernel(K$ADMINISTRATOR, -1)) then
+      why = 'only the administrator copies between accounts'
+      gosub audit
+      return
+   end
+   if facc = '' or tacc = '' or fname = '' or id = '' then
+      why = 'an account, a file or an id is missing'
+      gosub audit
+      return
+   end
+   if facc = tacc then
+      why = 'the two accounts are the same'
+      gosub audit
+      return
+   end
+   if tacc = 'sdsys' then
+      why = "an account's records are not copied into sdsys"
+      gosub audit
+      return
+   end
+
+*  the kind: the VOC, a dictionary, or a program file (decided in the target, below)
+   begin case
+      case fname = 'voc'
+         kind = 'voc' ; base = 'voc'
+      case fname[1, 5] = 'dict '
+         kind = 'dict' ; base = trim(fname[6, 999])
+      case 1
+         kind = 'bp' ; base = fname
+   end case
+   if base = '' then
+      why = 'no file named'
+      gosub audit
+      return
+   end
+
+*  the two accounts, from the register
+   openpath @sdsys : @ds : 'accounts' to acc.f else
+      why = 'the register cannot be opened'
+      gosub audit
+      return
+   end
+   read frec from acc.f, facc else frec = ''
+   read trec from acc.f, tacc else trec = ''
+   close acc.f
+   if facc = 'sdsys' then fdir = @sdsys else fdir = parse.pathname.tokens(frec<ACC$PATH>)
+   tdir = parse.pathname.tokens(trec<ACC$PATH>)
+   if fdir = '' or (facc # 'sdsys' and frec = '') then
+      why = facc : ' is not a registered account'
+      gosub audit
+      return
+   end
+   if trec = '' or tdir = '' then
+      why = tacc : ' is not a registered account'
+      gosub audit
+      return
+   end
+
+*  the two files, by the pointer rule
+   adir = fdir ; gosub file.path
+   if why # '' then
+      why = 'in ' : facc : ': ' : why
+      gosub audit
+      return
+   end
+   spath = fp ; sf.isdir = fdirtype
+   adir = tdir ; gosub file.path
+   if why # '' then
+      why = 'in ' : tacc : ': ' : why
+      gosub audit
+      return
+   end
+   tpath = fp
+   if kind = 'bp' then
+      if not(fdirtype) or not(sf.isdir) then
+         why = base : ' is not a program file (a directory file) in both accounts'
+         gosub audit
+         return
+      end
+      isprog = (base = 'bp' or (len(base) > 3 and base[3] = '.bp') or tvoc.out)
+      if not(isprog) then
+         why = base : ' is not a program file of ' : tacc : ' (named bp, ending .bp, or with a .out file beside it)'
+         gosub audit
+         return
+      end
+      for each w in tacc : @fm : base : @fm : id
+         gosub plain
+         if not(wok) then
+            why = 'a name with a character run.in is not given: ' : w[1, 40]
+            gosub audit
+            return
+         end
+      next w
+   end
+
+   openpath spath to sf else
+      why = 'the file cannot be opened in ' : facc
+      gosub audit
+      return
+   end
+   read rec from sf, id else
+      close sf
+      why = id : ' is not in ' : fname : ' of ' : facc
+      gosub audit
+      return
+   end
+   close sf
+
+*  a VOC entry that is a pointer: copied as text, but never one that leads out of the target account
+   if kind = 'voc' then
+      t1 = upcase(trim(rec<1>))[1, 1]
+      if t1 = 'F' then
+         for each pv in rec<2> : @fm : rec<3>
+            if pv = '' then continue
+            pq = pv
+            if pq[1, 1] = '@' then pq = parse.pathname.tokens(pq)
+            if not(pq matches abs.pat) then pq = tdir : @ds : pq
+            if not(kernel(K$PATH.IN, tdir : @fm : pq)) then
+               why = 'the file pointer ' : id : ' names a path outside ' : tacc : ' (the pointer rule)'
+               gosub audit
+               return
+            end
+         next pv
+      end
+      if t1 = 'Q' then
+         qa = downcase(trim(rec<2>))
+         if qa # '' and qa # tacc then
+            why = 'the Q pointer ' : id : ' leads into the account ' : qa[1, 40] : ', outside ' : tacc : ' (the pointer rule)'
+            gosub audit
+            return
+         end
+      end
+   end
+
+*  the target: an existing record only with replace, its old self kept for U first
+   openpath tpath to tf else
+      why = 'the file cannot be opened in ' : tacc
+      gosub audit
+      return
+   end
+   held = 0 ; have = 0
+   readu old from tf, id locked
+      held = status()
+      if held = 0 then held = '?'
+   end then
+      have = 1
+   end else
+      have = 0
+   end
+   if held then
+      close tf
+      why = 'another session holds ' : id : ' in ' : tacc : ' (user ' : held : ')'
+      gosub audit
+      return
+   end
+   if replace = 'check' then                                     ;* the page's box: every check made, nothing written or audited
+      release tf, id
+      close tf
+      result = (if have then 'exists' else 'new')
+      return
+   end
+   if have and not(replace) then
+      release tf, id
+      close tf
+      why = id : ' is already in ' : fname : ' of ' : tacc : ' (replace replaces it, keeping the old one for undo)'
+      gosub audit
+      return
+   end
+   if have then
+      gosub keep.old
+      if why # '' then
+         release tf, id
+         close tf
+         gosub audit
+         return
+      end
+   end
+   wok = 1
+   writeu rec on tf, id on error
+      wok = 0
+      why = 'the file refused the write (status ' : status() : ')'
+   end
+   release tf, id
+   close tf
+   if not(wok) then
+      result = 'failed'
+      gosub audit
+      return
+   end
+   result = (if have then 'replaced' else 'written')
+
+*  B4: a program's record is a file of its own; it belongs to the target account
+   if kind = 'bp' then
+      call !acct_owner(tpath, own.res)       ;* Windows (294947b4): the account's directory, what SDSYS's process still owns
+      csent = 'run.in ' : tacc : ' basic ' : base : ' ' : id
+      execute csent trapping aborts capturing cout
+      compiled = (index(cout, 'Compiled 1 program(s) with no errors', 1) > 0)
+      void kernel(K$AUDIT, 'master compile account=' : tacc : ' file=' : base : ' id=' : id : ' result=' : (if compiled then 'ok' else 'failed'))
+   end
+   gosub audit
+   return
+
+* ------------------------------------------------------------------------------------------------------------------------------------
+* The file of kind / base in the account whose directory is adir, by the pointer rule.  Out: fp (its path), fdirtype (a directory file),
+*   tvoc.out (the VOC names <base>.out), why ('' or the refusal).
+file.path:
+   why = '' ; fp = '' ; fdirtype = 0 ; tvoc.out = 0
+   if kind = 'voc' then
+      fp = adir : @ds : 'voc'
+   end else
+      openpath adir : @ds : 'voc' to vf else
+         why = 'the VOC cannot be opened'
+         return
+      end
+      read fr from vf, base else fr = ''
+      read orx from vf, base : '.out' then tvoc.out = (upcase(trim(orx<1>))[1, 1] = 'F')
+      close vf
+      if upcase(trim(fr<1>))[1, 1] # 'F' then
+         why = base : ' is not a file of the account'
+         return
+      end
+      if kind = 'dict' then fp = trim(fr<3>) else fp = trim(fr<2>)
+      if fp = '' then
+         why = (if kind = 'dict' then base : ' has no dictionary' else base : ' has no data part')
+         return
+      end
+      fp = parse.pathname.tokens(fp)
+      if not(fp matches abs.pat) then fp = adir : @ds : fp
+   end
+   if not(kernel(K$PATH.IN, adir : @fm : fp)) then
+      why = fname : ' lies outside the account (the pointer rule)'
+      return
+   end
+   openpath fp to pf else
+      why = fname : ' cannot be opened'
+      return
+   end
+   rp = fileinfo(pf, FL$PATH)
+   rt = fileinfo(pf, FL$TYPE)
+   close pf
+   ok = kernel(K$PATH.IN, adir : @fm : rp)
+   if ok and rt = FL$TYPE.DH then
+      ok = kernel(K$PATH.IN, adir : @fm : rp : @ds : '%0')
+      if ok then ok = kernel(K$PATH.IN, adir : @fm : rp : @ds : '%1')
+   end
+   if not(ok) then
+      why = fname : ' lies outside the account (the pointer rule)'
+      return
+   end
+   fdirtype = (rt = FL$TYPE.DIR)
+   if kind # 'bp' and rt # FL$TYPE.DH then why = fname : ' is not a hashed file'
+   return
+
+* With replace: the record as it was, to the page's undo file, as the one "last run" its U puts back.  Out: why ('' or the refusal).
+keep.old:
+   why = ''
+   open UNDOF to uf else
+      execute 'create.file ' : UNDOF trapping aborts capturing mk
+      open UNDOF to uf else
+         why = 'the undo file ' : UNDOF : ' cannot be made, so nothing was replaced'
+         return
+      end
+   end
+   clearfile uf
+   uhdr = 'entries-undo' : @fm : date() : @fm : time() : @fm : @logname : @fm : 'copy.to.account ' : facc : ' ' : fname : ' ' : id : ' ' : tacc : ' replace' : @fm : 1 : @fm : 'done'
+   uok = 1
+   write tacc : @fm : kind : @fm : (if kind = 'voc' then 'voc' else base) : @fm : id : @fm : digest(rec, 0, 'MD5') : @fm : old on uf, 1 on error uok = 0
+   if uok then write uhdr on uf, 'last' on error uok = 0
+   close uf
+   if not(uok) then why = 'the undo file ' : UNDOF : ' cannot be written, so nothing was replaced'
+   return
+
+audit:
+   if replace = 'check' then return                              ;* the page's look before its box: nothing was done
+   if result = 'refused' or result = 'failed' then
+      void kernel(K$AUDIT, 'master copy account=' : facc[1, 40] : ' to=' : tacc[1, 40] : ' file=' : fname[1, 60] : ' id=' : id[1, 60] : ' result=' : result : ' reason=' : why[1, 120])
+   end else
+      void kernel(K$AUDIT, 'master copy account=' : facc : ' to=' : tacc : ' file=' : fname : ' id=' : id : ' result=' : result)
+   end
+   return
+
+* One plain word in w, as run.in takes it (a-z 0-9 . _ -, a letter or digit first, up to 64).  Out: wok.
+plain:
+   wok = (w # '' and len(w) <= 64)
+   if wok then wok = (index('abcdefghijklmnopqrstuvwxyz0123456789', w[1, 1], 1) > 0)
+   if wok then
+      for ci = 2 to len(w)
+         if not(index('abcdefghijklmnopqrstuvwxyz0123456789._-', w[ci, 1], 1)) then wok = 0
+      next ci
+   end
+   return
+
+end
+
+* END-CODE

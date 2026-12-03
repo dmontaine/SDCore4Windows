@@ -968,6 +968,16 @@ return
 * In:  account name
 
 vb.account:
+* 02 Dec 26 Windows port - RELEASE_1.1 421 (spec draft 4, B1; Linux e1cddbb0, its 14190): away from SDSYS, a session that started as SDSYS's
+*   administrator takes LOGTO only when it is typed at the command prompt, and an API request is never that.  Refused before anything is
+*   changed (no ON.LOGTO, no directory change); the session stays where it is.
+if api.admin.start and downcase(who) # 'sdsys' then
+   server.error = SV$ERROR
+   error.msg = sysmsg(15190) ;* Away from SDSYS, logto is accepted only when typed at the command prompt
+   abort.message = error.msg
+   void kernel(K$AUDIT, 'logto refused account=' : downcase(cmnd)[1, 40] : ' reason=not typed at the command prompt')
+   return
+end
 * Run the ON.LOGTO paragraph, if it exists
 * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): not for a session that started as SDSYS's administrator while it stands in
 *   another account - the account's own code does not run in that process (sdsys's own ON.LOGTO still runs).  As CPROC's LOGTO.

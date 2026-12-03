@@ -106,8 +106,14 @@ def checks(s):
     # 02 Dec 26 RELEASE_1.1 424 (spec draft 3, P1): the mark is asked twice more in int.logto, and only for these: no ON.LOGTO of another
     #   account in a session that came from SDSYS, and logto.admin (no LOGIN paragraph, no home screen for the administrator's LOGTO).
     #   (The range read as int.logto runs on through load.account.switches, which asks it once for SH and OS.EXECUTE.)
-    ck("C1b ...and the mark is asked in int.logto only for that refusal, the ON.LOGTO gate, logto.admin and load.account.switches (P1)",
-       lg.count("K$OS.SDSYS.USER") == 4
+    #   02 Dec 26 RELEASE_1.1 421 (spec draft 4, Linux 14190): and once more for the rule that, away from SDSYS, such a session takes LOGTO only
+    #   when typed at the command prompt (K$CPROC.LEVEL 1, not in a paragraph), refused with 15190 and audited, before anything is changed.
+    ck("C1c ...away from SDSYS a session from SDSYS takes LOGTO only typed at the prompt (15190), after the run.in and SDRADMIN refusals and before the sdsys test",
+       re.search(r"if kernel\(K\$OS\.SDSYS\.USER, -1\) and downcase\(who\) # 'sdsys' then\s*\n\s*if kernel\(K\$CPROC\.LEVEL, 0\) # 1 or in\.paragraph then\s*\n\s*display sysmsg\(15190\)", lg) is not None
+       and "' reason=not typed at the command prompt')" in lg
+       and 0 <= ri < lg.find("display sysmsg(15190)") < gate)
+    ck("C1b ...and the mark is asked in int.logto only for that refusal, the prompt rule, the ON.LOGTO gate, logto.admin and load.account.switches (P1)",
+       lg.count("K$OS.SDSYS.USER") == 5
        and "if not(kernel(K$OS.SDSYS.USER, -1)) or downcase(who) = 'sdsys' then" in lg and "logto.admin = kernel(K$OS.SDSYS.USER, -1)" in lg
        and "lsw.from.sdsys = kernel(K$OS.SDSYS.USER, -1)" in lg,
        "count %d" % lg.count("K$OS.SDSYS.USER"))
@@ -133,6 +139,8 @@ MUTANTS = [
      "        if (n > 0) sdsys_entered = 1;\n        if (process.program.flags & HDR_INTERNAL) {\n          SET_MY_PRIV(USR_ADMIN, n > 0);"),
     ("opk", "the way out clears the flag", "          if (n > 0) sdsys_entered = 1;", "          sdsys_entered = (n > 0);"),
     ("opk", "the flag is not asked", "(sdsys_entered || win32_sdsys_desktop_ok(", "(win32_sdsys_desktop_ok("),
+    ("cproc", "a program's LOGTO away from SDSYS is taken (02 Dec 26, 15190)", "      if kernel(K$CPROC.LEVEL, 0) # 1 or in.paragraph then", "      if @false then"),
+    ("cproc", "a paragraph's LOGTO away from SDSYS is taken (02 Dec 26, 15190)", "      if kernel(K$CPROC.LEVEL, 0) # 1 or in.paragraph then", "      if kernel(K$CPROC.LEVEL, 0) # 1 then"),
 ]
 
 
@@ -160,8 +168,8 @@ def main():
     rows = checks(s)
     for name, ok, why in rows:
         print("  [%s] %s%s" % ("PASS" if ok else "FAIL", name, ("   <- " + why) if (not ok and why) else ""))
-    if len(rows) != 9:     # 02 Dec 26: C1b added (RELEASE_1.1 424)
-        print("CANNOT RUN: expected 9 checks, made %d" % len(rows))
+    if len(rows) != 10:     # 02 Dec 26: C1b added (RELEASE_1.1 424), C1c (RELEASE_1.1 421)
+        print("CANNOT RUN: expected 10 checks, made %d" % len(rows))
         return 2
     failed = sum(1 for r in rows if not r[1])
     print("test-logtoback-units: %d checks, %d failed" % (len(rows), failed))

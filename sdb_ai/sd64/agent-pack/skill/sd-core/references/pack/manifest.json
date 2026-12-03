@@ -1,5 +1,5 @@
 {
- "chunk_count": 4253,
+ "chunk_count": 4262,
  "development": "the changelog's open section ('After <release> - in progress') is part of this tree",
  "gaps": {
   "basic_names_without_a_docs_syntax_line": []
@@ -79,8 +79,8 @@
    "sha256": "f8f7e8bad58d56ed8c8d1f5a500d1e52f99b0733d33a251e1d987471d86fc157"
   },
   "message": {
-   "chunks": 2962,
-   "sha256": "ac41395f84a3789c268aeab94ff2275115826babf924000cf36c36fc1c1220e6"
+   "chunks": 2970,
+   "sha256": "5c1f8b69fd0b7317a3a2788f3e8b1dd1f66b7fa98c1011b92a944f0a5344043c"
   },
   "sys.keys": {
    "chunks": 41,
@@ -107,8 +107,8 @@
    "sha256": "ba20a54c30c3495d6469c2a6538f234033e01e93bdafb4a22d91c08c68a2e1a2"
   },
   "tcl.verb": {
-   "chunks": 210,
-   "sha256": "78a62bb6da00802f7fccacb025d773a27801837a58e665e7a1742135c80039ae"
+   "chunks": 211,
+   "sha256": "cd9a6ef07b4d53d7838dd7fc9c4a774cccfc117da1ad2faf86132a19e27803c3"
   },
   "tcl.verb+keyword": {
    "chunks": 4,
@@ -120,7 +120,7 @@
   },
   "voc.layer": {
    "chunks": 2,
-   "sha256": "cd13eb3fdf645d1cb9aed91b885c2278562cc2db37074e1d54e56fe778716285"
+   "sha256": "c7224a9011e23b771f945e69206cb25a3fc9c44c6a724f8bf312417477fc4e4e"
   },
   "voc.type": {
    "chunks": 9,
@@ -150,7 +150,7 @@
    "words": 571
   },
   "index.json": {
-   "sha256": "620fbd61f20a7460b60e2cba6122165f8e8e0c3ade85292bdf3059ee358c2066"
+   "sha256": "dff6d7f5ad0d664dd96039e7f1a0ad87cacc80b7fde78432349e08905b290bdc"
   },
   "reference/basic-functions.md": {
    "chunks": 267,
@@ -173,9 +173,9 @@
    "words": 5620
   },
   "reference/messages.md": {
-   "chunks": 2962,
-   "sha256": "f5a6d4fba5b09fc27feaeb9c74b9d89069641d5b21fd76cf42316c6a06944e97",
-   "words": 41221
+   "chunks": 2970,
+   "sha256": "a642faa76bbbb43cdf559c01e0c613558db258303b060f5ab4e21f20cc928d7c",
+   "words": 41342
   },
   "reference/system-keys.md": {
    "chunks": 41,
@@ -193,14 +193,14 @@
    "words": 10204
   },
   "reference/tcl-verbs.md": {
-   "chunks": 214,
-   "sha256": "651dd66438cab04eeb3b7dff2a00e80135b052c39756fcf56576d9c8ffff5fe7",
-   "words": 10221
+   "chunks": 215,
+   "sha256": "81e92b7eb7b9b04b577f7f0f1c740cfc1222fc189e06e056dc65f2d22489b6b8",
+   "words": 10321
   },
   "reference/voc.md": {
    "chunks": 12,
-   "sha256": "13c358ea08c6a6e4fd145842930a16ab14f08b84d46a406085660c229fdc0c6e",
-   "words": 1889
+   "sha256": "d8f78467f92f7fc743f68a73ac1420404b57571d9d500b0d2747181b5042cf1d",
+   "words": 1890
   }
  },
  "product": "SD Core for Windows",

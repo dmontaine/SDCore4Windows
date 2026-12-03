@@ -2,6 +2,25 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+2 Dec 26   THE ADMINISTRATOR CAN COPY A PROGRAM, A VOC ENTRY OR A DICTIONARY ITEM FROM ONE ACCOUNT TO ANOTHER.
+
+             What        - On the master files page, T copies the record under the cursor into another account, picked
+                           from the list of accounts.  One box shows exactly what will be done and whether the other
+                           account already has the record; Replace is offered only then, and the old record is kept,
+                           so U puts it back.  A program is compiled in the account it was copied to.  The command
+                           copy.to.account from-account file id to-account [replace] does the same from SDSYS's
+                           prompt or a script.  Nothing is ever copied into SDSYS.
+             Why         - A program written and tried in one account can be given to another without retyping it.
+
+2 Dec 26   AWAY FROM SDSYS, THE ADMINISTRATOR'S SESSION TAKES LOGTO ONLY WHEN IT IS TYPED AT THE PROMPT.
+
+             What        - After the administrator has gone into another account with LOGTO, a LOGTO made by a program,
+                           a paragraph or the API there is refused ("Away from SDSYS, logto is accepted only when typed
+                           at the command prompt").  Typed at the prompt, LOGTO SDSYS and LOGTO to other accounts work
+                           as before.  In SDSYS itself nothing changes.
+             Why         - Another account's programs are written by its users.  Run by the administrator to try them,
+                           none of them can take the session back into SDSYS, or on into a third account.
+
 2 Dec 26   WHAT THE ADMINISTRATOR MAKES IN A USER ACCOUNT BELONGS TO THAT ACCOUNT.
 
              What        - A program, a compiled program, a catalogue entry or a file that the administrator makes in a

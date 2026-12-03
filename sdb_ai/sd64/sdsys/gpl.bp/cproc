@@ -2810,6 +2810,18 @@ int.logto:
       unwinding = 2
       return
    end
+* 02 Dec 26 Windows port - RELEASE_1.1 421 (spec draft 4, B1; Linux e1cddbb0, its 14190).  AWAY FROM SDSYS, A SESSION THAT CAME FROM SDSYS TAKES
+*   LOGTO ONLY WHEN IT IS TYPED AT THE COMMAND PROMPT: the bottom command processor (K$CPROC.LEVEL 1), outside any paragraph.  Away from SDSYS
+*   the administrator runs the account's own code, which its user writes; the mark admits LOGTO SDSYS and gives the flag back, so a planted
+*   EXECUTE 'LOGTO SDSYS' (or a LOGTO into a third account) would carry that code with it.  In SDSYS a program's LOGTO is SDSYS's own.
+   if kernel(K$OS.SDSYS.USER, -1) and downcase(who) # 'sdsys' then
+      if kernel(K$CPROC.LEVEL, 0) # 1 or in.paragraph then
+         display sysmsg(15190) ;* Away from SDSYS, logto is accepted only when typed at the command prompt
+         void kernel(K$AUDIT, 'logto refused account=' : downcase(new.account)[1, 40] : ' reason=not typed at the command prompt')
+         unwinding = 2
+         return
+      end
+   end
 
 * 20240330 mab only root can logto sdsys
 * 14 Aug 26 Windows port - RESTORED, as elevation rather than as uid zero.  It

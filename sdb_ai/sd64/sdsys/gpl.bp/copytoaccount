@@ -1,0 +1,88 @@
+* COPYTOACCOUNT
+* COPY.TO.ACCOUNT verb: copy a program, a VOC entry or a dictionary item from one registered account into another (account-work-spec B3).
+* Copyright (c) Donald Montaine
+*
+* START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 421, from Linux e1cddbb0 (S.320), carried: messages are this port's 15191-15196 (Linux 14191-14196
+*              + 1000, Linux's words).
+* 02 Dec 26 dm S.320 New (account-work-spec B3, Windows leading; owner, 2 Dec 2026: "Yes the ability to copy between accounts needs to be added").
+*              The command form of the master files page's T, for scripts and sdimport: the same rules, audit and compile (!acc_copy).
+* END-HISTORY
+*
+* START-DESCRIPTION:
+*
+*   COPY.TO.ACCOUNT from-account file id to-account [REPLACE]
+*
+*   file is a program file (bp, a name ending .bp, or one with a .out file beside it), VOC, or DICT followed by a file name.  The
+*   record goes into the file of the same name in to-account.  An existing record is replaced only with REPLACE, and the old one is
+*   kept in &entries.undo& (U on the master files page, tool.entries, puts it back).  A program is compiled in to-account by run.in.
+*   The administrator's only; in SDSYS's VOC only.  Exit: @system.return.code 0 written or replaced (and compiled, for a program),
+*   else an error code.
+*
+* END-DESCRIPTION
+*
+* START-CODE
+
+$internal
+program copy.to.account
+$catalog $copytoaccount
+
+$include int$keys.h
+$include keys.h
+$include err.h
+
+   @system.return.code = -ER$ARGS
+   if not(kernel(K$ADMINISTRATOR, -1)) then stop sysmsg(2001) ;* Command requires administrator privileges
+
+   w = trim(@sentence)
+   nw = dcount(w, ' ')
+   args = ''
+   for i = 2 to nw
+      args<-1> = field(w, ' ', i)
+   next i
+   na = dcount(args, @fm)
+   replace = 0
+   if na > 0 then
+      if downcase(args<na>) = 'replace' then
+         replace = 1
+         del args<na>
+         na -= 1
+      end
+   end
+   begin case
+      case na = 4
+         facc = args<1> ; fname = args<2> ; id = args<3> ; tacc = args<4>
+      case na = 5 and downcase(args<2>) = 'dict'
+         facc = args<1> ; fname = 'dict ' : args<3> ; id = args<4> ; tacc = args<5>
+      case 1
+         stop sysmsg(15191)   ;* Usage: copy.to.account <from-account> <file> <id> <to-account> [replace]
+   end case
+
+   call !acc_copy(facc, fname, id, tacc, replace, result, why, compiled, cout)
+   begin case
+      case result = 'written'
+         display sysmsg(15192, id, downcase(facc), downcase(tacc), downcase(fname))   ;* Copied %1 from %2 to %3 (%4)
+      case result = 'replaced'
+         display sysmsg(15193, id, downcase(facc), downcase(tacc), downcase(fname))   ;* Replaced %1 in %3 (%4) with the one from %2; ...
+      case 1
+         display sysmsg(15194, why)                                                 ;* Nothing was copied: %1
+         @system.return.code = -ER$FAILED
+         stop
+   end case
+   @system.return.code = 0
+   if compiled # '' then
+      if compiled then
+         display sysmsg(15195, id, downcase(tacc))                                  ;* Compiled %1 in %2 by run.in
+      end else
+         display sysmsg(15196, id, downcase(tacc))                                  ;* %1 did not compile in %2; the compiler said:
+         for i = 1 to dcount(cout, @fm)
+            display '   ' : cout<i>
+         next i
+         @system.return.code = -ER$FAILED
+      end
+   end
+   stop
+
+end
+
+* END-CODE

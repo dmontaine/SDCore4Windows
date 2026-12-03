@@ -1,0 +1,1 @@
+Usage: copy.to.account <from-account> <file> <id> <to-account> [replace]   (file: a program file, voc, or dict <file>)

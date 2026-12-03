@@ -190,7 +190,10 @@ def checks(raw):
     if "tool_entries" in raw["pages"]:
         want.update({("tool_entries", "delete.reached"): ["sysmsg(12958)"], ("tool_entries", "do.global"): ["sysmsg(12959)"], ("tool_entries", "do.undo"): ["sysmsg(12960)"]})
     # 2 Nov 26 (S.88 P10): the one call with SEVEN arguments, the buttons, is tool.gates's leave question, Cancel last; it has a title of its own, which is not a record title
-    want7 = {("tool_gates", "leave.ask"): [("'Leave the gate matrix?'", "'&Run the changes,&Leave without them,&Cancel'")]}
+    want7 = {("tool_gates", "leave.ask"): [("'Leave the gate matrix?'", "'&Run the changes,&Leave without them,&Cancel'")],
+             # 2 Dec 26 (S.320, account-work-spec B3): tool.entries' T writes a record into another account; its title (14197) and two buttons,
+             # Replace only when the target already has the record, Cancel last
+             ("tool_entries", "do.copy"): [("sysmsg(15197)", "cbtn")]}     # Windows: 15197 (Linux 14197 + 1000), RELEASE_1.1 421
     got = {}
     got7 = {}
     bad_count = []

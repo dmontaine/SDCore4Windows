@@ -4,6 +4,11 @@
 * it and/or modify it under the terms of the GNU General Public License, version 3 or later.
 *
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 421, from Linux e1cddbb0 (S.320): T (copy to another account), carried; the box title is 15197 (Linux 14197
+*              + 1000).  B4 after the IDE stays Windows' !acct_owner (294947b4), in place of Linux's !acc_own.
+* 2 Dec 26 dm  S.320 (account-work-spec B3, Windows leading; owner, 2 Dec 2026: "Yes the ability to copy between accounts needs to be added"): T copies the record under
+*              the cursor into another registered account, picked from the register; one box shows copy.to.account exactly, Replace only when the target has the
+*              record (its old self to &entries.undo& first, so U puts it back); a program is compiled there by run.in.  !acc_copy does it, as for the command.
 * 14 Nov 26 Windows port - from Linux c4ce87e9 (RELEASE_1.1 307): the help line and the refusals say F6, which changes box since S.176, not Tab.
 * 14 Nov 26 Windows port - from Linux 64561d81 (S.230, RELEASE_1.1 286): the SCREEN MSGBOXes keep no unused answer.
 * 13 Nov 26 Windows port - RELEASE_1.1 253(b): B debugs as on Linux (run.in debugs in a separate, unelevated process of the account); the
@@ -91,7 +96,7 @@
 *   VOC of EVERY account (this reads them all and is asked for by name); the boxes then list the hits with their accounts, and Enter on a hit goes to that entry in its account.
 *
 *   Keys: Up and Down, PgUp and PgDn move in the box, F6 changes box, Enter in Accounts goes to its entries (and on a hit goes to the entry in its account), / filters the entries of the
-*   account by a part of the id, F finds an id in every account, K changes the kind, E edits the record under the cursor in the IDE, N makes a new record (its id asked first), D deletes the record under the cursor (after a box), C compiles the program under the cursor in its own account (run.in), B debugs it there, Esc takes the
+*   account by a part of the id, F finds an id in every account, K changes the kind, E edits the record under the cursor in the IDE, N makes a new record (its id asked first), D deletes the record under the cursor (after a box), C compiles the program under the cursor in its own account (run.in), B debugs it there, T copies the record under the cursor to another account (2 Dec 26), Esc takes the
 *   find and the filter off, F5 reads again, F1 or ? or a click on a [?] explains the box, Ctrl-Q leaves.  Esc or F10 (or a click on the top row) opens the menu bar when there is nothing
 *   to take off.
 *
@@ -227,6 +232,7 @@ build.keys:
    call $tk_keys('add', keys, 'b', 'debug', 'debug', '', 1)
    call $tk_keys('add', keys, 'g', 'global', 'global', '', 1)
    call $tk_keys('add', keys, 'u', 'undo', 'undo', '', (if un.have and un.state # 'undone' then 1 else 0))
+   call $tk_keys('add', keys, 't', 'copy', 'copy', '', 1)                 ;* 2 Dec 26, S.320: copy to another account
    call $tk_keys('add', keys, 'f5', 'refresh', 'refresh', '', 1)
    call $tk_keys('add', keys, 'ctrl-q', 'quit', 'quit', '', 1)
    call $tk_keys('add', keys, 'esc', 'menu', 'menu', '', 1)                ;* Esc takes the find and the filter off first, else opens the menu bar
@@ -238,6 +244,7 @@ build.keys:
    call $tk_keys('menu', keys, 'debug', '&Entry', 'De&bug the program (in its account)', '', '')
    call $tk_keys('menu', keys, 'global', '&Entry', '&Global change of every row shown', '', '')
    call $tk_keys('menu', keys, 'undo', '&Entry', '&Undo the last global change', '', '')
+   call $tk_keys('menu', keys, 'copy', '&Entry', 'Copy &to another account', '', '')
    call $tk_keys('menu', keys, 'open', '&Entry', '&Open the row', '', '')    ;* S.180: every key's action is on a menu (Enter)
    call $tk_keys('menu', keys, 'pane', '&View', '&Switch box', '', '')
    call $tk_keys('menu', keys, 'filter', '&View', '&Filter the entries by id', '', '')
@@ -1053,6 +1060,8 @@ on.key:
          gosub do.global
       case nm = 'u'
          gosub do.undo
+      case nm = 't'
+         gosub do.copy
       case nm = 'f1' or nm = '?'
          gosub help.here
       case nm = 'ctrl-t'                    ;* S.179: the theme, kept for the person - the same on every page ($tk_std)
@@ -2252,6 +2261,7 @@ gc.row:
    release gf, eid
    if grs = 'failed' then return
    grs = 'done'
+* 2 Dec 26, S.321 (B4): Linux gives the program's own file to the account here; Windows does it once per account in gc.audit (!acct_owner).
    if gkd = 3 then
       copt = ''
       gosub compile.in.account
@@ -2521,6 +2531,103 @@ do.undo:
 * One audit line for each account of an undo, lower case, no data
 undo.audit:
    void kernel(K$AUDIT, 'entries undo account=' : gcura : ' records=' : u.acct)
+   return
+
+* T (2 Dec 26, S.320; account-work-spec B3): the record under the cursor - a VOC entry, a dictionary item or a program - is copied into the file of the same
+* name in another registered account, picked from the register (never typed).  One box shows the command exactly (copy.to.account ...), the record's first
+* lines and whether the target already has one; Replace is offered only then, and the old record goes to &entries.undo& first, so U puts it back.  !acc_copy
+* does the work for the page and for the command alike: the pointer rule, the write, B4's owner, the compile by run.in of a program, the audit line.
+do.copy:
+   if pane # 2 then
+      msg = 'F6 to the entries first, then T'
+      return
+   end
+   nrows = (if fnd # '' then hn else en)
+   if ec < 1 or ec > nrows then
+      msg = 'there is no entry here to copy'
+      return
+   end
+   if fnd # '' then
+      ea = hacc<ec> ; eid = hid<ec> ; efl = hfile<ec>
+   end else
+      ea = anm<ac> ; eid = enm<ec> ; efl = efile<ec>
+   end
+   cfn = (if kind = 1 then 'voc' else (if kind = 2 then 'dict ' : efl else efl))
+   calist = ''
+   for cq = 1 to dcount(anm, @fm)
+      if anm<cq> # ea then calist<-1> = anm<cq>
+   next cq
+   if calist = '' then
+      msg = 'there is no other account to copy to'
+      return
+   end
+   ctt = 'Copy ' : eid : ' to which account?'
+   screen pick calist title ctt returning cpk else cpk = 0
+   gosub draw.all
+   if cpk = 0 then
+      msg = 'nothing was copied'
+      return
+   end
+   cto = calist<cpk>
+   call !acc_copy(ea, cfn, eid, cto, 'check', cres, cwhy, ccomp, ccout)
+   if cres = 'refused' then
+      msg = 'nothing was copied: ' : cwhy
+      return
+   end
+   csent = 'copy.to.account ' : ea : ' ' : cfn : ' ' : eid : ' ' : cto : (if cres = 'exists' then ' replace' else '')
+   clines = ''
+   cvr = ''
+   if kind = 1 then
+      locate ea in anm<1> setting cap then
+         openpath apath<cap> : @ds : 'voc' to cvf then
+            read cvr from cvf, eid else cvr = ''
+            close cvf
+         end
+      end
+   end
+   clines<-1> = 'Copies ' : eid : ' from ' : ea : ' into ' : cfn : ' of ' : cto : '.'
+   if cres = 'exists' then
+      clines<-1> = cto : ' already has ' : eid : ' in ' : cfn : ': Replace writes over it, and the record as it was goes to ' : UNDOF : ' first, so U puts it back.'
+   end else
+      clines<-1> = cto : ' has no ' : eid : ' in ' : cfn : ' yet.'
+   end
+   if kind = 3 then clines<-1> = 'The program is then compiled in ' : cto : ' by run.in (cataloging is left to you).'
+   if kind = 1 and cvr # '' then
+      clines<-1> = ''
+      for cq = 1 to min(dcount(cvr, @fm), 5)
+         clines<-1> = '   ' : cvr<cq>[1, 100]
+      next cq
+   end
+   cbtn = (if cres = 'exists' then '&Replace,&Cancel' else '&Run,&Cancel')
+   call $tk_confirm(csent, clines, '', res, cmsg, sysmsg(15197), cbtn)   ;* Copy this record to another account? (Linux 14197)
+   gosub draw.all
+   if res # 'run' then
+      msg = cmsg
+      return
+   end
+   call !acc_copy(ea, cfn, eid, cto, (cres = 'exists'), cres, cwhy, ccomp, ccout)
+   begin case
+      case cres = 'written' or cres = 'replaced'
+         msg = cres : ' ' : eid : ' in ' : cfn : ' of ' : cto
+         if ccomp # '' then
+            if ccomp then
+               msg := '; compiled there by run.in'
+            end else
+               cout = ccout
+               csave = ea ; ea = cto                                 ;* the box names the account it was compiled in
+               gosub compile.box
+               ea = csave
+               gosub draw.all
+               msg := '; it did not compile there (run.in)'
+            end
+         end
+         if cres = 'replaced' then
+            gosub read.undo.info
+            gosub build.keys
+         end
+      case 1
+         msg = 'nothing was copied: ' : cwhy
+   end case
    return
 
 on.mouse:
