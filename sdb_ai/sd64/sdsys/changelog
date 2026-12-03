@@ -2,6 +2,16 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   REMOTE SSH AND THE REMOTE API WORK ON EVERY TYPE OF NETWORK.
+
+             What        - Letting other computers connect over ssh, or reach the SD API, now opens it whatever Windows
+                           calls the network (Private, Public or Domain).  Before, remote ssh worked only while the
+                           network was Private, so a remote worker or a travelling administrator could be shut out.
+                         - remote.ssh and remote.api with no word, and the installation check, say when a rule lets
+                           other computers in on some types of network only; remote.ssh on or remote.api on opens it
+                           on all of them.
+             Why         - Remote access is for people elsewhere, and SD Core for Linux has no such limit.
+
 3 Dec 26   THE INSTALLATION CHECK REPORTS WHAT AN EARLIER SSH SERVER LEFT.
 
              What        - A default shell set for the ssh server, another firewall rule that opens port 22 beside

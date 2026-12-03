@@ -99,10 +99,30 @@ function Get-SshRule {
 # can hold several entries, so this asks whether ANY of them is the
 # unrestricted one rather than comparing a joined string.  Case-insensitive on
 # purpose: "Any" is Windows' own keyword, not data.
+#
+# 03 Dec 26 - RELEASE_1.1 437 (owner, 3 Dec 2026: "ssh and the api need to be accessible remotely (ie: remote workers, traveling
+# administrators ...) ... the behavior needs to be the same between linux and windows").  OPEN MEANS EVERY NETWORK TYPE TOO.  The
+# capability's rule is Profile Private, and -Open set only RemoteAddress, so "remote" ssh worked only while Windows called the network
+# Private: on a Public or Domain network nobody could reach it.  Linux's "local and remote" is `ufw allow 22/tcp` (or the active
+# firewalld zone): reachable from anywhere.  So open is RemoteAddress Any AND Profile Any; Any address on fewer profiles is not open.
+function Test-RuleAllProfiles($rule) {
+    if ($null -eq $rule) { return $false }
+    $p = [string]$rule.Profile
+    return (($p -eq 'Any') -or (($p -match 'Domain') -and ($p -match 'Private') -and ($p -match 'Public')))
+}
+
 function Test-RuleOpen($rule) {
     if ($null -eq $rule) { return $false }
     $addrs = ($rule | Get-NetFirewallAddressFilter).RemoteAddress
-    return ($addrs -contains 'Any')
+    return (([string]$rule.Enabled -eq 'True') -and ($addrs -contains 'Any') -and (Test-RuleAllProfiles $rule))
+}
+
+# 03 Dec 26 - RELEASE_1.1 437 (Fable's network audit, D2): -ScopeFile answers the installer, which defaults a checkbox from it and
+# must never shut what is open, so it keeps "open to any address" - a rule open on fewer network types is OPEN there.  -Show and the
+# -Open read-back use Test-RuleOpen, which also wants every network type.  A disabled rule is open to nobody (audit A8).
+function Test-RuleAddrOpen($rule) {
+    if ($null -eq $rule) { return $false }
+    return (([string]$rule.Enabled -eq 'True') -and (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any'))
 }
 
 function Write-State($rule) {
@@ -120,7 +140,7 @@ try {
     # caller needs to know, and exiting 2 here would leave the installer with no
     # answer at all for a case that has a perfectly good one.
     if ($ScopeFile -ne '') {
-        if (Test-RuleOpen $rule) { $verdict = 'open' } else { $verdict = 'restricted' }
+        if (Test-RuleAddrOpen $rule) { $verdict = 'open' } else { $verdict = 'restricted' }
         [System.IO.File]::WriteAllText($ScopeFile, $verdict, [System.Text.Encoding]::ASCII)
         Write-Output ("ssh-firewall: current scope is " + $verdict)
         exit 0
@@ -141,7 +161,10 @@ try {
         # state and the state the installer defaults its checkbox from cannot
         # disagree.
         if (Test-RuleOpen $rule) {
-            Write-Output 'ssh-firewall: state is ON - other computers on your network may connect over ssh'
+            Write-Output 'ssh-firewall: state is ON - other computers may connect over ssh, on every type of network'
+        } elseif (Test-RuleAddrOpen $rule) {
+            Write-Output ('ssh-firewall: state is OFF on some networks - other computers may connect only while Windows calls the network ' +
+                          [string]$rule.Profile + '; remote.ssh on opens it on every type of network')
         } else {
             Write-Output 'ssh-firewall: state is OFF - only this computer may connect over ssh'
         }
@@ -185,8 +208,9 @@ try {
         # Put it back the way the capability leaves it.  Said explicitly rather
         # than "do nothing", because a REINSTALL may be widening a rule this
         # script restricted last time.
-        Set-NetFirewallRule -Name $rule.Name -RemoteAddress Any -Enabled True
-        Write-Log "ssh-firewall: other computers MAY reach this machine over ssh"
+        # 03 Dec 26 - RELEASE_1.1 437: and on every type of network (Profile Any), as Linux's "local and remote".
+        Set-NetFirewallRule -Name $rule.Name -RemoteAddress Any -Profile Any -Enabled True
+        Write-Log "ssh-firewall: other computers MAY reach this machine over ssh, on every type of network"
     }
     else {
         # 24 Aug 26 - 127.0.0.1 ALONE.  THIS LINE USED TO PASS @('127.0.0.1','::1')

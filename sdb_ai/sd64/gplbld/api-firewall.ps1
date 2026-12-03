@@ -104,10 +104,28 @@ function Test-RulePortOk($rule) {
 # A LIST, NOT A SCALAR - RemoteAddress can hold several entries, so this asks
 # whether ANY of them is the unrestricted one rather than comparing a joined
 # string.  A missing rule is not open.
+#
+# 03 Dec 26 - RELEASE_1.1 437 (owner, 3 Dec 2026: "ssh and the api need to be accessible remotely ... the behavior needs to be the
+# same between linux and windows").  OPEN IS EVERY NETWORK TYPE TOO, as ssh-firewall.ps1: Any address on fewer profiles than
+# Domain, Private and Public is not open (Linux's "local and remote" opens the port with no network-type limit).
+function Test-RuleAllProfiles($rule) {
+    if ($null -eq $rule) { return $false }
+    $p = [string]$rule.Profile
+    return (($p -eq 'Any') -or (($p -match 'Domain') -and ($p -match 'Private') -and ($p -match 'Public')))
+}
+
 function Test-RuleOpen($rule) {
     if ($null -eq $rule) { return $false }
     $addrs = ($rule | Get-NetFirewallAddressFilter).RemoteAddress
-    return ($addrs -contains 'Any')
+    return (([string]$rule.Enabled -eq 'True') -and ($addrs -contains 'Any') -and (Test-RuleAllProfiles $rule))
+}
+
+# 03 Dec 26 - RELEASE_1.1 437 (Fable's network audit, D2): -ScopeFile answers the installer, which writes APILOCAL and the Keep note
+# from it and must never shut what is open, so it keeps "open to any address" - a rule open on fewer network types is OPEN there.
+# -Show and the -Open read-back use Test-RuleOpen, which also wants every network type.  A disabled rule is open to nobody (audit A8).
+function Test-RuleAddrOpen($rule) {
+    if ($null -eq $rule) { return $false }
+    return (([string]$rule.Enabled -eq 'True') -and (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any'))
 }
 
 # 19 Nov 26 - RELEASE_1.1 317 (VM sit7; owner, asked whether SD should remove such a rule or only report it: "warn only").
@@ -181,7 +199,7 @@ try {
         # 'none' - the answer the installer's closing box has to give is whether
         # anyone can reach the API, and with a stale rule nobody can.
         if (($null -eq $rule) -or (-not (Test-RulePortOk $rule))) { $verdict = 'none' }
-        elseif (Test-RuleOpen $rule)                              { $verdict = 'open' }
+        elseif (Test-RuleAddrOpen $rule)                          { $verdict = 'open' }
         else                                                      { $verdict = 'restricted' }
         [System.IO.File]::WriteAllText($ScopeFile, $verdict, [System.Text.Encoding]::ASCII)
         Write-Output ("api-firewall: current scope is " + $verdict)
@@ -209,8 +227,12 @@ try {
         } elseif (Test-RuleOpen $rule) {
             # 21 Nov 26 - RELEASE_1.1 381: ON and LOCAL say "at the firewall" as OFF does; REMOTE.API OFF printed sd.conf's
             # "state : OFF" over this "state is LOCAL", and two states read as a contradiction.
-            Write-Output 'api-firewall: state is ON at the firewall - other computers on your network may reach the API'
+            Write-Output 'api-firewall: state is ON at the firewall - other computers may reach the API, on every type of network'
             Write-BlockWarning   # 19 Nov 26 - RELEASE_1.1 317: unless a Block rule says otherwise, and then it is named
+        } elseif (Test-RuleAddrOpen $rule) {
+            # 03 Dec 26 - RELEASE_1.1 437: any address, but not every network type.
+            Write-Output ('api-firewall: state is OFF on some networks at the firewall - other computers may reach the API only while ' +
+                          'Windows calls the network ' + [string]$rule.Profile + '; remote.api on opens it on every type of network')
         } else {
             Write-Output 'api-firewall: state is LOCAL at the firewall - only this computer may reach the API'
         }
@@ -320,8 +342,14 @@ try {
                     -Description ('Inbound TCP for the SD API listener.  ' +
                                   'Whether anything is listening is set by APIPORT in sd.conf.') `
                     -Direction Inbound -Protocol TCP -LocalPort $Port `
-                    -Action Allow -Enabled True -RemoteAddress $remote
+                    -Action Allow -Enabled True -RemoteAddress $remote -Profile Any
         Write-Output "api-firewall: created $ruleName for port $Port"
+    }
+    elseif ($Open) {
+        # 03 Dec 26 - RELEASE_1.1 437: open is every type of network too, so a rule scoped to fewer profiles is widened.
+        Set-NetFirewallRule -Name $ruleName -LocalPort $Port -Protocol TCP `
+                            -Enabled True -RemoteAddress $remote -Profile Any
+        Write-Output "api-firewall: updated $ruleName for port $Port, every type of network"
     }
     else {
         Set-NetFirewallRule -Name $ruleName -LocalPort $Port -Protocol TCP `

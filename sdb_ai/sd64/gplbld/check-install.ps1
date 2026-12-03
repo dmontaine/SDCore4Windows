@@ -679,6 +679,19 @@ if ($null -eq $sshSvc) {
 #      ssh than SD's setting says, so it is a PROBLEM.  Found on ACEVM 28-30 Nov: "sshd-lan" beside the MSI's rule.
 #   3. Two OpenSSH servers - the Windows capability's in System32 and the MSI's in Program Files (RELEASE_1.1 399): both named,
 #      and which one the sshd service runs.  Information: remote administration works the same with either (owner, 30 Nov).
+# 03 Dec 26 - RELEASE_1.1 437 (owner: ssh and the API "need to be accessible remotely ... the same between linux and windows").
+# SD's rule open to any address but on fewer network types than Domain, Private and Public is reachable only while Windows calls the
+# network that type: the capability's ssh rule is Private, and "remote" ssh was found working on a Private network only.
+function Test-NetTypes ($rule, $what, $fix) {
+    if ($null -eq $rule) { return }
+    $np = [string]$rule.Profile
+    $nAny = @(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any'
+    if ($nAny -and [string]$rule.Enabled -eq 'True' -and -not (($np -eq 'Any') -or (($np -match 'Domain') -and ($np -match 'Private') -and ($np -match 'Public')))) {
+        Problem ('Other computers may reach ' + $what + ' only while Windows calls the network ' + $np + ' (rule "' + $rule.DisplayName + '").')
+        Info ('To let them reach it on every type of network, run ' + $fix + ' as the administrator.')
+    }
+}
+try { Test-NetTypes (Get-NetFirewallRule -Name 'SD-API-In-TCP' -ErrorAction SilentlyContinue) 'the SD API' 'remote.api on' } catch { }
 if ($null -ne $sshSvc) {
     try {
         $dsh = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\OpenSSH' -Name 'DefaultShell' -ErrorAction Stop).DefaultShell
@@ -697,6 +710,10 @@ if ($null -ne $sshSvc) {
                    Get-NetFirewallRule -ErrorAction SilentlyContinue |
                    Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and
                                   (($null -eq $sdRule) -or ($_.Name -ne $sdRule.Name)) })
+        # 03 Dec 26 - RELEASE_1.1 437 (owner: ssh and the API "need to be accessible remotely ... the same between linux and windows").
+        # SD's rule open to any address but on fewer network types than Domain, Private and Public is reachable only while Windows calls
+        # the network that type: the capability's rule is Private, and "remote" was found working on a Private network only.
+        Test-NetTypes $sdRule 'ssh' 'remote.ssh on'
         if ($stray.Count -gt 0) {
             Problem ('Another firewall rule also lets computers reach ssh (port 22): ' + (($stray | ForEach-Object { $_.DisplayName }) -join ', ') + '.')
             Info ('Who may reach ssh is decided by SD Core''s rule' + $(if ($sdRule) { ' "' + $sdRule.DisplayName + '"' } else { '' }) + '.')
