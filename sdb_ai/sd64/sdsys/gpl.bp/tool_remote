@@ -5,6 +5,7 @@
 * it and/or modify it under the terms of the GNU General Public License, version 3 or later.
 *
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 440: the help and the ssh box say "other computers ... on every type of network", not "on the network".
 * 03 Dec 26 Windows port - RELEASE_1.1 431: REMOTE.API moves the running SD's listener with no restart (K$API.LISTEN), so A's box and help
 *           say so; $tk_restart's box stays for the one case REMOTE.API still answers 10136 (the kernel refused).
 * 19 Nov 26 Windows port - RELEASE_1.1 361 (VM sit7): A's restart label is "Restart SD if needed"; the old one was 34 characters and
@@ -565,9 +566,9 @@ draw.detail:
    lines = ''
    begin case
       case view = 1
-         lines<-1> = 'API ON: SD listens on port 4247 and the firewall rule lets other computers on the network connect. LOCAL: SD listens on 127.0.0.1:4247 only, so only this computer may connect. OFF: SD opens no API socket at all.'
+         lines<-1> = 'API ON: SD listens on port 4247 and the firewall rule lets other computers connect, on every type of network. LOCAL: SD listens on 127.0.0.1:4247 only, so only this computer may connect. OFF: SD opens no API socket at all.'
          lines<-1> = 'A change of on, local or off takes effect within ten seconds: SD moves its API socket without a restart, and no session ends.'     ;* 03 Dec 26 (RELEASE_1.1 431)
-         lines<-1> = 'ssh ON lets other computers on the network connect over ssh; OFF lets only this computer connect, and ssh to this machine itself keeps working. It scopes the firewall rule and never stops or removes the ssh server.'
+         lines<-1> = 'ssh ON lets other computers connect over ssh, on every type of network; OFF lets only this computer connect, and ssh to this machine itself keeps working. It scopes the firewall rule (and, for a server SD installed, where ssh listens) and never stops or removes the ssh server.'     ;* 03 Dec 26 (RELEASE_1.1 437, 439, 440)
          lines<-1> = 'What is shown above is what the machine says, read back from sd.conf and the firewall rules, not what this page meant. A and S choose from a list that starts on off; turning a door on lets other computers reach this one; its box says so.'
       case view = 2
          lines<-1> = 'A user account is reached by a door only if its Windows user is in the Windows group of that door: sdssh for ssh, sdapi for the whole API, sdfiles for the files-only route (sdfileswrite and sdfilesadmin add what it may do).'
@@ -883,7 +884,7 @@ do.ssh:
    sent = 'remote.ssh ' : sw
    el = ''
    if sw = 'on' then
-      el<-1> = 'The firewall rule for the ssh server lets other computers on the network connect to this one over ssh.'
+      el<-1> = 'The firewall rule for the ssh server lets other computers connect to this one over ssh, on every type of network.'
    end else
       el<-1> = 'The firewall rule for the ssh server lets only this computer connect over ssh; ssh to this machine itself keeps working.'
    end

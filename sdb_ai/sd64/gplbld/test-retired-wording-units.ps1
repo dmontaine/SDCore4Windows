@@ -367,33 +367,38 @@ $RETIRED = @(
     # is all a REPLACEMENT has to be - its job is to show the corrected wording is
     # what is on screen; the RETIRED halves are what stop the administrator-route
     # claims coming back.
+    # 03 Dec 26 - RELEASE_1.1 440 (owner: remote access is for remote workers and travelling administrators; 437 opens every type
+    # of network): "on your network" said the opposite of what the boxes do, so it is retired and the rows below follow the new label.
+    @{ Ref = 'R1.1-440'
+       Retired     = 'computers on your network'
+       Replacement = 'Let other computers connect to this one over ssh' }
     @{ Ref = 'R1.1-64b'
        Retired     = 'ssh and the API are refused'
-       Replacement = 'Let other computers on your network connect to this one over ssh' }
+       Replacement = 'Let other computers connect to this one over ssh' }
     @{ Ref = 'R1.1-64c'
        Retired     = 'always has both ssh and the API'
-       Replacement = 'Let other computers on your network connect to this one over ssh' }
+       Replacement = 'Let other computers connect to this one over ssh' }
     @{ Ref = 'R1.1-64d'
        Retired     = 'cannot be granted to one'
-       Replacement = 'Let other computers on your network connect to this one over ssh' }
+       Replacement = 'Let other computers connect to this one over ssh' }
     @{ Ref = 'R1.1-64e'
        Retired     = 'SD Core users and administrators'
-       Replacement = 'Let other computers on your network connect to this one over ssh' }
+       Replacement = 'Let other computers connect to this one over ssh' }
     @{ Ref = 'R1.1-64f'
        Retired     = 'have no remote access at all'
-       Replacement = 'Let other computers on your network connect to this one over ssh' }
+       Replacement = 'Let other computers connect to this one over ssh' }
     @{ Ref = 'R1.1-64g'
        Retired     = 'ssh is refused for an administrator'
-       Replacement = 'Let other computers on your network connect to this one over ssh' }
+       Replacement = 'Let other computers connect to this one over ssh' }
     @{ Ref = 'R1.1-64h'
        Retired     = 'no ssh, and the API only from this machine'
-       Replacement = 'Let other computers on your network connect to this one over ssh' }
+       Replacement = 'Let other computers connect to this one over ssh' }
     @{ Ref = 'R1.1-64i'
        Retired     = 'Administrators cannot sign in over ssh at all'
-       Replacement = 'Let other computers on your network connect to this one over ssh' }
+       Replacement = 'Let other computers connect to this one over ssh' }
     @{ Ref = 'R1.1-64j'
        Retired     = 'can use the API only from this computer'
-       Replacement = 'Let other computers on your network connect to this one over ssh' }
+       Replacement = 'Let other computers connect to this one over ssh' }
     # 20 Sep 26 - TWO SENTENCES THE INSTALLER'S CUT FOUND FALSE, not merely long.
     # (1) The existing-SDSYS closing line said the account "was left alone -
     # including its password, which is the one you set before".  Since the owner's

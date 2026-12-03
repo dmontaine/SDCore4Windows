@@ -132,7 +132,8 @@ def checks(raw):
        # 29 Nov 26 Windows port - from Linux 62f3a0f7 (S.314): no word typed; the box's own words for on are held instead (Windows' ssh sentence, not Linux's)
        and "typed" not in da and "typed" not in ds and "'OPEN'" not in pg
        and re.search(r"case aw = 'on'\s*\n\s*el<-1> = 'SD listens on port 4247 on EVERY address and the firewall is opened for it: other computers may connect", da) is not None
-       and re.search(r"if sw = 'on' then\s*\n\s*el<-1> = 'The firewall rule for the ssh server lets other computers on the network connect", ds) is not None
+       # 03 Dec 26 - RELEASE_1.1 440: "other computers ... on every type of network", not "on the network"
+       and re.search(r"if sw = 'on' then\s*\n\s*el<-1> = 'The firewall rule for the ssh server lets other computers connect to this one over ssh, on every type of network", ds) is not None
        and 0 < da.find("call $tk_form('close'") < da.find("if aw # 'on'") < da.find("sent = ") and 0 < ds.find("if pk < 1") < ds.find("sent = ")
        and "other computers may connect to the API" in da and "firewall" in ds   # 17 Nov 26 (audit round 1, P-3477): Linux's words
        # 03 Dec 26 - RELEASE_1.1 431: REMOTE.API moves the listener with no restart, so A's box says no session ends (it said a restart ends every one)
@@ -261,7 +262,7 @@ MUTANTS = [
     ("API on wants open typed again", "RM6", sub("page", "      case aw = 'on'\n", "      case aw = 'on'\n         typed = 'open'\n")),
     ("ssh on wants open typed again", "RM6", sub("page", "   if sw = 'on' then\n", "   if sw = 'on' then\n      typed = 'open'\n")),
     ("the API box no longer says every address", "RM6", sub("page", "SD listens on port 4247 on EVERY address and the firewall", "SD listens on port 4247 and the firewall")),
-    ("the ssh box no longer says other computers may connect", "RM6", sub("page", "'The firewall rule for the ssh server lets other computers on the network connect", "'The firewall rule for the ssh server lets connections")),
+    ("the ssh box no longer says other computers may connect", "RM6", sub("page", "'The firewall rule for the ssh server lets other computers connect to this one over ssh, on every type of network", "'The firewall rule for the ssh server lets connections")),
     ("S hands the terminal over", "RM6", sub("page", "takes effect at once.'\n   gosub confirm.and.run", "takes effect at once.'\n   gosub confirm.and.hand.over")),
     ("X deletes without a server under the cursor", "RM7", sub("page", "   if nsrv = 0 or ci < 1 or ci > nsrv then\n      msg = 'there is no server to delete'\n      return\n   end\n", "")),
     ("X sends the first server", "RM7", sub("page", "   d = defs<ci>\n   word = d<1, 1>\n   gosub plain.word", "   d = defs<1>\n   word = d<1, 1>\n   gosub plain.word")),

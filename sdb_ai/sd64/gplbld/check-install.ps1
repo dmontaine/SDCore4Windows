@@ -634,7 +634,7 @@ if ($confState -eq 'unreadable') {
         }
         switch ($scope) {
             'open' {
-                Info 'Other computers on your network may reach it.'
+                Info 'Other computers may reach it.'   # 03 Dec 26 - RELEASE_1.1 440: not "on your network"
             }
             'restricted' {
                 Info 'It is reachable from this computer only; "remote.api on" opens it to the network.'

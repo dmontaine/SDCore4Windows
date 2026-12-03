@@ -286,7 +286,9 @@ Name: "sshserver"; Description: "Install the OpenSSH server"; \
     GroupDescription: "1)  SSH Server - Availability and Access:"; Flags: checkablealone unchecked; \
     Check: SshServerAbsent
 
-Name: "sshserver\sshremote"; Description: "Let other computers on your network connect to this one over ssh (port 22)"; \
+; 03 Dec 26 - RELEASE_1.1 440 (owner: remote access is for remote workers and travelling administrators): "other computers", not
+; "on your network" - the box opens every type of network (437).
+Name: "sshserver\sshremote"; Description: "Let other computers connect to this one over ssh (port 22)"; \
     Flags: unchecked dontinheritcheck; \
     Check: SshServerAbsent and (not KeptConfReinstall)
 
@@ -301,7 +303,7 @@ Name: "sshserver\sshremote"; Description: "Let other computers on your network c
 ; sshremoteshut (unticked) and sshremoteopen (TICKED where port 22 was open), and unticking the second RESTRICTED a
 ; server SD did not install (PRE_RELEASE 76).  Linux Core never restricts one: Enter leaves it exactly as it was, and
 ; its "local and remote" only opens.  Ticked here: ssh-firewall.ps1 -Open.  Unticked: ApplySshFirewall does nothing.
-Name: "sshremotepresent"; Description: "Let other computers on your network connect to this one over ssh (port 22)"; \
+Name: "sshremotepresent"; Description: "Let other computers connect to this one over ssh (port 22)"; \
     GroupDescription: "1)  The ssh server is already installed."; Flags: unchecked; \
     Check: (not SshServerAbsent) and (not KeptConfReinstall)
 
@@ -538,7 +540,7 @@ Name: "sshremotepresent"; Description: "Let other computers on your network conn
 Name: "apiremote"; Description: "Provide the SD Core API (port 4247)"; \
     GroupDescription: "2)  SD Core API - Availability and Access:"; Flags: unchecked checkablealone; \
     Check: ApiConfAbsent
-Name: "apiremote\apinetwork"; Description: "Let other computers on your network reach it"; \
+Name: "apiremote\apinetwork"; Description: "Let other computers reach it"; \
     Flags: unchecked dontinheritcheck
 ; 26 Sep 26 - PYTHON, FROM THE RELEASE ZIP.  Owner, 26 Sep 2026: the release
 ; carries python.org's installer in python\ beside this .exe so nobody waits on
@@ -2964,7 +2966,7 @@ begin
   if Code = 0 then
   begin
     if Wanted then
-      Result := 'Other computers on your network CAN now connect to this one over ssh, ' +
+      Result := 'Other computers CAN now connect to this one over ssh, on every type of network, ' +
                 'because you asked for that.' + #13#10#13#10
     else
       Result := 'ssh can be reached from this computer only.' + #13#10#13#10;
@@ -3056,7 +3058,7 @@ begin
   if Code = 0 then
   begin
     if Wanted then
-      Result := 'Other computers on your network CAN now reach the SD Core API (port 4247).' + #13#10#13#10
+      Result := 'Other computers CAN now reach the SD Core API (port 4247), on every type of network.' + #13#10#13#10
     else
       { 30 Aug 26 - THIS ARM WAS UNREACHABLE UNTIL NOW.  PRE_RELEASE_FIXES 75:
         Wanted was ApiWanted, which is always true by the time we get here, so

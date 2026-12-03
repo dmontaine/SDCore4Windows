@@ -34,7 +34,7 @@
 *
 *    Says who may reach this machine's ssh server.
 *
-*       ON   other computers on the network may connect over ssh
+*       ON   other computers may connect over ssh, on every type of network (03 Dec 26, RELEASE_1.1 437/440)
 *       OFF  only this computer may connect
 *
 *    With no keyword it reports the current setting and changes nothing.
