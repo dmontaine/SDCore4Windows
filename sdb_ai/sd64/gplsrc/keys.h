@@ -17,6 +17,7 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
+ * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): K_PHANTOM_ACCOUNT (87), a phantom's parent's account; Windows only.
  * 21 Nov 26 Windows port - RELEASE_1.1 379 (Linux sd-elevate cred-own): K_CRED_OWN (86), a session's own SD password; Windows only.
  * 18 Nov 26 Windows port - RELEASE_1.1 339 (Linux S.267): K_SDSYS_LOCAL (175), SDSYS reached from this computer by a listed user.
  * 17 Nov 26 Windows port - four-version audit round 1, owner's answer 5a: SKT_INFO_TRACE (10) is carried from Linux 400500c.
@@ -618,6 +619,10 @@
    text or "ER" <FM> reason.  The service names the account from this process's token; nothing here names one.  An unelevated
    MODIFY.PASSWORD uses it, because $cred is SYSTEM and Administrators only.  GPL.BP/INT$KEYS.H carries the same number. */
 #define K_CRED_OWN           86
+/* 02 Dec 26 Windows port - RELEASE_1.1 424 (spec parity/account-work-spec.md draft 3, P1).  WINDOWS ONLY, in 58-89.  K_PHANTOM_ACCOUNT: for a
+   phantom, the account its parent stood in when it started it (op_phantom() writes the cell, kernel.c keeps it before LOGIN runs); "" for
+   any other process, and "" to anything but a $internal program.  LOGIN enters that account.  GPL.BP/INT$KEYS.H carries the same number. */
+#define K_PHANTOM_ACCOUNT    87
 
 /* PTERM() function action keys */
 #define PT_BREAK              1

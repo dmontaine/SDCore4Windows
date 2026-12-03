@@ -18,6 +18,7 @@
   	  * 
   	  * 
 	  * START-HISTORY:
+	  * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): K$PHANTOM.ACCOUNT (87), Windows only.
 	  * 21 Nov 26 Windows port - RELEASE_1.1 379 (Linux sd-elevate cred-own): K$CRED.OWN (86), Windows only.
 	  * 18 Nov 26 Windows port - RELEASE_1.1 339 (Linux S.267): K$SDSYS.LOCAL (175).
 	  * 18 Nov 26 Windows port - four-version audit round 2 (P-5475): K$WINSIZE stands before the S.63 gates and K$LOCK.TRACE after the AI keys, in Linux's order.
@@ -286,6 +287,7 @@
       $define K$RUNIN.CHILD     84      ;* run.in's debugged child: account:@fm:store:@fm:groups, '' for any other process
       $define K$RUNIN.DEBUG     85      ;* the SDSYS session's end of a run: 'O', 'P' (relay) or 'C' (end)
       $define K$CRED.OWN        86      ;* the session's OWN SD password via the SD service: 'query', 'verify', 'set' (RELEASE_1.1 379)
+      $define K$PHANTOM.ACCOUNT 87      ;* a phantom's parent's account at its start, '' otherwise; $internal only (02 Dec 26, RELEASE_1.1 424)
       * 13 Oct 26 dm (Linux 7ff476f) - The terminal's own size: kernel(K$WINSIZE, '') answers width, a field mark, height as the kernel last
       *   read them from the tty (start-up and every SIGWINCH), or null when it could not.  Must match gplsrc/keys.h.
       $define K$WINSIZE          92      ;* The terminal's size from the tty

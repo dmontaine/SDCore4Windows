@@ -160,6 +160,10 @@ READS_STATUS = {
         "a group that is there and cannot be read is 12005",
 }
 FAIL_CLOSED = {
+    # 02 Dec 26 - RELEASE_1.1 424 (spec draft 3, P1): LOGIN's phantom arm.
+    ("login", "if not(ph.ok) then ph.ok = is_grp_member(@logname, acc.rec<ACC$GROUP>)"):
+        "a phantom entering the account its parent stood in: a could-not-tell leaves ph.ok @false and the phantom is REFUSED (10051, "
+        "audited) - it never enters an account on a doubt, and its parent session is untouched",
     # 25 Oct 26 - the SCRAM sdapi gate moved to READS_STATUS with the sdfiles route (it reads status() now).
     # 18 Nov 26 - round 6, D3: the four state lines read the group inline, as Linux's (they were read into files.now / files.wnow / files.anow / ai.now first).
     ("create_account", "crt sysmsg(12487, acc.name, if is_grp_member(acc.uname, 'sdfiles') then 'yes' else 'no')  ;* Account %1 has files %2"):

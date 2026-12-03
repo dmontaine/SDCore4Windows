@@ -18,6 +18,8 @@
 * 
 * 
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (P1): a phantom enters the account its parent stood in (K$PHANTOM.ACCOUNT), under LOGTO's test and
+*           without the administrator flag; SH and OS.EXECUTE are off for a process from SDSYS outside sdsys.
 * 02 Dec 26 Windows port - RELEASE_1.1 420: the edit-gate comment says LOGTO now loads them from the entered account (comment only).
 * 22 Nov 26 Windows port - the sign-on banner is "SD Core for Windows, version <stamp>" (owner: "String Database" should appear
 *           nowhere a user could see it).
@@ -741,6 +743,29 @@ deffun radmin_open(arg) calling '!radmin_open'
          end
          void kernel(K$ADMINISTRATOR, 0)
 
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (spec parity/account-work-spec.md draft 3, P1; a read-only review's findings 1 and 3).  A PHANTOM
+*   ENTERS THE ACCOUNT ITS PARENT STOOD IN (K$PHANTOM.ACCOUNT, kept by the kernel from the cell op_phantom wrote before this process existed),
+*   not its user's own: a member of a group account who starts a phantom there gets the group's account and switches, and SDSYS, LOGTOd
+*   into an account, gets a phantom in that account WITHOUT the administrator flag (the seed is cleared here) - never one in sdsys.  The
+*   test is LOGTO's: the session came from SDSYS (K$OS.SDSYS.USER), or the user is in the account's group; and a suspended account is
+*   refused.  sdsys and the user's own account take the cases below, as before.
+      case is.phantom and kernel(K$PHANTOM.ACCOUNT, 0) # '' and downcase(kernel(K$PHANTOM.ACCOUNT, 0)) # 'sdsys' and downcase(kernel(K$PHANTOM.ACCOUNT, 0)) # downcase(@logname)
+         initial.account = downcase(kernel(K$PHANTOM.ACCOUNT, 0))
+         read acc.rec from acc.f, initial.account else
+            display sysmsg(5018, initial.account) ;* Account %1 not in register
+            audit.reason = 'not in the register'
+            goto terminate.connection
+         end
+         void kernel(K$ADMINISTRATOR, 0)
+         ph.ok = kernel(K$OS.SDSYS.USER, -1)
+         if not(ph.ok) then ph.ok = is_grp_member(@logname, acc.rec<ACC$GROUP>)
+         if upcase(trim(acc.rec<ACC$SUSPENDED>)) = 'SUSPENDED' then ph.ok = @false
+         if not(ph.ok) then
+            display sysmsg(10051) ;* You can only log in to your own account
+            audit.reason = 'a phantom may enter only an account its user could logto'
+            goto terminate.connection
+         end
+
       case kernel(K$FORCED.ACCOUNT,0) # ''   ;* "sd -Aname", or -INTERNAL
          initial.account = downcase(kernel(K$FORCED.ACCOUNT,0))
 
@@ -1121,8 +1146,11 @@ deffun radmin_open(arg) calling '!radmin_open'
 *   logto reloads them when the account changes): SH and OS.EXECUTE are OFF unless this account's register record says 'yes'.
 *   SDSYS switches them (MODIFY.ACCOUNT SH-ON / OS-ON).  Blank, or an account with no record, is denied.  The administrator
 *   needs no grant - USR_ADMIN passes the gate on its own.  This replaces the person-keyed OS.USERS record (owner, 23 Oct).
-   void kernel(K$SH,      upcase(trim(acc.rec<ACC$SH>)) = 'YES')
-   void kernel(K$OS.EXEC, upcase(trim(acc.rec<ACC$OS.EXEC>)) = 'YES')
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): and OFF for a process that came from SDSYS standing in another account (a phantom
+*   SDSYS started after a LOGTO, above): nothing of SDSYS's own process runs the account's shell.  sdsys's own sign-on is unchanged.
+   lg.from.sdsys = kernel(K$OS.SDSYS.USER, -1) and initial.account # 'sdsys'
+   void kernel(K$SH,      not(lg.from.sdsys) and upcase(trim(acc.rec<ACC$SH>)) = 'YES')
+   void kernel(K$OS.EXEC, not(lg.from.sdsys) and upcase(trim(acc.rec<ACC$OS.EXEC>)) = 'YES')
    void kernel(K$SD.ACCOUNTS, upcase(trim(acc.rec<ACC$SD.ACCOUNTS>)) = 'YES')   ;* 16 Oct 26: the SD.ACCOUNTS gate, off unless 'yes'
 * 17 Oct 26 dm - S.65 slice 1: the NET gate (SDNet remote files) is account-scoped like SD.ACCOUNTS, so CPROC's logto reloads and restores it.  Off
 *   unless 'yes'.

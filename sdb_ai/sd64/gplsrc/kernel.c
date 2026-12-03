@@ -17,6 +17,7 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  *
  * START-HISTORY:
+ * 02 Dec 26 Windows port - RELEASE_1.1 424: a phantom keeps the account its parent stood in (phantom_account_import) as it claims its cell.
  * 18 Nov 26 Windows port - from Linux ab511b4e (S.270, RELEASE_1.1 343): an ABORT unwinds the e-stack only for the levels it casts off
  *           (level by level, as STOP), not the whole stack at the setjmp; a trapped abort had wiped the e-stack items of the programs it
  *           returned to (an outer EXECUTE ... CAPTURING's target among them: a crash in that CAPTURE).
@@ -121,6 +122,7 @@ void fatal_signal_handler(int signum);
 void sigusr1_handler(int signum);
 void set_old_tty_modes(void);
 void phantom_nonce_import(void); /* op_kernel.c */
+void phantom_account_import(USER_ENTRY *uptr); /* op_kernel.c, 02 Dec 26 RELEASE_1.1 424 */
 
 /* ======================================================================
    init_kernel()  -  Kernel initialisation                                */
@@ -194,6 +196,10 @@ retry_login:
 
   if (is_phantom) {
     my_uptr = UPtr(phantom_user_index);
+    /* 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): the account the parent stood in, which op_phantom() wrote into
+       this cell under SHORT_CODE before the child was started, taken now - before LOGIN or anything else can set the cell's
+       account - for K_PHANTOM_ACCOUNT.  LOGIN enters it rather than the user's own account. */
+    phantom_account_import(my_uptr);
   } else {
     for (i = 1; i <= sysseg->max_users; i++) {
       uptr = UPtr(i);

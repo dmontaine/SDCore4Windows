@@ -198,7 +198,8 @@ def checks(raw):
     ck("L2", "the remote session holds none of the gates, whatever its register record says: this session's copy of the record says shut for sh, os.execute, sd.accounts, net, "
        "shared write, voc, bp and dict editing ('' each) and shared read ('no') BEFORE the one place that loads them",
        all(("acc.rec<ACC$%s> = ''" % g) in gz for g in ("SH", "OS.EXEC", "SD.ACCOUNTS", "NET", "SHARED.WRITE", "VOC.EDIT", "BP.EDIT", "DICT.EDIT")) and "acc.rec<ACC$SHARED.READ> = 'no'" in gz
-       and 0 < zs < lg.find("   void kernel(K$SH,      upcase(trim(acc.rec<ACC$SH>)) = 'YES')") and not re.search(r"write[uv]? acc\.rec\b", lg), str(zs))
+       # 02 Dec 26 RELEASE_1.1 424 (P1): the SH line also says "not for a process from SDSYS outside sdsys" (not(lg.from.sdsys))
+       and 0 < zs < lg.find("   void kernel(K$SH,      not(lg.from.sdsys) and upcase(trim(acc.rec<ACC$SH>)) = 'YES')") and not re.search(r"write[uv]? acc\.rec\b", lg), str(zs))
     ck("L3", "the remote session's seven administration names in its VOC are $radmin (V CA $radmin), written at sign-in and only for that session",
        "radmin.rec = 'V' : @fm : 'CA' : @fm : '$radmin'" in lg
        and "radmin.names = 'create.account' : @fm : 'delete.account' : @fm : 'modify.account' : @fm : 'modify.password' : @fm : 'remote.sdsys'\n      radmin.names := @fm : 'remote.ssh' : @fm : 'remote.api'\n      for radmin.i = 1 to dcount(radmin.names, @fm)" in lg

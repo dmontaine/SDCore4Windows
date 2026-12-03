@@ -17,6 +17,8 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
+ * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): phantom_account_import() and K_PHANTOM_ACCOUNT (87): a phantom enters the account
+ *           its parent stood in (LOGIN), not its user's own.
  * 21 Nov 26 Windows port - RELEASE_1.1 379 (Linux sd-elevate cred-own): K_CRED_OWN (86), the session's own SD password through the
  *           SD service (win32credown.c; cred_own_key()).
  * 18 Nov 26 Windows port - RELEASE_1.1 344, from Linux 02507803 (S.264): K_OWN_ADDR (176), is an address one of this machine's own (sd_ownaddr.c).
@@ -199,6 +201,18 @@ void phantom_nonce_import(void) {
     memset((char *)p, 0, strlen(p));
     unsetenv(PHANTOM_NONCE_ENV);
   }
+}
+
+/* phantom_account_import()  -  a phantom's account (kernel.c, as it claims its cell): 02 Dec 26 Windows port, RELEASE_1.1 424 (spec draft 3,
+   P1).  op_phantom() copied the parent's account into the cell under SHORT_CODE before the child existed; it is kept here, before LOGIN
+   can set the cell's account, and answered by K_PHANTOM_ACCOUNT ("" for any other process).  Nothing a caller passes counts.          */
+
+Private char phantom_parent_account[MAX_ACCOUNT_NAME_LEN + 1] = "";
+
+void phantom_account_import(USER_ENTRY *uptr) {
+  phantom_parent_account[0] = '\0';
+  if ((uptr != NULL) && (strlen((char *)(uptr->account)) <= MAX_ACCOUNT_NAME_LEN))
+    strcpy(phantom_parent_account, (char *)(uptr->account));
 }
 
 /* phantom_child_environment()  -  op_phantom(): a copy of this process's environment for the new process to be started with.  Any
@@ -2053,6 +2067,12 @@ void op_kernel() {
 
     case K_RUNIN_DEBUG:
       runin_debug_key(descr, &result);
+      break;
+
+    /* 02 Dec 26 Windows port - RELEASE_1.1 424: see phantom_account_import().  Read only; "" unless this process is a phantom; only to a
+       $internal program (LOGIN), "" to anything else. */
+    case K_PHANTOM_ACCOUNT:
+      k_put_c_string((process.program.flags & HDR_INTERNAL) ? phantom_parent_account : "", &result);
       break;
 
     /* 21 Nov 26 Windows port - RELEASE_1.1 379: see cred_own_key(). */
