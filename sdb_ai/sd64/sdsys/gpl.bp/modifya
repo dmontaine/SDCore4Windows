@@ -19,6 +19,9 @@
 * 
 *
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 429 (owner, 2 Dec: "yes"): SH-ON / SH-OFF and OS-ON / OS-OFF are allowed on a GROUP account (sdg_), off
+*           unless the administrator turns them on, so every member of the group has the same access (the owner's group rule).  An OTHER account is
+*           still refused with 10105.
 * 19 Nov 26 Windows port - RELEASE_1.1 336 (S.62 item 8, Linux 8a300f04): sdsys is refused with 15189, which names remote.sdsys, not 12001.
 * 18 Nov 26 Windows port - four-version audit round 6, D3 (RELEASE_1.1 336): the program takes the shape of Linux's modifya.  The action word is read
 *           before the group test, upcased once, and the multi-word arm ends in stop; the group test (10024) guards only ADD / DELETE (add.delete.arm).
@@ -250,7 +253,8 @@
 * the 18 Sep 58/62 posture this description used to record died with the tier
 * that made the account an administrator.
 *
-* THE FOUR OS FORMS REFUSE A GROUP ACCOUNT (10105).  They are four switches
+* THE FOUR OS FORMS REFUSE AN OTHER ACCOUNT (10105); a GROUP account may have
+* them since 2 Dec 26 (RELEASE_1.1 429).  They are four switches
 * over two fields rather than four names for one state, so SH-OFF leaves
 * OS.EXECUTE alone.
 *
@@ -1585,7 +1589,10 @@ set.ai:
 os.set:
 *   SD-ON / SD-OFF (the SD.ACCOUNTS gate, Linux 7ceb50d) are allowed on a GROUP account: what that gate opens is decided for
 *   each person by the groups they are in.
-   if group.name[1,4] # 'sdu_' and os.field # ACC$SD.ACCOUNTS and os.field # ACC$VOC.EDIT and os.field # ACC$BP.EDIT and os.field # ACC$DICT.EDIT and os.field # ACC$SHARED.READ and os.field # ACC$SHARED.WRITE and os.field # ACC$NET and os.field # ACC$PINS then
+*   02 Dec 26 (RELEASE_1.1 429, owner): a GROUP account (sdg_) may have SH and OS.EXECUTE too, off unless turned on: the owner's group rule, every
+*   member the same access.  What runs, runs as the member who entered (or as sdrunin under run.in run); an OTHER account is still refused (10105).
+   os.grp.ok = (group.name[1,4] = 'sdg_') and (os.field = ACC$SH or os.field = ACC$OS.EXEC)
+   if group.name[1,4] # 'sdu_' and not(os.grp.ok) and os.field # ACC$SD.ACCOUNTS and os.field # ACC$VOC.EDIT and os.field # ACC$BP.EDIT and os.field # ACC$DICT.EDIT and os.field # ACC$SHARED.READ and os.field # ACC$SHARED.WRITE and os.field # ACC$NET and os.field # ACC$PINS then
       @system.return.code = -ER$FAILED
 *     10 Nov 26 (Linux 44807a43, S.88 plan 2.9, D2): the recovery copy has its own words for why: it is kept only in a user account, for its own person.
       if os.field = ACC$RECOVERY then

@@ -18,6 +18,8 @@
 *
 *
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 429 (owner, 2 Dec: "yes"): a GROUP account may be created with SH or OS.EXECUTE (written 'yes' only
+*           when asked, blank is off), as MODIFY.ACCOUNT now allows them there; an OTHER account is still refused with 10105.
 * 18 Nov 26 Windows port - the targeted check after round 6 (P-8296, P-8297): the case-inversion warning is Linux's one if, and 10007
 *           and the password loop follow create_user's refusal instead of sitting in its else, as Linux's create_account:339-346.
 * 18 Nov 26 Windows port - four-version audit round 6, D3 (RELEASE_1.1 336): the routine takes the shape of Linux's create_account.  The settings are read
@@ -664,11 +666,7 @@ PW.TRY.AGAIN:
        err = 10087:@vm:acc.name ;* %1 is a group account and has no remote access
        goto exit.create
      end
-     if os.sh.want or os.exec.want then
-       @system.return.code = -ER$ARGS
-       err = 10105:@vm:acc.name ;* %1 is a group account and has no Windows user, so it has no shell to permit
-       goto exit.create
-     end
+* 02 Dec 26 Windows port - RELEASE_1.1 429 (owner): the 10105 refusal of SH and OS.EXECUTE is lifted for a GROUP account; they are recorded below.
 * 17 Oct 26 dm - S.65 slice 2c: and no files-only login to give (10087; the group account is reached with logto).
      if files.want or files.write.want or files.admin.want or ai.want then      ;* 13 Nov 26 (Linux S.69 step 2): and no AI gate to give, for the same reason
        @system.return.code = -ER$ARGS
@@ -1202,6 +1200,8 @@ PW.TRY.AGAIN:
 * A group or other account has no sign-on of its own to carry them, but MODIFY.ACCOUNT allows the switches there, so the words are
 *   honoured here too: written only when asked (blank is off).
    if acc.type # "USER" then
+     if os.sh.want then acc.rec<ACC$SH> = 'yes'           ;* 02 Dec 26, RELEASE_1.1 429: a GROUP account only (OTHER is refused above)
+     if os.exec.want then acc.rec<ACC$OS.EXEC> = 'yes'
      if edit.voc.want then acc.rec<ACC$VOC.EDIT> = 'yes'
      if edit.bp.want then acc.rec<ACC$BP.EDIT> = 'yes'
      if edit.dict.want then acc.rec<ACC$DICT.EDIT> = 'yes'

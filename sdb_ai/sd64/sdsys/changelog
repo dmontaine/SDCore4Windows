@@ -2,6 +2,14 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+2 Dec 26   A GROUP ACCOUNT MAY HAVE THE SHELL AND OS.EXECUTE, OFF UNTIL THE ADMINISTRATOR TURNS THEM ON.
+
+             What        - modify.account <group> sh-on / os-on (and create.account group ... sh-on os-on) were refused;
+                           they are now accepted.  Every member then has them while in that account; what runs, runs
+                           as the member who entered it.  An "other" account is still refused.
+             Why         - Every member of a group must have the same access, including to group programs that need
+                           OS.EXECUTE.
+
 2 Dec 26   THE ADMINISTRATOR CAN COPY A PROGRAM, A VOC ENTRY OR A DICTIONARY ITEM FROM ONE ACCOUNT TO ANOTHER.
 
              What        - On the master files page, T copies the record under the cursor into another account, picked

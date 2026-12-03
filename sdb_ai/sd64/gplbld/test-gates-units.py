@@ -411,9 +411,11 @@ def checks(srcs, messages_dir):
     grp = ca[at(ca, "case acc.type = 'GROUP'"):at(ca, "case acc.type = 'OTHER'")]
     oth = ca[at(ca, "case acc.type = 'OTHER'"):]
     refusal = r"if os\.sh\.want or os\.exec\.want then\s*@system\.return\.code = -ER\$ARGS\s*err = 10105:@vm:acc\.name"   # 18 Nov 26 (D3): Linux's names
-    ck("B7 a GROUP and an OTHER account given SH or OS are refused with 10105 (and a GROUP one given a route with 10087, first, as Linux)",
-       re.search(refusal, grp) and re.search(refusal, oth[:1200])
-       and 0 < at(grp, "if access.given then") < at(grp, "if os.sh.want or os.exec.want then")
+    # 02 Dec 26 (RELEASE_1.1 429, owner "yes"): a GROUP account may have SH and OS.EXECUTE, written 'yes' only when asked; OTHER is still refused
+    ck("B7 an OTHER account given SH or OS is refused with 10105; a GROUP account is not, and records each only when asked "
+       "(a GROUP one given a route is still refused with 10087)",
+       not re.search(refusal, grp) and re.search(refusal, oth[:1200])
+       and "if os.sh.want then acc.rec<ACC$SH> = 'yes'" in ca and "if os.exec.want then acc.rec<ACC$OS.EXEC> = 'yes'" in ca
        and re.search(r"if access\.given then\s*@system\.return\.code = -ER\$ARGS\s*err = 10087:@vm:acc\.name", grp))
     wr = at(ca, "write acc.rec to acc.f, acc.name")
     # 18 Nov 26 (round 6, D3): Linux's shape - the two fields are written in the register record's USER case (after its ACC$GROUP line), with Linux's names
@@ -444,8 +446,11 @@ def checks(srcs, messages_dir):
     # 17 Nov 26 Windows port (four-version audit round 1, P-3212): os.set says Linux's 10114 for a failed write (it said 10104)
     ck("B12 os.set writes the register under a lock (readu before write) and reports a failed write",
        0 < rd < wt and "sysmsg(10114, acc.name)" in osset[wt:])
-    ck("B13 os.set reports both fields afterwards (10102), refuses a non-sdu_ account (10105) and says 'no change' (10080)",
-       "sysmsg(10102, acc.name, os.sh.now, os.ex.now)" in osset and "sysmsg(10105, acc.name)" in osset and "sysmsg(10080, acc.name)" in osset)
+    ck("B13 os.set reports both fields afterwards (10102), refuses an account that is neither sdu_ nor (for SH and OS.EXECUTE only) sdg_ "
+       "(10105) and says 'no change' (10080)",
+       "sysmsg(10102, acc.name, os.sh.now, os.ex.now)" in osset and "sysmsg(10105, acc.name)" in osset and "sysmsg(10080, acc.name)" in osset
+       and "os.grp.ok = (group.name[1,4] = 'sdg_') and (os.field = ACC$SH or os.field = ACC$OS.EXEC)" in osset
+       and "if group.name[1,4] # 'sdu_' and not(os.grp.ok) and" in osset)
 
     ed = c["edit"]
     cpm = ed[at(ed, "check.permitted:"):][:1400]
@@ -721,12 +726,14 @@ MUTANTS = [
     ("the SH verb gate is removed", sub("cproc", "   if not(kernel(K$ADMINISTRATOR, -1)) and not(kernel(K$SH, -1)) then\n      display sysmsg(10053, @logname)", "   if @false then\n      display sysmsg(10053, @logname)")),
     ("the SH verb gate no longer reads the account's grant", sub("cproc", "   if not(kernel(K$ADMINISTRATOR, -1)) and not(kernel(K$SH, -1)) then\n      display sysmsg(10053, @logname)", "   if not(kernel(K$ADMINISTRATOR, -1)) and not(@true) then\n      display sysmsg(10053, @logname)")),
     ("the SH verb gate comes after the command has run", swap("cproc", "   if not(kernel(K$ADMINISTRATOR, -1)) and not(kernel(K$SH, -1)) then\n      display sysmsg(10053, @logname) ;* %1 is not permitted to use the shell\n      return\n   end\n", "   os.execute os.command.text\n")),
-    ("LOGIN grants everyone both", sub("login", "void kernel(K$SH,      upcase(trim(acc.rec<ACC$SH>)) = 'YES')", "void kernel(K$SH,      1)")),
+    ("LOGIN grants everyone both", sub("login", "void kernel(K$SH,      not(lg.from.sdsys) and upcase(trim(acc.rec<ACC$SH>)) = 'YES')", "void kernel(K$SH,      1)")),   # 02 Dec 26: P1's lg.from.sdsys (6a0c4670)
     ("a new account is on both routes by default again", sub("create_account", "access.ssh = (settings<CA$ROUTE.SSH> = 1)", "access.ssh = settings<CA$ROUTE.SSH> # '0'")),
     # 18 Nov 26 (round 6, D3): the create_account and modifya mutants aim at Linux's names and shape (os.sh.want, case action = 'X', one-line os.field ; os.want)
     ("a new account gets the shell by default", sub("create_account", "os.sh.want = (settings<CA$OS.SH> = 1)", "os.sh.want = (settings<CA$OS.SH> # '0')")),
     ("ATTACH turns the four on again for the installing user", sub("create_account", "         return\n      end\n* 23 Oct 26 Windows port - from Linux abcda0c", "         return\n      end\n      access.ssh = @true\n      os.sh.want = @true\n* 23 Oct 26 Windows port - from Linux abcda0c")),
-    ("a GROUP account may be given a shell", sub("create_account", "     if os.sh.want or os.exec.want then\n       @system.return.code = -ER$ARGS\n       err = 10105:@vm:acc.name ;* %1 is a group account", "     if @false then\n       @system.return.code = -ER$ARGS\n       err = 10105:@vm:acc.name ;* %1 is a group account")),
+    # 02 Dec 26 (RELEASE_1.1 429): a GROUP account may now have a shell; the mutants are that it never records one, and that os.set lets any account have one
+    ("a GROUP account asked for a shell is not given one", sub("create_account", "     if os.sh.want then acc.rec<ACC$SH> = 'yes'", "     if @false then acc.rec<ACC$SH> = 'yes'")),
+    ("os.set lets an OTHER account have a shell", sub("modifya", "os.grp.ok = (group.name[1,4] = 'sdg_') and", "os.grp.ok = @true and")),
     ("a GROUP account may be given a route", sub("create_account", "     if access.given then\n       @system.return.code = -ER$ARGS\n       err = 10087", "     if @false then\n       @system.return.code = -ER$ARGS\n       err = 10087")),
     ("an OTHER account may be given a shell", sub("create_account", "     if os.sh.want or os.exec.want then\n       @system.return.code = -ER$ARGS\n       err = 10105:@vm:acc.name ;* %1 has no", "     if @false then\n       @system.return.code = -ER$ARGS\n       err = 10105:@vm:acc.name ;* %1 has no")),
     ("the register is written without the gate fields", sub("create_account", "     acc.rec<ACC$SH> = if os.sh.want then 'yes' else 'no'\n", "")),
