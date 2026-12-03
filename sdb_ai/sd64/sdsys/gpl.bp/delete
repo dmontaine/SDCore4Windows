@@ -336,8 +336,7 @@ prog.clean:
             delete @voc, loc.ids<li>
             display sysmsg(3040, loc.ids<li>) ;* xx deleted from the local catalogue
             cat.gone = @true
-            loc.ids = delete(loc.ids, li)
-            loc.objs = delete(loc.objs, li)
+            loc.objs<li> = ''                 ;* never matched again (no DELETE() function: the bootstrap compiler reads it as a variable - Linux, 3 Dec 26)
          end
       next li
    end
