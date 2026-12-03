@@ -687,8 +687,10 @@ function Test-NetTypes ($rule, $what, $fix) {
     $np = [string]$rule.Profile
     $nAny = @(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any'
     if ($nAny -and [string]$rule.Enabled -eq 'True' -and -not (($np -eq 'Any') -or (($np -match 'Domain') -and ($np -match 'Private') -and ($np -match 'Public')))) {
-        Problem ('Other computers may reach ' + $what + ' only while Windows calls the network ' + $np + ' (rule "' + $rule.DisplayName + '").')
-        Info ('To let them reach it on every type of network, run ' + $fix + ' as the administrator.')
+        # RELEASE_1.1 444 (owner, Linux chat 3 Dec, mail T2359): an administrator may close the port on chosen networks and SD keeps
+        # that choice, so this is information, not a problem; only the verb reopens every network.
+        Info ('Other computers may reach ' + $what + ' only while Windows calls the network ' + $np + ' (rule "' + $rule.DisplayName + '").')
+        Info ('If that was not your choice, ' + $fix + ' opens it on every type of network.')
     }
 }
 try { Test-NetTypes (Get-NetFirewallRule -Name 'SD-API-In-TCP' -ErrorAction SilentlyContinue) 'the SD API' 'remote.api on' } catch { }
