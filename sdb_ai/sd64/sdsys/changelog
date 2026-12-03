@@ -11,8 +11,8 @@ Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
                            session ends.
                          - The installer asks SDSYS's SD Core password (the one ssh and the SD API check) after
                            its Windows password.  Enter leaves it to be asked at SDSYS's first sign-in, as before.
-                         - Uninstalling with "keep the configuration" keeps the remote API setting and the TLS
-                           certificate (the sd-tls folder) with sd.conf, and deleting the configuration removes both.
+                         - Uninstalling: the remote API setting is part of the configuration (kept or deleted with
+                           sd.conf), and the TLS certificate is kept whenever the database is.
              Why         - Each was a difference from SD Core for Linux that Windows did not need.
 
 2 Dec 26   THE ADMINISTRATOR CAN RUN A PROGRAM AS ANOTHER ACCOUNT: run.in <account> run <file> <program>.

@@ -7079,9 +7079,9 @@ const
     "simplifies". }
   SD_FILE_ATTRIBUTE_REPARSE_POINT = $400;
 
-{ 03 Dec 26 - RELEASE_1.1 434 (deviation record row 37, a choice, not OS): KeepName2 is kept as well.  "Delete the database, keep the
-  configuration" keeps sd-tls beside sd.conf - the remote-API setting (sdsys-api) and the TLS certificate and key - as Linux keeps
-  /etc/sdcore and /etc/sd-tls with its configuration.  '' keeps nothing more. }
+{ 03 Dec 26 - RELEASE_1.1 434 (deviation record row 37, a choice, not OS): KeepName2 is kept as well ('' keeps nothing more).  "Delete
+  the database, keep the configuration" keeps sd.conf and, of sd-tls, only the remote-API setting sdsys-api: as Linux, the setting
+  follows the configuration (/etc/sdcore/sdsys-api) and the TLS identity the database (/etc/sd-tls). }
 function DelTreeExceptOne(const Root, KeepName, KeepName2: String): Boolean;
 var
   FR: TFindRec;
@@ -7315,8 +7315,8 @@ begin
             'stored in them, including the SDSYS account.');
 
   ConfDelete := KeepOrDelete('Remove the SD Core configuration file?',
-            AddBackslash(DataPath) + 'sd.conf' + #13#10 + AddBackslash(DataPath) + 'sd-tls' + #13#10#13#10 +
-            'The SD Core settings file, and the remote API setting and TLS certificate.');
+            AddBackslash(DataPath) + 'sd.conf' + #13#10 + AddBackslash(DataPath) + 'sd-tls\sdsys-api' + #13#10#13#10 +
+            'The SD Core settings file, and the remote API setting.');
 
   { sd.conf LIVES INSIDE THE TREE, which is why these two answers cannot each
     be a plain delete.  "Both" is one DelTree; "the database but NOT the
@@ -7347,7 +7347,13 @@ begin
     if ConfDelete then
       DbFailed := not DelTree(DataPath, True, True, True)
     else
-      DbFailed := not DelTreeExceptOne(DataPath, 'sd.conf', 'sd-tls');   { 03 Dec 26 - RELEASE_1.1 434: sd-tls is configuration too }
+    begin
+      { 03 Dec 26 - RELEASE_1.1 434, as Linux (mail 2026-12-03T1145; deletesdcore.sh 486-502, 675): the TLS identity follows the
+        DATABASE and goes with it; the remote-API setting (sd-tls\sdsys-api) follows the CONFIGURATION and stays with sd.conf. }
+      DbFailed := not DelTreeExceptOne(DataPath, 'sd.conf', 'sd-tls');
+      if not DelTreeExceptOne(AddBackslash(DataPath) + 'sd-tls', 'sdsys-api', '') then
+        DbFailed := True;
+    end;
     { 19 Nov 26 - RELEASE_1.1 357: with the AI keys gone, the sd-ai service account's profile (their DPAPI master key) goes too; Windows
       never removes a deleted service's profile.  Only here: a kept database keeps it, or a reinstall could not read the kept keys. }
     if (not DbFailed) and (AiHelperScript <> '') then
@@ -7362,9 +7368,10 @@ begin
       that is already absent - the outcome the reader asked for. }
     if FileExists(AddBackslash(DataPath) + 'sd.conf') then
       ConfFailed := not DeleteFile(AddBackslash(DataPath) + 'sd.conf');
-    { 03 Dec 26 - RELEASE_1.1 434: the configuration is sd-tls too (the remote-API setting, the TLS certificate). }
-    if DirExists(AddBackslash(DataPath) + 'sd-tls') then
-      if not DelTree(AddBackslash(DataPath) + 'sd-tls', True, True, True) then
+    { 03 Dec 26 - RELEASE_1.1 434, as Linux: the configuration includes the remote-API setting (sd-tls\sdsys-api), which goes;
+      the TLS identity follows the database, which is kept, so it stays (a client that checks the key still trusts it). }
+    if FileExists(AddBackslash(DataPath) + 'sd-tls\sdsys-api') then
+      if not DeleteFile(AddBackslash(DataPath) + 'sd-tls\sdsys-api') then
         ConfFailed := True;
   end;
 

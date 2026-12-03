@@ -83,15 +83,18 @@ def rows(t):
     out.append(("P3", "SDSYS_PW_SETUP never displays the password, and clears it after the write", not shown and "pw1 = '' ; pw2 = ''" in pw,
                 "%s" % shown))
     iss = t["iss"]
-    out.append(("K1", "uninstall, delete the database and keep the configuration: sd.conf AND sd-tls are kept",
+    # 3 Dec 26 (Linux mail T1145, deletesdcore.sh 486-502, 675): the TLS identity follows the DATABASE, the remote-API setting (sdsys-api) the CONFIGURATION
+    out.append(("K1", "uninstall, delete the database and keep the configuration: sd.conf and sd-tls\\sdsys-api are kept, the TLS identity goes",
                 "DbFailed := not DelTreeExceptOne(DataPath, 'sd.conf', 'sd-tls');" in iss
+                and "if not DelTreeExceptOne(AddBackslash(DataPath) + 'sd-tls', 'sdsys-api', '') then" in iss
                 and "function DelTreeExceptOne(const Root, KeepName, KeepName2: String): Boolean;" in iss
                 and "((KeepName2 = '') or (CompareText(FR.Name, KeepName2) <> 0)) then" in iss))
     cb = iss[iss.find("  else if ConfDelete then"):]
     cb = cb[:cb.find("  { WHEN BOTH WENT")]
-    out.append(("K2", "uninstall, delete the configuration and keep the database: sd-tls goes with sd.conf, and a failure is reported",
-                "if DirExists(AddBackslash(DataPath) + 'sd-tls') then" in cb and "DelTree(AddBackslash(DataPath) + 'sd-tls', True, True, True)" in cb
-                and "ConfFailed := True;" in cb))
+    out.append(("K2", "uninstall, delete the configuration and keep the database: sdsys-api goes with sd.conf, the TLS identity stays, "
+                "and a failure is reported",
+                "if not DeleteFile(AddBackslash(DataPath) + 'sd-tls\\sdsys-api') then" in cb and "ConfFailed := True;" in cb
+                and "DelTree(AddBackslash(DataPath) + 'sd-tls'" not in cb))
     return [(r[0], r[1], r[2], r[3] if len(r) > 3 else "") for r in rows_fix(out)]
 
 
@@ -109,8 +112,9 @@ MUTANTS = [
      "        }\n        $null = $p\n    }\n    catch {\n        Write-Host ('ERROR: SD Core could not be started: ' + $_.Exception.Message)\n    }\n    Write-Host ''\n    if (-not (Test-SdCredentialSet -Path $sdsysCred))"),
     ("pwsetup", "the password is shown", "               display sysmsg(10093, 'SDSYS') ;* Password set for account %1\n", "               display pw1\n"),
     ("pwsetup", "the second entry is echoed", "      input pw2 HIDDEN\n", "      input pw2\n"),
-    ("iss", "a kept configuration loses sd-tls", "DelTreeExceptOne(DataPath, 'sd.conf', 'sd-tls');", "DelTreeExceptOne(DataPath, 'sd.conf', '');"),
-    ("iss", "a deleted configuration keeps sd-tls", "    if DirExists(AddBackslash(DataPath) + 'sd-tls') then\n", "    if False then\n"),
+    ("iss", "a kept configuration loses the API setting", "DelTreeExceptOne(DataPath, 'sd.conf', 'sd-tls');", "DelTreeExceptOne(DataPath, 'sd.conf', '');"),
+    ("iss", "a deleted database keeps the TLS identity", "      if not DelTreeExceptOne(AddBackslash(DataPath) + 'sd-tls', 'sdsys-api', '') then\n        DbFailed := True;\n", ""),
+    ("iss", "a deleted configuration keeps the API setting", "      if not DeleteFile(AddBackslash(DataPath) + 'sd-tls\\sdsys-api') then\n", "      if False then\n"),
 ]
 
 
