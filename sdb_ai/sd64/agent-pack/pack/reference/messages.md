@@ -7533,6 +7533,15 @@ Idle: signing out in %1 s
 
 cited by: `ide`
 
+### msg:12758
+> kind=message tier=reference since=- src=sdsys/messages/12758:1#047a1c34
+
+```
+Remote ssh access is NOT on.  The firewall rule now lets other computers in, but\nthe ssh server listens on this computer only, by a ListenAddress line in\nC:\ProgramData\ssh\sshd_config.  SD does not change that file for a server it\ndid not install.  Remove that line, restart the ssh server, then run:\n\n    remote.ssh on
+```
+
+cited by: `remotessh`
+
 ### msg:12759
 > kind=message tier=reference since=- src=sdsys/messages/12759:1#26229550
 

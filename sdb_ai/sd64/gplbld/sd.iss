@@ -2898,10 +2898,13 @@ end;
   distinguishes three outcomes and the middle one is likely on a fresh machine.
   It is also fast, so it needs no StatusMsg - which is what kept the OpenSSH
   install itself in [Run]. }
+{ 03 Dec 26 - RELEASE_1.1 453, as Linux S.334: ssh-firewall.ps1 -Open exits 3 when the rule is open but sshd listens on this
+  computer only by a ListenAddress of its own; that is NOT ENABLED, never "other computers CAN now connect".  The repair
+  commands below name the switch that was asked for (-Open or -Restrict), not always -Restrict. }
 function ApplySshFirewall: String;
 var
   Code: Integer;
-  Ps, Args: String;
+  Ps, Args, Again: String;
   Wanted: Boolean;
 begin
   Result := '';
@@ -2956,6 +2959,10 @@ begin
     Args := Args + ' -Open'
   else
     Args := Args + ' -Restrict';
+  if Wanted then
+    Again := '-Open'
+  else
+    Again := '-Restrict';
 
   if not Exec(Ps, Args, '', SW_HIDE, ewWaitUntilTerminated, Code) then
   begin
@@ -2971,16 +2978,20 @@ begin
     else
       Result := 'ssh can be reached from this computer only.' + #13#10#13#10;
   end
+  else if (Code = 3) and Wanted then
+    Result := 'ssh access for other computers is NOT ENABLED: the ssh server listens on this computer only, ' +
+              'by a ListenAddress line in C:\ProgramData\ssh\sshd_config. Remove that line, restart the ssh ' +
+              'server, then run remote.ssh on.' + #13#10#13#10
   else if Code = 2 then
     { The likely case when a restart is outstanding: the capability has not
       finished registering its firewall rule, so there is nothing to scope. }
     Result := 'Who may reach ssh has NOT been set yet. Restart, then run from an ' +
               'ELEVATED PowerShell prompt:' + #13#10#13#10 +
-              '    powershell -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}') + '\ssh-firewall.ps1" -Installed -Restrict' + #13#10#13#10
+              '    powershell -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}') + '\ssh-firewall.ps1" -Installed ' + Again + #13#10#13#10
   else
     Result := 'Setting who may reach ssh FAILED. Run from an ELEVATED PowerShell prompt ' +
               'to see why:' + #13#10#13#10 +
-              '    powershell -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}') + '\ssh-firewall.ps1" -Installed -Restrict' + #13#10#13#10;
+              '    powershell -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}') + '\ssh-firewall.ps1" -Installed ' + Again + #13#10#13#10;
 end;
 
 { WHO MAY REACH THE API PORT.  Owner's decision, 21 Aug 2026: the API is

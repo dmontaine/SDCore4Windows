@@ -30,8 +30,17 @@ FILES = {
     "chk": os.path.join(HERE, "check-install.ps1"),
     "iss": os.path.join(HERE, "sd.iss"),
     "ins": os.path.join(HERE, "install-ssh.ps1"),
+    "rsh": os.path.join(HERE, os.pardir, "sdsys", "gpl.bp", "remotessh"),
+    "msg": os.path.join(HERE, os.pardir, "sdsys", "messages", "12758"),
 }
-EXPECTED = 24
+EXPECTED = 27
+
+# 03 Dec 26 - RELEASE_1.1 453, as Linux S.334: -Open with sshd still on this computer only is exit 3, NOT ENABLED, everywhere.
+NE_IF = "if ($wantOpen -and $loopOnly) {"
+NE_SAY = "ssh-firewall: NOT ENABLED for other computers - the rule is open, but sshd listens on this computer only ("
+ISS_NE = "else if (Code = 3) and Wanted then\n    Result := 'ssh access for other computers is NOT ENABLED: the ssh server listens on this computer only, '"
+ISS_AGAIN = "  if Wanted then\n    Again := '-Open'\n  else\n    Again := '-Restrict';"
+RSH_NE = "   if rc = 3 and action = 'ON' then\n      void kernel(K$AUDIT, 'remote.ssh on')\n      @system.return.code = -ER$FAILED\n      stop sysmsg(12758)"
 
 UNF_COND = "[string]$_.Enabled -eq 'False' -or [string]$_.DefaultInboundAction -eq 'Allow'"
 BLK_COND = "[string]$_.Enabled -ne 'False' -and [string]$_.AllowInboundRules -eq 'False'"
@@ -152,6 +161,21 @@ def checks(s):
        "Set-SdInstalledMarker       # 03 Dec 26 - RELEASE_1.1 449: installed here, from the MSI" in s["ins"]
        and "if ((($a.Code -eq 0) -or ($a.Code -eq $DismRestartNeeded)) -and ($state -ne 'UninstallPending')) { Set-SdInstalledMarker }" in ins
        and ins.count("Set-SdInstalledMarker") == 3)
+    # 03 Dec 26 - RELEASE_1.1 453 (Linux S.334): the rule open with sshd on this computer only is NOT ENABLED, never "open"
+    i_ne = sh.find(NE_IF)
+    ck("N1 453 ssh-firewall -Open exits 3 when every listener is loopback, after the read-back and before exit 0, saying NOT ENABLED",
+       0 < sh.find("$loopOnly = ") < i_ne and NE_SAY in sh and 0 < sh.find("exit 3", i_ne) - i_ne < 300
+       and sh.find("exit 3", i_ne) < sh.find("    exit 0\n}", i_ne))
+    iss = s["iss"]
+    i_ok = iss.find("'Other computers CAN now connect to this one over ssh, on every type of network, '")
+    ck("N2 453 the installer says NOT ENABLED for exit 3, only for 0 says other computers CAN connect, and repairs with the switch asked for",
+       ISS_NE in iss and 0 < i_ok and iss.rfind("if Code = 0 then", 0, i_ok) > iss.rfind("function ApplySshFirewall", 0, i_ok)
+       and ISS_AGAIN in iss and iss.count("ssh-firewall.ps1\" -Installed ' + Again") == 2
+       and "ssh-firewall.ps1\" -Installed -Restrict' + #13#10#13#10\n  else\n    Result := 'Setting who may reach ssh FAILED" not in iss)
+    rsh = s["rsh"]
+    ck("N3 453 remote.ssh on with exit 3 is audited, fails and prints 12758, before 10139 and never 10138; 12758 says NOT on",
+       RSH_NE in rsh and 0 < rsh.find(RSH_NE) < rsh.find("stop sysmsg(10139, downcase(action), rc)") < rsh.find("crt sysmsg(10138, action)")
+       and s["msg"].startswith("Remote ssh access is NOT on."))
     return rows
 
 
@@ -181,6 +205,16 @@ MUTANTS = [
     ("Block rules on port 22 are missed", "ssh", BLK_PORT, "$null = $ports"),
     ("-Open does not warn of Block rules", "ssh", AFTER_BLK, "    $null = 1"),
     ("Write-State drops the profile", "ssh", STATE, "\"  RemoteAddress=\" + $addr"),
+    # 03 Dec 26 - RELEASE_1.1 453
+    ("-Open with a loopback-only sshd exits 0 again", "ssh", "                   ($listen -join ', ') + '), by a ListenAddress in its own sshd_config')\n        exit 3",
+     "                   ($listen -join ', ') + '), by a ListenAddress in its own sshd_config')\n        exit 0"),
+    ("the NOT ENABLED test is gone", "ssh", NE_IF, "if ($false) {"),
+    ("the installer reads exit 3 as success", "iss", "  else if (Code = 3) and Wanted then\n", "  else if (Code = 99) and Wanted then\n"),
+    ("the repair command is -Restrict for an open again", "iss", ISS_AGAIN, "  Again := '-Restrict';"),
+    ("remote.ssh on says 'now ON' for exit 3", "rsh", "   if rc = 3 and action = 'ON' then", "   if rc = 99 and action = 'ON' then"),
+    ("the rule change is not audited", "rsh", "      void kernel(K$AUDIT, 'remote.ssh on')\n      @system.return.code = -ER$FAILED\n      stop sysmsg(12758)",
+     "      @system.return.code = -ER$FAILED\n      stop sysmsg(12758)"),
+    ("12758 claims access is on", "msg", "Remote ssh access is NOT on.", "Remote ssh access is now on."),
 ]
 
 

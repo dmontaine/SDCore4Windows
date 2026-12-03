@@ -5,7 +5,8 @@
 #   powershell -ExecutionPolicy Bypass -File ssh-firewall.ps1 -Installed -Open       any address
 #   powershell -ExecutionPolicy Bypass -File ssh-firewall.ps1 -Show                  report, change nothing
 #
-# Exit 0 applied, 1 failed, 2 refused or the rule is not there yet.
+# Exit 0 applied, 1 failed, 2 refused or the rule is not there yet, 3 (-Open only) the rule is open but sshd
+# listens on this computer only, by a ListenAddress of its own (RELEASE_1.1 453).
 #
 # WHY THIS EXISTS.  The OpenSSH server is an opt-in install (default off since
 # 1 Sep 2026 - see install-ssh.ps1); SD accounts sign in over ssh, the API being
@@ -488,6 +489,15 @@ try {
     $loopOnly = ($listen.Count -gt 0) -and (@($listen | Where-Object { -not (Test-LoopbackAddr $_) }).Count -eq 0)
     Write-ProfileReport $loopOnly                  # 03 Dec 26 - RELEASE_1.1 438
     if ($wantOpen) { Write-SshBlockWarning $ports } # 03 Dec 26 - RELEASE_1.1 442
+    # 03 Dec 26 - RELEASE_1.1 453, as Linux S.334 (its installer said "ssh access: ENABLED" while sshd listened on this computer
+    # only).  -ListenAny exits 0 when SD's block is out and sshd still listens on loopback only by a ListenAddress of its own (a
+    # server SD did not install, whose configuration SD does not change): the rule is open but no other computer can connect.
+    # That is not "applied": exit 3, so the installer and remote.ssh on say NOT ENABLED instead of open.
+    if ($wantOpen -and $loopOnly) {
+        Write-Log ('ssh-firewall: NOT ENABLED for other computers - the rule is open, but sshd listens on this computer only (' +
+                   ($listen -join ', ') + '), by a ListenAddress in its own sshd_config')
+        exit 3
+    }
     exit 0
 }
 catch {

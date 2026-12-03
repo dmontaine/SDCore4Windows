@@ -2,6 +2,15 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   SSH IS NO LONGER REPORTED OPEN TO OTHER COMPUTERS WHEN IT IS NOT.
+
+             What        - When the ssh server's own sshd_config keeps it listening on this computer only,
+                           remote.ssh on and the installer's "other computers" box still open the firewall rule,
+                           but now say that ssh access for other computers is NOT on, and what to change.
+                         - If setting who may reach ssh fails at install, the command the closing page gives
+                           repeats what you asked for, not always "this computer only".
+             Why         - "Other computers can now connect" was printed while none could.
+
 3 Dec 26   THE TOOLKIT'S TEST APP IS NO LONGER INSTALLED.
 
              What        - The program $tool_tktest (a test of the full-screen toolkit, never a command: it had
