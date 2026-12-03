@@ -132,7 +132,16 @@ function Test-RuleOpen($rule) {
 # -Open read-back use Test-RuleOpen, which also wants every network type.  A disabled rule is open to nobody (audit A8).
 function Test-RuleAddrOpen($rule) {
     if ($null -eq $rule) { return $false }
-    return (([string]$rule.Enabled -eq 'True') -and (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any'))
+    if ([string]$rule.Enabled -ne 'True') { return $false }
+    # 03 Dec 26 - RELEASE_1.1 447: ANY address other than this computer's own is open to someone.  It was "Any" only, so a rule an
+    # administrator narrowed to some addresses read as shut, and the installer's scope read would then default its box to shut.
+    return (@(@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) | Where-Object { ($_ -notlike '127.*') -and ($_ -ne '::1') }).Count -gt 0)
+}
+
+# 03 Dec 26 - RELEASE_1.1 447: open to some addresses only (narrowed by address, not by network type).  Linux says "ON for some
+# addresses only" for its ufw form of the same.
+function Test-RuleSomeAddrs($rule) {
+    return ((Test-RuleAddrOpen $rule) -and -not (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any'))
 }
 
 # 03 Dec 26 - RELEASE_1.1 441: a -Restrict read-back.  127.0.0.1 alone, in any of the forms Windows may give it back in; Enabled
@@ -309,6 +318,11 @@ try {
         } elseif (@($addrOpen | Where-Object { Test-RuleAllProfiles $_ }).Count -gt 0) {
             Write-Output ('ssh-firewall: state is MIXED - another rule lets other computers connect over ssh on every type of network, but ' +
                           $differ + ' differ(s); remote.ssh on or off sets every rule the same')
+        } elseif (($addrOpen.Count -gt 0) -and (@($addrOpen | Where-Object { -not (Test-RuleSomeAddrs $_) }).Count -eq 0)) {
+            # 03 Dec 26 - RELEASE_1.1 447
+            $who = ($addrOpen | ForEach-Object { @(($_ | Get-NetFirewallAddressFilter).RemoteAddress) -join ',' }) -join '; '
+            Write-Output ('ssh-firewall: state is ON for some addresses only - other computers at ' + $who +
+                          ' may connect over ssh; remote.ssh on opens it to every address, on every type of network')
         } elseif ($addrOpen.Count -gt 0) {
             $nets = ($addrOpen | ForEach-Object { [string]$_.Profile }) -join ', '
             Write-Output ('ssh-firewall: state is OFF on some networks - other computers may connect only while Windows calls the network ' +

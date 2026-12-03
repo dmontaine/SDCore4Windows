@@ -26,7 +26,8 @@ FILES = {
 EXPECTED = 7
 ALLPROF = "return (($p -eq 'Any') -or (($p -match 'Domain') -and ($p -match 'Private') -and ($p -match 'Public')))"
 OPEN = "return (([string]$rule.Enabled -eq 'True') -and ($addrs -contains 'Any') -and (Test-RuleAllProfiles $rule))"
-ADDR = "return (([string]$rule.Enabled -eq 'True') -and (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any'))"
+# 03 Dec 26 - RELEASE_1.1 447: any address but this computer's own is open (a rule narrowed by address is not shut)
+ADDR = "return (@(@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) | Where-Object { ($_ -notlike '127.*') -and ($_ -ne '::1') }).Count -gt 0)"
 
 
 def load():
@@ -82,6 +83,7 @@ MUTANTS = [
     ("check-install forgets the API rule", "chk", "try { Test-NetTypes (Get-NetFirewallRule -Name 'SD-API-In-TCP'", "try { $null = (Get-NetFirewallRule -Name 'SD-API-In-TCP'"),
     ("the installer's API scope read wants every network type", "api", "elseif (Test-RuleAddrOpen $rule)                          { $verdict = 'open' }",
      "elseif (Test-RuleOpen $rule)                              { $verdict = 'open' }"),
+    ("a rule narrowed by address reads shut again", "api", ADDR, "return (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any')"),
     ("a disabled rule counts as open", "ssh", OPEN, "return (($addrs -contains 'Any') -and (Test-RuleAllProfiles $rule))"),
     ("check-install forgets the ssh rule", "chk", "        Test-NetTypes $sdRule 'ssh' 'remote.ssh on'\n", "\n"),
 ]

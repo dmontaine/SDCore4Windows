@@ -136,7 +136,15 @@ function Test-RuleOpen($rule) {
 # -Show and the -Open read-back use Test-RuleOpen, which also wants every network type.  A disabled rule is open to nobody (audit A8).
 function Test-RuleAddrOpen($rule) {
     if ($null -eq $rule) { return $false }
-    return (([string]$rule.Enabled -eq 'True') -and (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any'))
+    if ([string]$rule.Enabled -ne 'True') { return $false }
+    # 03 Dec 26 - RELEASE_1.1 447: ANY address other than this computer's own is open to someone.  It was "Any" only, so a rule an
+    # administrator narrowed to some addresses read 'restricted', and a reinstall then wrote APILOCAL=1 and shut an open API.
+    return (@(@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) | Where-Object { ($_ -notlike '127.*') -and ($_ -ne '::1') }).Count -gt 0)
+}
+
+# 03 Dec 26 - RELEASE_1.1 447: open to some addresses only (Linux's "ON for some addresses only").
+function Test-RuleSomeAddrs($rule) {
+    return ((Test-RuleAddrOpen $rule) -and -not (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any'))
 }
 
 # 19 Nov 26 - RELEASE_1.1 317 (VM sit7; owner, asked whether SD should remove such a rule or only report it: "warn only").
@@ -327,10 +335,17 @@ try {
             # "state : OFF" over this "state is LOCAL", and two states read as a contradiction.
             Write-Output 'api-firewall: state is ON at the firewall - other computers may reach the API, on every type of network'
             Write-BlockWarning   # 19 Nov 26 - RELEASE_1.1 317: unless a Block rule says otherwise, and then it is named
+        } elseif (Test-RuleSomeAddrs $rule) {
+            # 03 Dec 26 - RELEASE_1.1 447: narrowed by address, as Linux's "ON for some addresses only".
+            Write-Output ('api-firewall: state is ON for some addresses only at the firewall - other computers at ' +
+                          (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -join ',') +
+                          ' may reach the API; remote.api on opens it to every address, on every type of network')
+            Write-BlockWarning   # 03 Dec 26 - RELEASE_1.1 442 (docs review): named here too
         } elseif (Test-RuleAddrOpen $rule) {
             # 03 Dec 26 - RELEASE_1.1 437: any address, but not every network type.
             Write-Output ('api-firewall: state is OFF on some networks at the firewall - other computers may reach the API only while ' +
                           'Windows calls the network ' + [string]$rule.Profile + '; remote.api on opens it on every type of network')
+            Write-BlockWarning   # 03 Dec 26 - RELEASE_1.1 442 (docs review): named here too
         } else {
             Write-Output 'api-firewall: state is LOCAL at the firewall - only this computer may reach the API'
         }
