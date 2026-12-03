@@ -3131,6 +3131,9 @@ end;
   the install is neither a true upgrade (the uninstall key is gone) nor a fresh one (sd.conf is there), so no step touched the rule.
   The uninstaller now notes the rule's scope before it goes (SaveApiAccessNote) and this installer puts an OPEN one back.  Only the
   word open does anything: a closed or absent rule stays as the uninstall left it.
+  03 Dec 26 - RELEASE_1.1 454: the uninstaller now KEEPS the rule when sd.conf is kept (the owner: Keep keeps every setting), so a
+  reinstall usually finds it where it was; an open one is set again in place on its noted types (api-firewall.ps1 updates, never
+  remakes), and any other is left alone.  The note is still written, for a rule removed by hand in between.
   WHERE: HKLM64, which only an administrator can write.  A note in the data tree would let any SD user, who may modify everything
   there, open the API by writing one word.  HKLM64 and not HKLM because Setup is a 32-bit process (see SdWasInstalled).
   The note is removed by whichever comes first: this install, or an uninstall that leaves no sd.conf. }
@@ -6770,21 +6773,27 @@ end;
    leave a rule for a service that is gone, pointing at a port that will admit
    whatever binds it next.
 
-   AT usUninstall for the same reason as RemoveAllowGroups: by usPostUninstall
-   the script has been deleted with the rest of {app}.
+   03 Dec 26 - RELEASE_1.1 454 (the owner, 3 Dec 2026, Linux chat relayed in mail T1545: "336 all settings should be kept on all
+   four versions when keep is chosen"; Linux's deletesdcore.sh, both Solos the same).  NOW ONLY WHEN THE CONFIGURATION GOES.
+   With sd.conf kept the rule stays as it is (the API's setting is part of the configuration, as 434 made sd-tls\sdsys-api), and
+   a reinstall finds it; the reason above holds for a removal that keeps nothing.  So this runs at usPostUninstall, after the
+   Keep or Delete answer, where api-firewall.ps1 is already gone with {app}: the one rule SD made is removed here directly by name
+   (what api-firewall.ps1 -Remove did) and READ BACK; the log says which.
 
    Not brace-delimited - see RemoveFromPath. *)
 procedure RemoveApiFirewall;
 var
-  Ps, Script: String;
   Code: Integer;
 begin
-  Script := ExpandConstant('{app}\api-firewall.ps1');
-  if not FileExists(Script) then
-    Exit;
-  Ps := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-  Exec(Ps, '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + Script + '" -Remove',
-       '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+              '-NoProfile -NonInteractive -Command "Remove-NetFirewallRule -Name ''SD-API-In-TCP'' -ErrorAction SilentlyContinue; ' +
+              'if (Get-NetFirewallRule -Name ''SD-API-In-TCP'' -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }"',
+              '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Log('SD: the API firewall rule SD-API-In-TCP could not be removed: PowerShell did not run.')
+  else if Code = 0 then
+    Log('SD: the API firewall rule SD-API-In-TCP is gone (the configuration was not kept).')
+  else
+    Log('SD: the API firewall rule SD-API-In-TCP is STILL THERE after its removal (exit ' + IntToStr(Code) + ').');
 end;
 
 { 14 Nov 26 - RELEASE_1.1 283.  Run at usUninstall BEFORE RemoveApiFirewall: the rule is read while it still exists.  An open one
@@ -7392,7 +7401,7 @@ begin
     StashAccountSweep;
     RemoveAllowGroups;
     SaveApiAccessNote;
-    RemoveApiFirewall;
+    { 03 Dec 26 - RELEASE_1.1 454: the API rule is no longer removed here; usPostUninstall removes it only when sd.conf does not survive }
     RemoveScheduledJobs;
     SaveRadminNote;   { 21 Nov 26 - RELEASE_1.1 369(a): BEFORE RemoveRemoteAdmin, which takes the state file away }
     RemoveRemoteAdmin;
@@ -7469,6 +7478,7 @@ begin
     RemoveRouteGroups;   { 21 Nov 26 - RELEASE_1.1 369(b): no tree survives, so nothing keeps them; it declines on a silent uninstall }
     RemoveSdUsersGroup;
     ApiNoteClear;   { 14 Nov 26 - RELEASE_1.1 283: no tree, so no sd.conf to keep the API's state for }
+    RemoveApiFirewall;   { 03 Dec 26 - RELEASE_1.1 454: nor the API rule }
     RadminNoteClear;   { 21 Nov 26 - RELEASE_1.1 369(a): nor the accounts remote administration concerned }
     PathNoteClear;   { 21 Nov 26 - RELEASE_1.1 371: a reinstall is a fresh install, the PATH box at its default }
     Exit;
@@ -7576,8 +7586,12 @@ begin
   RecordDatabaseChoice(DataPath, DbDelete, DbFailed, ConfDelete, ConfFailed);
 
   { 14 Nov 26 - RELEASE_1.1 283: the API's noted state is for a reinstall that finds sd.conf; with none left it means nothing. }
+  { 03 Dec 26 - RELEASE_1.1 454: and with none left the API rule goes too; with sd.conf kept, it stays as it is. }
   if not FileExists(AddBackslash(DataPath) + 'sd.conf') then
+  begin
     ApiNoteClear;
+    RemoveApiFirewall;
+  end;
 
   UsersGroupGoes := DbDelete;
 

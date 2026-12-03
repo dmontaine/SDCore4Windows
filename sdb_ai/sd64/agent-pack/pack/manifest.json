@@ -108,7 +108,7 @@
   },
   "tcl.verb": {
    "chunks": 211,
-   "sha256": "6d7a6edeee2a3155f7a1ace3ebf8d5610acc02caab883891a1f89142cc6ed09d"
+   "sha256": "904b5268b2e26b941c5ab41c90217b1ca49d86d3a8dd16cb0e6a13987fd522f5"
   },
   "tcl.verb+keyword": {
    "chunks": 4,
@@ -194,7 +194,7 @@
   },
   "reference/tcl-verbs.md": {
    "chunks": 215,
-   "sha256": "b74a73f2f5dbb4ba5fb40d74bd78d1dea7a01ab07f0c3157c6bf19f1b826b8b0",
+   "sha256": "6611ea8485a4be4086f654cea63120577b28c1c191ec42709fbd2586b894583a",
    "words": 10377
   },
   "reference/voc.md": {

@@ -2,6 +2,13 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   AN UNINSTALL THAT KEEPS THE CONFIGURATION KEEPS THE API'S FIREWALL RULE.
+
+             What        - When you keep sd.conf, the uninstaller leaves the SD Core API's firewall rule (SD-API-In-TCP)
+                           as it is; when the configuration is deleted, the rule goes with it.  A reinstall finds the
+                           kept rule and leaves it, or sets an open one again on its own types of network.
+             Why         - Keep keeps every setting, on all four SD Core versions (owner, 3 Dec 2026).
+
 3 Dec 26   DELETING A PROGRAM DELETES ITS COMPILED CODE AND CATALOG ENTRIES TOO.
 
              What        - DELETE of a program in a program file (bp, any .bp, or one with .out beside it) also deletes
