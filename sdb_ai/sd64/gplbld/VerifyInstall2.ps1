@@ -650,6 +650,9 @@ $steps = @(
     # account, a member into a group account), and what SDSYS makes in an account is that account's.  Three accounts,
     # <prefix>a, n and g; a and n sign on over ssh, so their profiles are swept by clean-test-profiles (sdaw).
     @{ Name = 'verify-accountwork.ps1'; P = @{ Prefix = $AwPrefix } },
+    # 03 Dec 26 - RELEASE_1.1 456, 457: deleting a program takes its compiled code and catalog entries (the global one SDSYS's only),
+    # and a second VOC name for BP cannot be deleted.  No Windows account is made, so the -Run token names the throwaway program.
+    @{ Name = 'verify-delprogram.ps1'; P = @{ Token = $Run } },
     # 20 Aug 26 - section 8's per-account ACLs.  It is the only step that
     # deliberately breaks an ACL (icacls /reset) before putting it back.
     #
