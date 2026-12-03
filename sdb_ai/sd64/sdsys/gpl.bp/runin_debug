@@ -3,6 +3,9 @@
 * Copyright (c) Donald Montaine.  This program is free software; you can redistribute it and/or modify it under the terms of the GNU General
 * Public License, version 3 or later.
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (P2): the request names its command (K$RUNIN.DEBUG 'O' : 'debug' : ...), and the child's exit code is
+*           handed back (rd.status, -1 when not known) for CPROC's 15198, as !RUNIN_RUN's is.  The child is now the account's own Windows user
+*           (sdrunin with the group for a group account) with the account's switches.
 * 13 Nov 26 Windows port - written.  RELEASE_1.1 253(b): run.in WITH debug, the form Windows allows (gplsrc/win32runin.h has the design; the
 *           design note is .claude/design-runin-debug-20261113.md).  PDEBUG's loop (gpl.bp/pdebug), with the run's store for the user's own
 *           and the child's screen and keyboard relayed to this terminal while the program runs.
@@ -10,9 +13,11 @@
 *           "not a stop" at the first stop of the VM witness.
 * END-HISTORY
 * START-DESCRIPTION:
-*   call !runin_debug(acct, file, prog, why)     from CPROC's ri.debug only (run.in, the administrator's verb)
-*     acct, file, prog   plain words CPROC checked (the file a file in the account's VOC)
+*   call !runin_debug(acct, file, prog, why, status)     from CPROC's ri.debug only (run.in, the administrator's verb)
+*     acct, file, prog   words CPROC checked (the account a plain word; the file a file in the account's VOC and the program a record of it, as
+*                        their ids are there - 2 Dec 26)
 *     why                '' when the run started (and has now ended); otherwise why it could not start, for message 12599
+*     status             the child's exit code when the run has ended, -1 when it is not known (2 Dec 26)
 *
 *   THE PROGRAM IS NOT RUN HERE.  This session is the administrator's and its token is elevated for its life.  kernel(K$RUNIN.DEBUG, 'O')
 *   asks the SD service, which starts "sd -RUNIN acct ... debug file prog" as the bare account sdrunin with sdusers and the account's own
@@ -31,7 +36,7 @@
 * START-CODE
 
 $internal
-subroutine runin_debug(rd.acct, rd.file, rd.prog, rd.why)
+subroutine runin_debug(rd.acct, rd.file, rd.prog, rd.why, rd.status)
 $catalog !runin_debug
 
 $include keys.h
@@ -39,7 +44,7 @@ $include debug.h
 $include syscom.h
 $include int$keys.h
 
-   rd.why = ''
+   rd.why = '' ; rd.status = -1
 
    * The terminal the child is to draw for: this one's type and size
    rd.term = downcase(trim(system(7)))
@@ -51,7 +56,7 @@ $include int$keys.h
    if rd.rows < 10 then rd.rows = 10
    if rd.rows > 999 then rd.rows = 999
 
-   rd.ans = kernel(K$RUNIN.DEBUG, 'O' : @fm : rd.acct : @fm : rd.file : @fm : rd.prog : @fm : rd.term : @fm : rd.cols : @fm : rd.rows)
+   rd.ans = kernel(K$RUNIN.DEBUG, 'O' : @fm : 'debug' : @fm : rd.acct : @fm : rd.file : @fm : rd.prog : @fm : rd.term : @fm : rd.cols : @fm : rd.rows)
    if rd.ans<1> # 'OK' then
       rd.why = rd.ans<2>
       if rd.why = '' then rd.why = 'the SD service gave no answer'
@@ -110,6 +115,7 @@ $include int$keys.h
       wake debugger.uid
    repeat
 
+   rd.status = kernel(K$RUNIN.DEBUG, 'X')    ;* 2 Dec 26: the child's exit code, -1 when not known; asked before the run is closed
    void kernel(K$RUNIN.DEBUG, 'C')
    close dbg.store
    dbg.relay = ''

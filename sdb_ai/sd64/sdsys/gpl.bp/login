@@ -18,6 +18,8 @@
 * 
 * 
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (P2/P3, as Linux d0d859c8): run.in's child is the account's own Windows user (sdrunin with the group for a
+*           group account) and has the account's switches - SH, OS.EXECUTE and the edit gates as its record says - with no administrator flag.
 * 02 Dec 26 Windows port - RELEASE_1.1 424 (P1): a phantom enters the account its parent stood in (K$PHANTOM.ACCOUNT), under LOGTO's test and
 *           without the administrator flag; SH and OS.EXECUTE are off for a process from SDSYS outside sdsys.
 * 02 Dec 26 Windows port - RELEASE_1.1 420: the edit-gate comment says LOGTO now loads them from the entered account (comment only).
@@ -1171,12 +1173,10 @@ deffun radmin_open(arg) calling '!radmin_open'
 *   OS.EXECUTE, no administrator flag, the account's other switches as its record says.  And ri.active 2, so that what holds during a run on Linux holds
 *   here: LOGTO is refused (15073), a Q-pointer leads only into this account (_VOC_REF), $BCOMP refuses $EXECUTE and outside includes, and CPROC's abort
 *   ends this process rather than going back anywhere.
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (P2, as Linux d0d859c8: "There the account's switches apply in full, SH and OS.EXECUTE included, the flag is
+*   off and the edit gates are the account's").  The child is the account's own Windows user now (a group account's sdrunin holds only its group), so
+*   the switches loaded above from the record stand; only the flag is cleared.  ri.active 2 still makes an abort end this process (CPROC).
    if runin.info # '' then
-      void kernel(K$VOC.EDIT,  0)
-      void kernel(K$BP.EDIT,   0)
-      void kernel(K$DICT.EDIT, 0)
-      void kernel(K$SH, 0)
-      void kernel(K$OS.EXEC, 0)
       void kernel(K$ADMINISTRATOR, 0)
       ri.path = '' ; ri.account.path = '' ; ri.who = '' ; ri.sw = ''
       ri.account = initial.account

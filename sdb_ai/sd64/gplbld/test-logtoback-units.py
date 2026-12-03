@@ -93,7 +93,7 @@ def checks(s):
        and "if (!inter || net) {" in fn and "if (!admins) {" in fn and fn.count("return 1;") == 1)
     cp = code_b(s["cproc"])
     lg = between(cp, "\nint.logto:", "\nlogto.authorised:")
-    ri = lg.find("if ri.active then")
+    ri = lg.find("if ri.active = 1 then")     # 02 Dec 26 (RELEASE_1.1 424, P2): a run in this session only; run.in's child (2) LOGTOs as its user
     # 17 Nov 26 - four-version audit round 1 (P-3266): Linux's forms - the name compared lower case, 10002 shown a line at a time
     # (lg.msg), and Linux's audit words.
     gate = lg.find("into.sdsys = (downcase(new.account) = \"sdsys\")")

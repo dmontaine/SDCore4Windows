@@ -1,0 +1,1 @@
+run.in: the program in account %1 ended with status %2 (it ran as the account's own user; an earlier line says why)

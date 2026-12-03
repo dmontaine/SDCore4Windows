@@ -13,6 +13,7 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 02 Dec 26 Windows port - RELEASE_1.1 424 (P2/P3): the request names its command (run or debug); SDRUNIN2.
  * 13 Nov 26 Windows port - written.  RELEASE_1.1 253(b); sdrunin.c has the description, ../win32runin.h the wire.
  * END-HISTORY
  *
@@ -28,6 +29,7 @@ typedef void (*sdrunin_log_fn)(const char* fmt, ...);
 
 /* A request as the service reads it, every word already checked (sdrunin_parse). */
 typedef struct {
+  char cmd[8];        /* "run" or "debug" (2 Dec 26) */
   char account[65];
   char file[65];
   char program[65];
@@ -48,8 +50,8 @@ void sdrunin_stop(void);
 
 /* ---------------------------------------------------------------- the parts the test drives on their own */
 
-/* The request line without its newline: "SDRUNIN1 <account>\t<file>\t<program>\t<term>\t<cols>\t<rows>".  0 and rq
-   filled, or -1 and why. */
+/* The request line without its newline: "SDRUNIN2 <run|debug>\t<account>\t<file>\t<program>\t<term>\t<cols>\t<rows>".
+   The account a plain word, the file and the program record ids (runin_id_word).  0 and rq filled, or -1 and why. */
 int sdrunin_parse(const char* line, SDRUNIN_REQ* rq, char* why, size_t whylen);
 
 /* The account's register record, <sysdir>\accounts\<account>: it must be there, a plain file, not SUSPENDED, and name

@@ -5226,8 +5226,6 @@ cited by: `setserver`
 run.in account command name ...; the commands are basic, catalog, decatalog, delete.catalog, debug and compile.dict
 ```
 
-cited by: `cproc`
-
 ### msg:12453
 > kind=message tier=reference since=- src=sdsys/messages/12453:1#312a4fb5
 
@@ -7545,6 +7543,15 @@ Idle: signing out in %1 s
 ```
 
 cited by: `ide`
+
+### msg:12759
+> kind=message tier=reference since=- src=sdsys/messages/12759:1#26229550
+
+```
+run.in: the program could not be run in a separate process of the account (%1)
+```
+
+cited by: `cproc`
 
 ### msg:12760
 > kind=message tier=reference since=- src=sdsys/messages/12760:1#451a91b5
@@ -11617,6 +11624,33 @@ Copy this record to another account?
 ```
 
 cited by: `tool_entries`
+
+### msg:15198
+> kind=message tier=reference since=- src=sdsys/messages/15198:1#0e84f85f
+
+```
+run.in: the program in account %1 ended with status %2 (it ran as the account's own user; an earlier line says why)
+```
+
+cited by: `cproc`
+
+### msg:15199
+> kind=message tier=reference since=- src=sdsys/messages/15199:1#a1037891
+
+```
+run.in account command name ...; the commands are basic, catalog, decatalog, delete.catalog, debug, run and compile.dict
+```
+
+cited by: `cproc`
+
+### msg:15200
+> kind=message tier=reference since=- src=sdsys/messages/15200:1#8a78cac7
+
+```
+run.in: %1 is not in %2 in account %3; nothing was run
+```
+
+cited by: `cproc`
 
 ### msg:15995
 > kind=message tier=reference since=- src=sdsys/messages/15995:1#32ac8f74

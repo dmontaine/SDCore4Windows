@@ -1,0 +1,1 @@
+run.in account command name ...; the commands are basic, catalog, decatalog, delete.catalog, debug, run and compile.dict

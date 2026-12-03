@@ -36,6 +36,10 @@ NOT_HERE = {   # 13 Nov 26: ai, setai and tool_ai are carried (RELEASE_1.1 246) 
     'euid_restore':     'OS: Linux\'s sudo identity switch (seteuid); a Windows process has no effective user id',
     'euid_set':         'OS: Linux\'s sudo identity switch (seteuid); a Windows process has no effective user id',
     'setmode':          'OS: SET.MODE (Linux 3b435253) sets POSIX permission bits; Windows files have ACLs, not mode bits (agreed with Linux, mail 2026-11-11T0630)',
+    # 2 Dec 26 - RELEASE_1.1 422 (spec B4): Linux's three set POSIX group and mode bits on what SDSYS made; Windows gives the owner instead, by ACL
+    'acc_mkfile':       'OS: B4 on Windows is !acct_owner (win32owner.c, the Windows owner; access by the inherited ACL); agreed with Linux, mails 2026-12-03T0400/T0420 (RELEASE_1.1 422)',
+    'acc_own':          'OS: B4 on Windows is !acct_owner (win32owner.c, the Windows owner; access by the inherited ACL); agreed with Linux, mails 2026-12-03T0400/T0420 (RELEASE_1.1 422)',
+    'acc_own_record':   'OS: B4 on Windows is !acct_owner, which walks the account and needs no id mapped to a name on disk; agreed with Linux, mail 2026-12-03T0450 (RELEASE_1.1 422)',
     'peer_local':       'removed here with the administrator predicate (RELEASE_1.1 64, fdded05a)',
 }
 

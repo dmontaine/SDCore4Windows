@@ -56,10 +56,12 @@ WINDOWS_MESSAGES = [12566, 12567]                         # 18 Nov 26: Linux's 1
 RETIRED_MESSAGES = [12565, 12568]                         # 11 Nov 26: replaced by Linux's 14070 and 14071 (15070, 15071 here)
 S213_MESSAGES = [15070, 15071, 15072, 15073]              # Linux 14070 (a word that is not SD's own), 14071 ($execute), 14072 (an include or dictionary outside the account), 14073 (LOGTO during a run)
 
-COMMANDS = ["basic", "catalog", "decatalog", "delete.catalog", "debug", "compile.dict"]
+COMMANDS = ["basic", "catalog", "decatalog", "delete.catalog", "debug", "run", "compile.dict"]     # 02 Dec 26 RELEASE_1.1 424 (P2): run
 SWITCHES = ["K$SH", "K$OS.EXEC", "K$SD.ACCOUNTS", "K$NET", "K$SHARED.READ", "K$SHARED.WRITE"]
 EDIT_GATES = ["K$VOC.EDIT", "K$BP.EDIT", "K$DICT.EDIT"]     # 02 Dec 26 RELEASE_1.1 420: loaded by load.account.switches too (spec B1)
-NEW_MESSAGES = [12452, 12453, 12454, 12181, 12182, 12183, 12246, 12247]
+# 02 Dec 26 RELEASE_1.1 424 (P2, Linux d0d859c8 / 6e549956): the usage line is 15199 (Linux 14199; 12452 stays, uncited, as Linux keeps 11447), and
+# 15198 (a status), 15200 (a name not in the account) and Windows' own 12759 (a run that could not start; 12986 is Solo's, 12818 retired) are new
+NEW_MESSAGES = [15199, 12453, 12454, 12181, 12182, 12183, 12246, 12247, 15198, 15200, 12759]
 BASIC = os.path.join(SD64, "sdsys", "gpl.bp", "basic")
 PARSERH = os.path.join(SD64, "sdsys", "syscom", "parser.h")
 KW_NEWVOC = os.path.join(SD64, "sdsys", "newvoc", "no.catalog")
@@ -168,12 +170,12 @@ def checks(src, voc_text, newvoc_names, extra=None):
 
     # ---- the list, the sentence and the words ---------------------------------------------------------------------------
     cases = re.findall(r"case ri\.cmd = '([^']+)'", "\n".join(s for n, s in run))
-    ck("R8 the commands are exactly basic, catalog, decatalog, delete.catalog, debug and compile.dict (Linux's six; 13 Nov 26)", sorted(cases) == sorted(COMMANDS), "found %s" % cases)
+    ck("R8 the commands are exactly basic, catalog, decatalog, delete.catalog, debug, run and compile.dict (Linux's seven; run 2 Dec 26)", sorted(cases) == sorted(COMMANDS), "found %s" % cases)
     # 13 Nov 26 (RELEASE_1.1 253(b)): debug is handed to ri.debug after the words, the register and the own-words check, and BEFORE anything is kept or changed;
     # ri.debug runs nothing in this session (no proc.sentence, no execute, no directory change, no flag) and is audited as the other commands are.
     dsec = section(lines, "ri.debug:", "ri.narrow:")
     dtxt = "\n".join(s for n, s in dsec)
-    d_if = first(run, "if ri.cmd = 'debug' then")
+    d_if = first(run, "if ri.cmd = 'debug' or ri.cmd = 'run' then")      # 2 Dec 26 (RELEASE_1.1 424, P2): run goes the same way
     d_go = first(run, "gosub ri.debug")
     ck("D1 debug is handed to ri.debug after the own-words check and before what is kept to come back (and so before the flag and any change)",
        None not in (d_if, d_go, A["own"], A["save_path"]) and A["own"] < d_if < d_go < A["save_path"], "if %s gosub %s own %s save %s" % (d_if, d_go, A["own"], A["save_path"]))
@@ -181,14 +183,21 @@ def checks(src, voc_text, newvoc_names, extra=None):
     ck("D2 ... and returns at once after it", d_next == "return", "the line after it: %r" % d_next)
     ck("D3 ri.debug runs nothing here: no proc.sentence, no execute, no OS$CD, no K$ADMINISTRATOR, no ri.active, no new.sentence",
        bool(dsec) and not re.search(r"proc\.sentence|^execute|OS\$CD|K\$ADMINISTRATOR|ri\.active|new\.sentence", dtxt, re.M), "%d lines" % len(dsec))
-    ck("D4 ri.debug checks the file is a file in the account's VOC (12181) and only then calls !runin_debug, audited begin and end",
-       "if upcase(ri.vrec[1, 1]) # 'F' then" in dtxt and "sysmsg(12181" in dtxt and "call !runin_debug(ri.acct, ri.file, ri.prog, ri.dbg.why)" in dtxt
-       and dtxt.find("sysmsg(12181") < dtxt.find("call !runin_debug") and "'run.in begin account='" in dtxt and "'run.in end account='" in dtxt)
+    ck("D4 ri.debug checks the file is a file in the account's VOC (12181) and only then calls !runin_run or !runin_debug (P2), audited begin and end "
+       "as=account; a status above 0 is 15198",
+       "if upcase(ri.vrec[1, 1]) # 'F' then" in dtxt and "sysmsg(12181" in dtxt and "call !runin_debug(ri.acct, ri.file, ri.prog, ri.dbg.why, ri.status)" in dtxt
+       and "call !runin_run(ri.acct, ri.file, ri.prog, ri.status, ri.dbg.why)" in dtxt
+       and dtxt.find("sysmsg(12181") < dtxt.find("call !runin_run") < dtxt.find("call !runin_debug") and "'run.in begin account='" in dtxt and "'run.in end account='" in dtxt
+       and "' process=separate as=account')" in dtxt and "if ri.status > 0 then display sysmsg(15198, ri.acct, ri.status)" in dtxt)
     ck("D5 a run that could not start is 12599, with the reason", "display sysmsg(12599, ri.dbg.why)" in dtxt and os.path.isfile(os.path.join(MESSAGES, "12599")))
     assigns = [s for n, s in run if re.match(r"new\.sentence\s*=", s)]
     ck("R9 the only sentence the verb runs is the one built from checked words (new.sentence = ri.sentence, once)", assigns == ["new.sentence = ri.sentence"], "%s" % assigns)
     sent = re.findall(r"(ri\.sentence\s*:?=[^\n]*)", "\n".join(s for n, s in run))
-    ck("R10 ri.sentence starts as the command word and grows only by checked words", sent == ["ri.sentence = ri.cmd", "ri.sentence := ' ' : ri.word", "ri.sentence := ' no.catalog'"], "%s" % sent)
+    # 2 Dec 26 (RELEASE_1.1 424, Linux 6e549956): and ri.resolve.names puts the ids it FOUND in the account in place of the two names
+    ck("R10 ri.sentence starts as the command word and grows only by checked words; the two names are replaced only by ids found in the account",
+       sent == ["ri.sentence = ri.cmd", "ri.sentence := ' ' : ri.word", "ri.sentence := ' no.catalog'",
+                "ri.sentence = field(ri.sentence, ' ', 1) : ' ' : ri.f1 : ' ' : ri.f2 : (if dcount(ri.sentence, ' ') > 3 then ' ' : field(ri.sentence, ' ', 4, 99) else '')"],
+       "%s" % sent)
     ck("R11 the verb never executes text (no execute, no ri.rest as a sentence, one proc.sentence)",
        not any(re.match(r"execute\b", s) for n, s in run) and count(run, "gosub proc.sentence") == 1 and not any("sentence" in s and "ri.rest" in s for n, s in run if re.match(r"new\.sentence", s)))
     ck("R12 the account's LOGIN and ON.LOGTO are NOT run, and no group test stands in for the administrator test",
@@ -220,8 +229,8 @@ def checks(src, voc_text, newvoc_names, extra=None):
     #   after the six, each off while a run is in progress (ri.narrow then sets the one the command needs).
     ck("R20 load.account.switches sets the same six, once, in the same order, then the three edit gates",
        loaded == SWITCHES + EDIT_GATES, "%s" % loaded)
-    ck("R20b ...each edit gate from the entered account's own record, off unless 'yes', and off while a run is in progress",
-       all(re.search(r"void kernel\(%s,\s+not\(ri\.active\) and \(upcase\(trim\(acc\.record<ACC\$%s>\)\) = 'YES'\)\)" % (re.escape(k), re.escape(k[2:])),
+    ck("R20b ...each edit gate from the entered account's own record, off unless 'yes', and off while a run is in progress in this session (ri.active 1)",
+       all(re.search(r"void kernel\(%s,\s+\(ri\.active # 1\) and \(upcase\(trim\(acc\.record<ACC\$%s>\)\) = 'YES'\)\)" % (re.escape(k), re.escape(k[2:])),
                      "\n".join(s for n, s in lsw)) for k in EDIT_GATES), "")
     ck("R21 the way back is fatal when it cannot get back (return to abort.cproc twice) and puts the name, the VOC, the catalogue and the object cache back",
        count(rev, "return to abort.cproc") == 2 and "void kernel(K$SET.ACCOUNT, who)" in rtxt and "voc = new.voc ; new.voc = 0" in rtxt and "gosub find.private.catalogue" in rtxt
@@ -257,7 +266,7 @@ def checks(src, voc_text, newvoc_names, extra=None):
     cited = sorted(set(int(x) for x in re.findall(r"sysmsg\((\d+)", "\n".join(s for n, s in run + rev + net))))
     absent = [n for n in cited if not os.path.isfile(os.path.join(MESSAGES, str(n)))]
     ck("R28 every message the verb cites is a file", cited and not absent, "cited %s, absent %s" % (cited, absent))
-    ck("R29 the eight new messages exist and are cited", all(os.path.isfile(os.path.join(MESSAGES, str(n))) for n in NEW_MESSAGES) and all(n in cited for n in NEW_MESSAGES if n != 12247) and 12247 in cited,
+    ck("R29 the new messages exist and are cited", all(os.path.isfile(os.path.join(MESSAGES, str(n))) for n in NEW_MESSAGES) and all(n in cited for n in NEW_MESSAGES if n != 12247) and 12247 in cited,
        "cited %s" % cited)
     if os.path.isdir(SOLO_MESSAGES):
         clash = [n for n in NEW_MESSAGES if os.path.exists(os.path.join(SOLO_MESSAGES, str(n)))]
@@ -310,7 +319,7 @@ def checks(src, voc_text, newvoc_names, extra=None):
         bc = code(extra["bcomp"])
         bcom = [s for n, s in bc if re.match(r"common /\$?runin/", s)]
         ccom = [s for n, s in lines if re.match(r"common /\$?runin/", s)]
-        b_if = first(bc, "if ri.active then")
+        b_if = first(bc, "if ri.active = 1 then")      # 02 Dec 26 (RELEASE_1.1 424, P2): the administrator's session's run only
         b_msg = first(bc, "err.msg = sysmsg(15071)", b_if or 0)
         b_exe = first(bc, "execute token.string")
         ck("W5 $BCOMP joins /$runin/ with the command processor's six names and refuses $EXECUTE while ri.active is set (15071, Linux 14071, before the execute); the old 12568 is gone",
@@ -369,9 +378,10 @@ def checks(src, voc_text, newvoc_names, extra=None):
        sorted(sets_run) == sorted(["void kernel(K$ADMINISTRATOR, 0)", "void kernel(K$ADMINISTRATOR, ri.sw<10>)   ;* 10 Nov 26, S.213: LAST - see the note above"])
        and not any("K$ADMINISTRATOR, 1" in s for n, s in run + rev), "%s" % sets_run)
     lsw_txt = "\n".join(s for n, s in lsw)
-    ck("R43 (B) load.account.switches never turns SH or OS.EXECUTE on while a run is in progress (not(ri.active) and ...)",
-       "void kernel(K$SH,      not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))" in lsw_txt
-       and "void kernel(K$OS.EXEC, not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))" in lsw_txt)
+    # 02 Dec 26 RELEASE_1.1 424 (P2): "a run in progress" is ri.active 1 (this session); run.in's child (2) has the account's switches, as Linux's
+    ck("R43 (B) load.account.switches never turns SH or OS.EXECUTE on while a run is in progress in this session ((ri.active # 1) and ...)",
+       "void kernel(K$SH,      (ri.active # 1) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))" in lsw_txt
+       and "void kernel(K$OS.EXEC, (ri.active # 1) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))" in lsw_txt)
     # 02 Dec 26 RELEASE_1.1 424 (spec draft 3, P1): and never in a session that came from SDSYS, whatever the account says
     ck("R43b (P1) ...nor in a session that came from SDSYS: lsw.from.sdsys is K$OS.SDSYS.USER, asked at the top of the routine",
        "lsw.from.sdsys = kernel(K$OS.SDSYS.USER, -1)" in lsw_txt
@@ -387,7 +397,7 @@ def checks(src, voc_text, newvoc_names, extra=None):
     i_if = next((i for i, (n, s) in enumerate(net) if s == "if ri.active then"), None)
     ck("R45 (B) the abort branch calls revert.account FIRST inside its test of the flag (nothing runs between), so an aborted command gets the same way back",
        i_if is not None and i_if + 1 < len(net) and net[i_if + 1][1] == "gosub revert.account")
-    lg_if = first(logto, "if ri.active then")
+    lg_if = first(logto, "if ri.active = 1 then")      # 02 Dec 26 (RELEASE_1.1 424, P2): run.in's child LOGTOs as its own user
     lg_msg = first(logto, "display sysmsg(15073, ri.account)")
     lg_aud = first(logto, "' reason=logto')")
     lg_name = first(logto, "display sysmsg(5160)")
@@ -407,7 +417,9 @@ def checks(src, voc_text, newvoc_names, extra=None):
         ck("R48 (C) an include file, the $dict dictionary and a FILE statement's dictionary are each asked of ri.outside (three calls, each just after the file's path is read), "
            "which refuses only under ri.active a file outside @path and SYSCOM (15072); the include is asked before it is read, and dict.f takes the dictionary only when it passed",
            n_calls == 3 and all(p.startswith("ri.chk.path = fileinfo(") and p.endswith("FL$PATH)") for p in pre)
-           and ro == ["ri.outside:", "ri.out = @false", "if ri.active then", "if not(kernel(K$PATH.IN, @path : @fm : ri.chk.path)) then",
+           and ro == ["ri.outside:", "ri.out = @false",
+                      "if ri.active = 1 then      ;* 02 Dec 26 (RELEASE_1.1 424, P2): the administrator's session only, not run.in's child (2)",
+                      "if not(kernel(K$PATH.IN, @path : @fm : ri.chk.path)) then",
                       "if not(kernel(K$PATH.IN, @sdsys : @ds : 'syscom' : @fm : ri.chk.path : @ds : 'x')) then ri.out = @true", "end", "end", "return"]
            and None not in (oi_chk, oi_lvl) and oi_chk < oi_lvl and dtxt.count("sysmsg(15072") == 3 and "end else\ndict.f = ri.dict.f" in dtxt,
            "calls %d, before %s, include check %s level %s, outside %s" % (n_calls, pre, oi_chk, oi_lvl, ro))
@@ -416,7 +428,7 @@ def checks(src, voc_text, newvoc_names, extra=None):
         ccom2 = [s for n, s in lines if re.match(r"common /\$?runin/", s)]
         q = section(vr, "parse.as.q.pointer:", "check.q.hop:")
         q_reg = first(q, "q.registered = @true")
-        q_if = first(q, "if ri.active then", q_reg or 0)
+        q_if = first(q, "if ri.active = 1 then", q_reg or 0)      # 02 Dec 26 (RELEASE_1.1 424, P2)
         q_test = first(q, "if not(q.registered and downcase(q.named) = ri.account) then", q_if or 0)
         q_perm = first(q, "set.status ER$PERM", q_test or 0)
         q_hop = first(q, "gosub check.q.hop")
@@ -447,10 +459,24 @@ def checks(src, voc_text, newvoc_names, extra=None):
     ck("R53 (P-6632) a trigger on the account's VOC is asked after the register is read and BEFORE ri.own.words reads that VOC: refused with 12566 naming voc, audited "
        "file=voc, and the verb returns before anything is kept; ri.voc.trigger opens the VOC by the register's path and asks FL$TRIGGER, nothing else",
        None not in (vg, vg_ref, vg_aud, vg_ret, ow, A["register"], A["save_path"]) and A["register"] < vg < vg_ref < vg_aud < vg_ret < ow < A["save_path"]
+       and vg_ret - vg_aud <= 2       # 2 Dec 26: the return right after the audit (ri.resolve.names, which follows, has returns of its own)
        and count(run, "gosub ri.voc.trigger") == 1
        and vtx == ["ri.voc.trigger:", "ri.why = ''", "openpath acc.rec:@ds:'voc' to ri.tf then",
                    "if fileinfo(ri.tf, FL$TRIGGER) # '' then ri.why = 'a trigger on a file the command opens'", "close ri.tf", "end", "return"],
        "voc %s refuse %s audit %s return %s own %s; %s" % (vg, vg_ref, vg_aud, vg_ret, ow, vtx))
+    # 2 Dec 26 (RELEASE_1.1 424, Linux 6e549956): the names are looked up in the account AFTER the VOC's trigger was refused (Linux has it before) and
+    # before the own-words check; the data file's own trigger is refused before anything is read from it, and the ids found replace the names
+    rg = first(run, "gosub ri.resolve.names")
+    rn = section(lines, "ri.resolve.names:", "ri.voc.trigger:")
+    rnt = "\n".join(s for n, s in rn)
+    t_open = rnt.find("openpath ri.dp to ri.rd.f then")
+    t_trig = rnt.find("if fileinfo(ri.rd.f, FL$TRIGGER) # '' then")
+    t_read = rnt.find("readv ri.x from ri.rd.f, ri.tries<ri.t>, 0 then ri.f2 = ri.tries<ri.t>")
+    ck("R53b the two names are resolved after the VOC trigger refusal and before the own-words check; the data file's trigger is refused (12566) "
+       "before it is read; a name not there is 15200; the names are tried as typed, lower, upper",
+       None not in (rg, vg_ret, ow) and vg_ret < rg < ow and 0 <= t_open < t_trig < t_read and "sysmsg(12566, ri.f1[1, 40], ri.acct)" in rnt
+       and "sysmsg(15200, ri.n2[1, 40], ri.n1[1, 40], ri.acct)" in rnt and rnt.count("ri.n1 : @fm : downcase(ri.n1) : @fm : upcase(ri.n1)") == 1
+       and rnt.count("ri.n2 : @fm : downcase(ri.n2) : @fm : upcase(ri.n2)") == 1, "resolve %s return %s own %s; open %d trigger %d read %d" % (rg, vg_ret, ow, t_open, t_trig, t_read))
     gc = first(run, "if ri.file.ok then gosub ri.account.checks")
     runs = first(run, "if ri.file.ok and ri.why = '' then", gc or 0)
     nr = first(run, "gosub ri.narrow", runs or 0)
@@ -572,7 +598,7 @@ MUTANTS = [
     # retired with the code they mutated; Linux's P-6632 mutants (from --from=p6632) hold ri.account.checks and ri.path.inside.
     ("the command runs when a check refused", "cproc", "   if ri.file.ok and ri.why = '' then\n", "   if ri.file.ok then\n"),
     ("a trigger on the VOC is not asked", "cproc", "      if fileinfo(voc, FL$TRIGGER) # '' then\n", "      if 0 then\n"),
-    ("$EXECUTE runs under run.in", "bcomp", "         if ri.active then\n            err.msg = sysmsg(15071)", "         if 0 then\n            err.msg = sysmsg(15071)"),
+    ("$EXECUTE runs under run.in", "bcomp", "         if ri.active = 1 then      ;* 02 Dec 26", "         if 0 then      ;* 02 Dec 26"),
     ("$BCOMP's common has other names", "bcomp", "   common /$runin/ ri.active, ri.path,", "   common /$runin/ ri.active, ri.paths,"),
     ("the safety net keeps the visited account's $VOC.PARSER", "cproc", "            ri.active = 0\n            gosub get.voc.parser.rec\n", "            ri.active = 0\n"),
     ("the session's name goes back to upper case", "cproc", "   who = ri.acct\n", "   who = upcase(ri.acct)\n"),
@@ -584,10 +610,10 @@ MUTANTS = [
     ("compile.dict is given bp-edit", "cproc", "(ri.cmd = 'decatalog') or (ri.cmd = 'delete.catalog'))", "(ri.cmd = 'decatalog') or (ri.cmd = 'delete.catalog') or (ri.cmd = 'compile.dict'))"),
     ("every command is given voc-edit", "cproc", "   void kernel(K$VOC.EDIT,  0)\n   void kernel(K$BP.EDIT,", "   void kernel(K$VOC.EDIT,  1)\n   void kernel(K$BP.EDIT,"),
     ("SH stays on for the command", "cproc", "   void kernel(K$SH, 0)\n   void kernel(K$OS.EXEC, 0)\n   void kernel(K$ADMINISTRATOR, 0)\n", "   void kernel(K$OS.EXEC, 0)\n   void kernel(K$ADMINISTRATOR, 0)\n"),
-    ("SH follows the account's record during a run", "cproc", "   void kernel(K$SH,      not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))", "   void kernel(K$SH,      not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))"),
-    ("OS.EXECUTE follows the account's record during a run", "cproc", "   void kernel(K$OS.EXEC, not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))",
+    ("SH follows the account's record during a run", "cproc", "   void kernel(K$SH,      (ri.active # 1) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))", "   void kernel(K$SH,      not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))"),
+    ("OS.EXECUTE follows the account's record during a run", "cproc", "   void kernel(K$OS.EXEC, (ri.active # 1) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))",
      "   void kernel(K$OS.EXEC, not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))"),
-    ("SDSYS in another account gets the account's SH", "cproc", "   void kernel(K$SH,      not(ri.active) and not(lsw.from.sdsys) and", "   void kernel(K$SH,      not(ri.active) and"),     # 02 Dec 26 RELEASE_1.1 424 P1
+    ("SDSYS in another account gets the account's SH", "cproc", "   void kernel(K$SH,      (ri.active # 1) and not(lsw.from.sdsys) and", "   void kernel(K$SH,      (ri.active # 1) and"),     # 02 Dec 26 RELEASE_1.1 424 P1
     ("the came-from-SDSYS mark is never asked", "cproc", "   lsw.from.sdsys = kernel(K$OS.SDSYS.USER, -1)\n", "   lsw.from.sdsys = 0\n"),
     ("revert does not restore the flag", "cproc", "   void kernel(K$ADMINISTRATOR, ri.sw<10>)   ;* 10 Nov 26, S.213: LAST - see the note above\n", ""),
     ("revert restores the flag first", "cproc", "revert.account:\n   ri.active = 0\n", "revert.account:\n   ri.active = 0\n   void kernel(K$ADMINISTRATOR, 1)\n"),
@@ -599,17 +625,23 @@ MUTANTS = [
     ("the run is flagged before the gates are kept", "cproc", "   ri.sw<7> = kernel(K$VOC.EDIT, -1) ;", "   ri.active = 1\n   ri.sw<7> = kernel(K$VOC.EDIT, -1) ;"),
     ("the abort branch does something before revert", "cproc", "         if ri.active then\n            gosub revert.account\n            display sysmsg(12247, ri.who)",
      "         if ri.active then\n            void kernel(K$SH, 1)\n            gosub revert.account\n            display sysmsg(12247, ri.who)"),
-    ("LOGTO is allowed during a run", "cproc", "   if ri.active then\n      display sysmsg(15073, ri.account)", "   if 0 then\n      display sysmsg(15073, ri.account)"),
+    ("LOGTO is allowed during a run", "cproc", "   if ri.active = 1 then\n      display sysmsg(15073, ri.account)", "   if 0 then\n      display sysmsg(15073, ri.account)"),
+    # 02 Dec 26 (RELEASE_1.1 424, P2): the refusals are a run in THIS session's; run.in's child (2) is not held by them, and has the account's switches
+    ("LOGTO is refused in run.in's child too", "cproc", "   if ri.active = 1 then\n      display sysmsg(15073, ri.account)", "   if ri.active then\n      display sysmsg(15073, ri.account)"),
+    ("run.in's child loses SH", "cproc", "   void kernel(K$SH,      (ri.active # 1) and", "   void kernel(K$SH,      not(ri.active) and"),
+    ("run is not on the list", "cproc", "      case ri.cmd = 'run'                 ;* 2 Dec 26", "      case ri.cmd = 'nothing'                 ;* 2 Dec 26"),
+    ("run runs in this session", "cproc", "   if ri.cmd = 'debug' or ri.cmd = 'run' then\n      gosub ri.debug", "   if ri.cmd = 'debug' then\n      gosub ri.debug"),
+    ("a run's status is not reported", "cproc", "   if ri.status > 0 then display sysmsg(15198, ri.acct, ri.status)", "   if 0 then display sysmsg(15198, ri.acct, ri.status)"),
     ("the LOGTO refusal is not audited", "cproc", "      void kernel(K$AUDIT, 'run.in refused account=' : ri.account : ' target=' : downcase(new.account)[1, 40] : ' reason=logto')\n", ""),
     ("an include file is not asked", "bcomp", "   ri.chk.path = fileinfo(incl.file, FL$PATH)\n   gosub ri.outside\n", "   ri.out = @false\n"),
     ("the $dict dictionary is not asked", "bcomp", "               ri.chk.path = fileinfo(ri.dict.f, FL$PATH)\n               gosub ri.outside\n", "               ri.out = @false\n"),
     ("a FILE dictionary is not asked", "bcomp", "      ri.chk.path = fileinfo(file.d(0), FL$PATH)\n      gosub ri.outside\n", "      ri.out = @false\n"),
     ("ri.outside refuses nothing", "bcomp", "then ri.out = @true\n", "then ri.out = @false\n"),
-    ("ri.outside refuses outside a run too", "bcomp", "   ri.out = @false\n   if ri.active then\n      if not(kernel(K$PATH.IN, @path", "   ri.out = @false\n   if 1 then\n      if not(kernel(K$PATH.IN, @path"),
+    ("ri.outside refuses outside a run too", "bcomp", "   ri.out = @false\n   if ri.active = 1 then      ;* 02 Dec 26", "   ri.out = @false\n   if 1 then      ;* 02 Dec 26"),
     ("an outside include is read before it is refused", "bcomp", "   ri.chk.path = fileinfo(incl.file, FL$PATH)\n   gosub ri.outside\n   if ri.out then\n      incl.file = 0\n      err.msg = sysmsg(15072, include.file.name)",
      "   level += 1\n   level -= 1\n   ri.chk.path = fileinfo(incl.file, FL$PATH)\n   gosub ri.outside\n   if ri.out then\n      incl.file = 0\n      err.msg = sysmsg(15072, include.file.name)"),
     ("the $dict dictionary is used even when it is outside", "bcomp", "               end else\n                  dict.f = ri.dict.f\n               end\n", "               end\n               dict.f = ri.dict.f\n"),
-    ("_voc_ref follows a Q-pointer out during a run", "_voc_ref", "               if ri.active then\n                  if not(q.registered and downcase(q.named) = ri.account) then", "               if 0 then\n                  if not(q.registered and downcase(q.named) = ri.account) then"),
+    ("_voc_ref follows a Q-pointer out during a run", "_voc_ref", "               if ri.active = 1 then\n                  if not(q.registered and downcase(q.named) = ri.account) then", "               if 0 then\n                  if not(q.registered and downcase(q.named) = ri.account) then"),
     ("_voc_ref lets any registered account in during a run", "_voc_ref", "if not(q.registered and downcase(q.named) = ri.account) then", "if not(q.registered) then"),
     ("_voc_ref's common differs from cproc's", "_voc_ref", "   common /$runin/ ri.active, ri.path, ri.account.path, ri.who, ri.sw, ri.account\n", "   common /$runin/ ri.active, ri.path, ri.account.path, ri.who, ri.sw, ri.acct\n"),
     ("message 15072 does not name syscom", "msg15072", " and syscom only", " only"),
@@ -640,14 +672,17 @@ MUTANTS += [
 # 13 Nov 26, RELEASE_1.1 253(b).  --selftest --from=r253 runs the mutants from here on (the hand-over of debug to ri.debug, D1-D5).
 M_R253 = len(MUTANTS)
 MUTANTS += [
-    ("debug is run in this session again", "cproc", "   if ri.cmd = 'debug' then\n      gosub ri.debug\n      return\n   end\n", ""),
+    ("debug is run in this session again", "cproc", "   if ri.cmd = 'debug' or ri.cmd = 'run' then\n      gosub ri.debug\n      return\n   end\n", ""),
+    ("the data file's trigger is not asked before the name is read", "cproc", "      if fileinfo(ri.rd.f, FL$TRIGGER) # '' then\n         close ri.rd.f\n", "      if 0 then\n         close ri.rd.f\n"),
+    ("the names are resolved before the VOC trigger is asked", "cproc",
+     "   gosub ri.voc.trigger\n   if ri.why # '' then\n      display sysmsg(12566, 'voc'", "   gosub ri.resolve.names\n   gosub ri.voc.trigger\n   if ri.why # '' then\n      display sysmsg(12566, 'voc'"),
     ("ri.debug does not return at once", "cproc", "      gosub ri.debug\n      return\n", "      gosub ri.debug\n      i = 0\n      return\n"),
-    ("ri.debug runs the sentence here", "cproc", "   call !runin_debug(ri.acct, ri.file, ri.prog, ri.dbg.why)\n",
-     "   new.sentence = ri.sentence\n   call !runin_debug(ri.acct, ri.file, ri.prog, ri.dbg.why)\n"),
-    ("ri.debug turns the flag off here", "cproc", "   ri.dbg.why = ''\n", "   ri.dbg.why = ''\n   void kernel(K$ADMINISTRATOR, 0)\n"),
+    ("ri.debug runs the sentence here", "cproc", "      call !runin_debug(ri.acct, ri.file, ri.prog, ri.dbg.why, ri.status)\n",
+     "      new.sentence = ri.sentence\n      call !runin_debug(ri.acct, ri.file, ri.prog, ri.dbg.why, ri.status)\n"),
+    ("ri.debug turns the flag off here", "cproc", "   ri.dbg.why = '' ; ri.status = -1\n", "   ri.dbg.why = '' ; ri.status = -1\n   void kernel(K$ADMINISTRATOR, 0)\n"),
     ("ri.debug does not check the file", "cproc",
-     "   if upcase(ri.vrec[1, 1]) # 'F' then\n      display sysmsg(12181, ri.file[1, 40], ri.acct)   ;* %1 is not a file in account %2\n      unwinding = 2\n      return\n   end\n   void kernel(K$AUDIT, 'run.in begin account=' : ri.acct : ' command=' : ri.sentence : ' process=separate')",
-     "   void kernel(K$AUDIT, 'run.in begin account=' : ri.acct : ' command=' : ri.sentence : ' process=separate')"),
+     "   if upcase(ri.vrec[1, 1]) # 'F' then\n      display sysmsg(12181, ri.file[1, 40], ri.acct)   ;* %1 is not a file in account %2\n      unwinding = 2\n      return\n   end\n*  2 Dec 26 - RELEASE_1.1 424 (P2",
+     "*  2 Dec 26 - RELEASE_1.1 424 (P2"),
     ("a run that could not start is not 12599", "cproc", "display sysmsg(12599, ri.dbg.why)", "display ri.dbg.why"),
 ]
 

@@ -168,20 +168,26 @@ static int elevated(void) {
 /* ---------------------------------------------------------------- N1 */
 static void n1(void) {
   static const struct { const char* line; int ok; const char* what; } pc[] = {
-    {"SDRUNIN1 good\tbp\tprog\twindows\t140\t43", 1, "well formed"},
-    {"SDRUNIN2 good\tbp\tprog\twindows\t140\t43", 0, "another magic"},
-    {"SDRUNIN1 good\tbp\tprog\twindows\t140", 0, "five fields"},
-    {"SDRUNIN1 good\tbp\tprog\twindows\t140\t43\tx", 0, "seven fields"},
-    {"SDRUNIN1 Good\tbp\tprog\twindows\t140\t43", 0, "upper-case account"},
-    {"SDRUNIN1 good\tbp/x\tprog\twindows\t140\t43", 0, "slash"},
-    {"SDRUNIN1 good\tbp\t.prog\twindows\t140\t43", 0, "leading dot"},
-    {"SDRUNIN1 good\tbp\tprog\\x\twindows\t140\t43", 0, "backslash"},
-    {"SDRUNIN1 sdsys\tbp\tprog\twindows\t140\t43", 0, "sdsys"},
-    {"SDRUNIN1 good\tbp\tprog\twin dows\t140\t43", 0, "blank in term"},
-    {"SDRUNIN1 good\tbp\tprog\twindows\t19\t43", 0, "19 columns"},
-    {"SDRUNIN1 good\tbp\tprog\twindows\t140\t1000", 0, "1000 rows"},
-    {"SDRUNIN1 good\tbp\tprog\twindows\t14x\t43", 0, "size not digits"},
-    {"SDRUNIN1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tbp\tprog\twindows\t140\t43", 0, "65 characters"},
+    /* 2 Dec 26 (RELEASE_1.1 424, P2): SDRUNIN2, the command first; the file and the program are record ids (runin_id_word) */
+    {"SDRUNIN2 debug\tgood\tbp\tprog\twindows\t140\t43", 1, "well formed"},
+    {"SDRUNIN2 run\tgood\tBP\tUPPROG$1\twindows\t140\t43", 2, "run, upper-case ids"},
+    {"SDRUNIN1 debug\tgood\tbp\tprog\twindows\t140\t43", 0, "the old magic"},
+    {"SDRUNIN2 shell\tgood\tbp\tprog\twindows\t140\t43", 0, "another command"},
+    {"SDRUNIN2 debug\tgood\tbp\tprog\twindows\t140", 0, "six fields"},
+    {"SDRUNIN2 debug\tgood\tbp\tprog\twindows\t140\t43\tx", 0, "eight fields"},
+    {"SDRUNIN2 debug\tGood\tbp\tprog\twindows\t140\t43", 0, "upper-case account"},
+    {"SDRUNIN2 debug\tgood\tbp/x\tprog\twindows\t140\t43", 0, "slash"},
+    {"SDRUNIN2 debug\tgood\tbp\t.prog\twindows\t140\t43", 0, "leading dot"},
+    {"SDRUNIN2 debug\t.good\tbp\tprog\twindows\t140\t43", 0, "account with a leading dot"},
+    {"SDRUNIN2 debug\tgood\tbp\tprog\\x\twindows\t140\t43", 0, "backslash"},
+    {"SDRUNIN2 debug\tgood\tbp\tpr*g\twindows\t140\t43", 0, "asterisk"},
+    {"SDRUNIN2 debug\tgood\tbp\tpr\"g\twindows\t140\t43", 0, "quote"},
+    {"SDRUNIN2 debug\tsdsys\tbp\tprog\twindows\t140\t43", 0, "sdsys"},
+    {"SDRUNIN2 debug\tgood\tbp\tprog\twin dows\t140\t43", 0, "blank in term"},
+    {"SDRUNIN2 debug\tgood\tbp\tprog\twindows\t19\t43", 0, "19 columns"},
+    {"SDRUNIN2 debug\tgood\tbp\tprog\twindows\t140\t1000", 0, "1000 rows"},
+    {"SDRUNIN2 debug\tgood\tbp\tprog\twindows\t14x\t43", 0, "size not digits"},
+    {"SDRUNIN2 debug\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tbp\tprog\twindows\t140\t43", 0, "65 characters"},
   };
   char bad[1024] = "";
   char why[256];
@@ -191,8 +197,9 @@ static void n1(void) {
   for (i = 0; i < sizeof(pc) / sizeof(pc[0]); i++) {
     int rc = sdrunin_parse(pc[i].line, &rq, why, sizeof(why));
     if ((rc == 0) != (pc[i].ok != 0)) { ok = 0; strncat(bad, pc[i].what, sizeof(bad) - strlen(bad) - 3); strcat(bad, "; "); }
-    if (pc[i].ok && rc == 0 && (strcmp(rq.account, "good") || strcmp(rq.file, "bp") || strcmp(rq.program, "prog") ||
+    if (pc[i].ok == 1 && rc == 0 && (strcmp(rq.cmd, "debug") || strcmp(rq.account, "good") || strcmp(rq.file, "bp") || strcmp(rq.program, "prog") ||
                                 strcmp(rq.term, "windows") || rq.cols != 140 || rq.rows != 43)) { ok = 0; strcat(bad, "fields wrong; "); }
+    if (pc[i].ok == 2 && rc == 0 && (strcmp(rq.cmd, "run") || strcmp(rq.file, "BP") || strcmp(rq.program, "UPPROG$1"))) { ok = 0; strcat(bad, "run fields wrong; "); }
   }
   row("N1", ok, "the request is read word by word and every other shape is refused", bad);
 }
@@ -419,7 +426,7 @@ static void n6(void) {
 /* ---------------------------------------------------------------- N7 */
 static void n7(void) {
   char name[128], sys[MAX_PATH], base[MAX_PATH], ans[512], pat[MAX_PATH], bad[1024] = "";
-  const char* req = "SDRUNIN1 good\tbp\tprog\twindows\t140\t43\n";
+  const char* req = "SDRUNIN2 debug\tgood\tbp\tprog\twindows\t140\t43\n";
   const char* want;
   WIN32_FIND_DATAA fd;
   HANDLE f, h;
@@ -484,9 +491,17 @@ static void n7(void) {
 
 /* ---------------------------------------------------------------- N8 */
 static void n8(void) {
-  char groups[512], why[256];
-  int r = win32_runin_child_verify(groups, sizeof(groups), why, sizeof(why));
-  row("N8", r == 0 && strstr(why, "not the run.in account") != NULL, "the child's door refuses a process that is not the run.in account", why);
+  /* 2 Dec 26 (P2): the door takes sdrunin OR the account's own user.  Named for another account, this process is refused at the user;
+     named for its own user, it passes the user and is refused further on (an ordinary sign-in's token holds privileges). */
+  char groups[512], why[256], why2[256], me[257], d[700];
+  DWORD ml = sizeof(me);
+  int r = win32_runin_child_verify("no-such-account", groups, sizeof(groups), why, sizeof(why));
+  int r2 = GetUserNameA(me, &ml) ? win32_runin_child_verify(me, groups, sizeof(groups), why2, sizeof(why2)) : 1;
+  snprintf(d, sizeof(d), "other: %s | own (%s): %s", why, me, (r2 == 1) ? "(passed, or no user name)" : why2);
+  row("N8", r == 0 && strstr(why, "neither the run.in account") != NULL && r2 == 0 && strstr(why2, "neither the run.in account") == NULL &&
+            (strstr(why2, "privilege") != NULL || strstr(why2, "elevated") != NULL),
+      "the child's door refuses a process that is neither sdrunin nor the account's own user; its own user passes the user test and is refused "
+      "for its privileges", d);
 }
 
 int main(int argc, char** argv) {
@@ -527,17 +542,28 @@ def text_rows(t):
     rows = []
     sr = t["sdsvc/sdrunin.c"]
     rs = body(sr, "static int run_start(")
-    pos = order(rs, ["win32_s4u_logon_groups(SD_RUNIN_ACCOUNT, groups)", "DuplicateTokenEx(imp,", "sdrunin_strip_privileges(prim,",
-                     "runin_token_ok(prim,", "sdrunin_store_make(runin_base,", "CreateJobObjectA(", "JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE",
-                     "ActiveProcessLimit = 1;", "CreateProcessAsUserA(prim,", "AssignProcessToJobObject(run->job, pi.hProcess)", "ResumeThread(pi.hThread);"])
-    rows.append(("W1", "run_start: logon with groups, primary, privileges removed, checked, store, job of ONE process, created, put in the job, resumed - in that order",
-                 all(p >= 0 for p in pos), "%s" % pos))
-    rows.append(("W1b", "the child is created SUSPENDED and with exactly two groups added (sdusers, the account's)",
-                 "CREATE_SUSPENDED | CREATE_NO_WINDOW" in rs and "groups[0] = RUNIN_USERS_GROUP;\n  groups[1] = group;\n  groups[2] = NULL;" in rs, ""))
+    # 2 Dec 26 (RELEASE_1.1 424, P2/P3): the logon is of WHO - the account's own user for sdu_, sdrunin otherwise - and unelevated before anything
+    # else; the job no longer limits the process count (the account's OS.EXECUTE applies in the child), but still kills on close and lets nothing out
+    pos = order(rs, ["who = (_strnicmp(group, RUNIN_GROUP_PREFIX, strlen(RUNIN_GROUP_PREFIX)) == 0) ? rq->account : SD_RUNIN_ACCOUNT;",
+                     "win32_s4u_logon_groups(who, groups)", "DuplicateTokenEx(imp,", "runin_unelevate(prim0, &prim, why, whylen)",
+                     "sdrunin_strip_privileges(prim,", "runin_token_ok(prim, who,", "sdrunin_store_make(runin_base,", "CreateJobObjectA(",
+                     "jl.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;",
+                     "CreateProcessAsUserA(prim, runin_sd_exe, cmd, &psa,", "AssignProcessToJobObject(run->job, pi.hProcess)", "ResumeThread(pi.hThread);"])
+    rows.append(("W1", "run_start: who (the account's own user, or sdrunin for a group account), logon with groups, primary, unelevated, privileges removed, "
+                 "checked, store, job (kill on close, no breakaway), created with its own process DACL, put in the job, resumed - in that order",
+                 all(p >= 0 for p in pos) and "BREAKAWAY" not in rs, "%s" % pos))
+    rows.append(("W1b", "the child is created SUSPENDED and with exactly two groups added (sdusers, the account's); its process grants Administrators "
+                 "query and wait only",
+                 "CREATE_SUSPENDED | CREATE_NO_WINDOW" in rs and "groups[0] = RUNIN_USERS_GROUP;\n  groups[1] = group;\n  groups[2] = NULL;" in rs
+                 and '"D:P(A;;GA;;;SY)(A;;GA;;;%s)(A;;GA;;;%s)(A;;0x%lx;;;BA)"' in rs and "(unsigned long)(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE)" in rs, ""))
     st = body(sr, "int sdrunin_strip_privileges(")
-    rows.append(("W2", "privileges are REMOVED (never disabled or enabled) and the count is read back; nothing in the service raises integrity",
+    ue = body(sr, "static int runin_unelevate(")
+    rows.append(("W2", "privileges are REMOVED (never disabled or enabled) and the count is read back; the one integrity the service sets is Medium, "
+                 "and only when it was above; Administrators is made deny-only",
                  "tp->Privileges[i].Attributes = SE_PRIVILEGE_REMOVED;" in st and "(tp->PrivilegeCount != 0)" in st
-                 and "SE_PRIVILEGE_ENABLED" not in sr and "SetTokenInformation" not in sr, ""))
+                 and "SE_PRIVILEGE_ENABLED" not in sr and sr.count("SetTokenInformation") == 1 and "SetTokenInformation(*out, TokenIntegrityLevel" in ue
+                 and "if (rid > SECURITY_MANDATORY_MEDIUM_RID) {" in ue and "CreateWellKnownSid(WinMediumLabelSid" in ue
+                 and "dis[0].Sid = (PSID)runin_admins_sid;" in ue and "CreateRestrictedToken(tok, 0, 1, dis, 0, NULL, 0, NULL, out)" in ue, ""))
     co = body(sr, "static int runin_client_ok(")
     i1, i2, i3 = co.find("ImpersonateNamedPipeClient(h)"), co.find("OpenThreadToken("), co.find("if (!RevertToSelf())")
     rows.append(("W3", "the asker: impersonate, read the token, revert at once (a failed revert ends the service); elevated, High, Administrators enabled",
@@ -568,10 +594,10 @@ def text_rows(t):
     door = body(sd, "Private void runin_door(void) {")
     cl = sd[sd.find("Private bool comlin("):]
     p = order(cl, ['!stricmp(argv[arg], "-RUNIN")', "runin_account = argv[arg];", "  if (runin_account != NULL)\n    runin_door();\n", "  /* Start connection */"])
-    pd = order(door, ["(connection_type != CN_CONSOLE)) {", "if (!win32_runin_child_verify(groups, sizeof(groups), why, sizeof(why))) {", 'strcmp(cmd[0], "debug") != 0',
-                      "unsetenv(RUNIN_STORE_ENV);", "connection_type = CN_PORT;"])
+    pd = order(door, ["(connection_type != CN_CONSOLE)) {", "if (!win32_runin_child_verify(runin_account, groups, sizeof(groups), why, sizeof(why))) {",
+                      "!runin_cmd_word(cmd[0]) || !runin_id_word(cmd[1], RUNIN_WORD_MAX) ||", "unsetenv(RUNIN_STORE_ENV);", "connection_type = CN_PORT;"])
     rows.append(("W8", "sd.c: -RUNIN is let through only by runin_door, before the connection starts: other entry modes refused, the TOKEN asked first, only "
-                 "\"debug <file> <program>\", the store taken out of the environment, then CN_PORT", all(x >= 0 for x in p + pd) and "exit(1);" in door,
+                 "\"run|debug <file> <program>\" (record ids), the store taken out of the environment, then CN_PORT", all(x >= 0 for x in p + pd) and "exit(1);" in door,
                  "%s %s" % (p, pd)))
     rows.append(("W9", "op_debug.c: run.in's child takes $pdbg (the debugger is in another process)",
                  'k_call((is_phantom || is_sdApiSrvr || (runin_account != NULL)) ? "$pdbg" : "$debug", 5, NULL, 0);' in t["op_debug.c"], ""))
@@ -589,20 +615,25 @@ def text_rows(t):
                  and "return win32_runin_open_to(SD_RUNIN_PIPE, 1, request, answer, alen);" in wc, ""))
     lg = t["../sdsys/gpl.bp/login"]
     lc = lg[lg.find("      case runin.info # ''"):lg.find("      case kernel(K$FORCED.ACCOUNT,0) # ''")]
-    ln = lg[lg.find("   if runin.info # '' then\n      void kernel(K$VOC.EDIT,  0)"):]
+    # 2 Dec 26 (RELEASE_1.1 424, P2, as Linux d0d859c8): the child keeps the account's switches as loaded from its record; only the flag is cleared
+    ln = lg[lg.find("   if runin.info # '' then\n      void kernel(K$ADMINISTRATOR, 0)"):]
     ln = ln[:ln.find("   end\n") + 7]
-    rows.append(("W12", "LOGIN: the child enters only when its token holds the account's group and sdusers; every gate and the flag off; ri.active 2; the common is CPROC's",
+    rows.append(("W12", "LOGIN: the child enters only when its token holds the account's group and sdusers; the flag off, the account's switches kept; "
+                 "ri.active 2; the common is CPROC's",
                  "if runin.group = '' or not(index(runin.groups, ',' : runin.group : ',', 1)) or not(index(runin.groups, ',sdusers,', 1)) then" in lc
-                 and "goto terminate.connection" in lc and all(s in ln for s in ["void kernel(K$VOC.EDIT,  0)", "void kernel(K$BP.EDIT,   0)", "void kernel(K$DICT.EDIT, 0)",
-                                                                                   "void kernel(K$SH, 0)", "void kernel(K$OS.EXEC, 0)", "void kernel(K$ADMINISTRATOR, 0)", "ri.active = 2"])
+                 and "goto terminate.connection" in lc and "void kernel(K$ADMINISTRATOR, 0)" in ln and "ri.active = 2" in ln
+                 and not any(s in ln for s in ["void kernel(K$SH, 0)", "void kernel(K$OS.EXEC, 0)", "void kernel(K$BP.EDIT,   0)"])
                  and "   common /$runin/ ri.active, ri.path, ri.account.path, ri.who, ri.sw, ri.account\n" in lg
                  and "if not(kernel(K$INTERNAL,-1)) and runin.info = '' then\n        if not(is_grp_member(lgn.id,'sdusers')) then" in lg, ""))
     cp = t["../sdsys/gpl.bp/cproc"]
     a = cp.find("         if ri.active = 2 then\n            void kernel(K$AUDIT, 'run.in child end account=' : ri.account : ' reason=abort')\n            goto abort.cproc\n         end\n")
     b = cp.find("         if ri.active then\n            gosub revert.account")
-    rows.append(("W13", "CPROC: the child's abort ends it before any way back; MASTER.LOGIN and the account's LOGIN are not run in it; a run left open is ended",
-                 0 < a < b and "      if ri.active # 2 then\n         openpath @sdsys:@ds:'voc' to sdvoc.f on error null" in cp
-                 and "if login.voc.id # \"\" and ri.active # 2 then" in cp and "            void kernel(K$RUNIN.DEBUG, 'C')\n            dbg.relay = ''" in cp, "%d %d" % (a, b)))
+    # 2 Dec 26 (P2): the child runs MASTER.LOGIN and the account's LOGIN, as Linux's "sd -A<account>" does; a RUN left open is ended too
+    rows.append(("W13", "CPROC: the child's abort ends it before any way back; MASTER.LOGIN and the account's LOGIN ARE run in it (P2); a run left open is ended",
+                 0 < a < b and "ri.active # 2" not in cp
+                 and "      if login.voc.id # \"\" then   ;* 2 Dec 26 (P2): run.in's child too (above)" in cp
+                 and "            void kernel(K$RUNIN.DEBUG, 'C')\n            dbg.relay = ''" in cp
+                 and "         end else if kernel(K$ADMINISTRATOR, -1) then\n            void kernel(K$RUNIN.DEBUG, 'C')" in cp, "%d %d" % (a, b)))
     dbg = t["../sdsys/gpl.bp/debug"]
     rel = dbg[dbg.find("   if relay.on then\n      * 13 Nov 26 Windows port (RELEASE_1.1 253(b)): run.in's child names the source"):]
     rel = rel[:rel.find("   end else\n")]
@@ -683,8 +714,9 @@ def build(work, t, exe):
 def run(exe, work, quiet=False):
     tmp = tempfile.mkdtemp(prefix="n-", dir=work)
     try:
-        r = subprocess.run([exe, tmp], capture_output=True, text=True, timeout=180)
-        out = r.stdout + r.stderr
+        # 2 Dec 26: read as latin-1 - a mutant can print any byte, and a cp1252 decode error left stdout None and crashed the harness
+        r = subprocess.run([exe, tmp], capture_output=True, text=True, encoding="latin-1", errors="replace", timeout=180)
+        out = (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired:
         out = "TIMEOUT after 180 s"
     if not quiet:
@@ -744,24 +776,32 @@ MUTANTS = [
     ("sdsvc/sdrunin.c", "a group account's sdg_ group is refused", "  if ((_stricmp(group, want) != 0) && (_stricmp(group, want_g) != 0)) {", "  if (_stricmp(group, want) != 0) {"),
     ("sdsvc/sdrunin.c", "a suspended account is entered", '  if (_stricmp(suspended, "SUSPENDED") == 0) {', "  if (0) {"),
     ("sdsvc/sdrunin.c", "SD_SESSION reaches the child", ' L"SD_SESSION",\n', "\n"),
-    ("sdsvc/sdrunin.c", "the administrator account may be debugged in", '  if (strcmp(field[0], "sdsys") == 0) {', "  if (0) {"),
+    ("sdsvc/sdrunin.c", "the administrator account may be debugged in", '  if (strcmp(field[1], "sdsys") == 0) {', "  if (0) {"),
+    # 2 Dec 26 (RELEASE_1.1 424, P2/P3): the new parts
+    ("sdsvc/sdrunin.c", "the request may name another command", "  if (!runin_cmd_word(field[0])) {", "  if (0) {"),
+    ("win32runin.h", "an id may hold an asterisk", "(c == '+') || (c == '=') ||\n          (c == ','))", "(c == '+') || (c == '=') || (c == '*') ||\n          (c == ','))"),
+    ("sdsvc/sdrunin.c", "a user account's child is sdrunin", "rq->account : SD_RUNIN_ACCOUNT;\n  groups[0]", "SD_RUNIN_ACCOUNT : SD_RUNIN_ACCOUNT;\n  groups[0]"),
+    ("sdsvc/sdrunin.c", "an administrator's Administrators group stays enabled", "  dis[0].Sid = (PSID)runin_admins_sid;\n", ""),
+    ("sdsvc/sdrunin.c", "the child may break away from its job", "LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |", "LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |"),
+    ("sdsvc/sdrunin.c", "Administrators may do anything to the child's process", "(A;;0x%lx;;;BA)", "(A;;GA;;;BA)"),
     ("win32runin.h", "a word may start with a dot", "  if (!(((*w >= 'a') && (*w <= 'z')) || ((*w >= '0') && (*w <= '9'))))\n    return 0;\n", ""),
     ("win32runin.c", "the client does not check the owner", "  if (need_system_owner && !runin_owner_is_system(h)) {", "  if (0) {"),
-    ("win32runin.c", "the child's door does not ask who the token is", "(lstrcmpiA(name, SD_RUNIN_ACCOUNT) != 0) || ", ""),
+    ("win32runin.c", "the child's door does not ask who the token is",
+     "((lstrcmpiA(name, SD_RUNIN_ACCOUNT) != 0) && ((account == NULL) || (lstrcmpiA(name, account) != 0)))", "0"),
     ("win32runin.c", "the client offers impersonation", "SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION", "SECURITY_SQOS_PRESENT | SECURITY_IMPERSONATION"),
     ("sdsvc/sdrunin.c", "the pipe lets Administrators make an instance of it",
      "#define RUNIN_PIPE_GRANT (FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE)",
      "#define RUNIN_PIPE_GRANT (FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE | FILE_CREATE_PIPE_INSTANCE)"),
     # text: the W rows must see these
-    ("sdsvc/sdrunin.c", "the job allows more than one process", "JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE", "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE"),
     ("sdsvc/sdrunin.c", "the child runs before it is in its job", "CREATE_SUSPENDED | CREATE_NO_WINDOW", "CREATE_NO_WINDOW"),
     ("sdsvc/sdrunin.c", "a third group is added", "  groups[2] = NULL;", '  groups[2] = "Users";'),
     ("sdsvc/sdrunin.c", "a failed revert goes on", "      ExitProcess(1);\n", "\n"),
-    ("sdsvc/sdrunin.c", "integrity above Medium is allowed", "  if (rid > SECURITY_MANDATORY_MEDIUM_RID) {", "  if (0) {"),
+    ("sdsvc/sdrunin.c", "integrity above Medium is allowed", "  if (rid > SECURITY_MANDATORY_MEDIUM_RID) {\n    say(why, whylen, \"the child's integrity",
+     "  if (0) {\n    say(why, whylen, \"the child's integrity"),
     ("sdsvc/sdrunin.c", "the token's groups are not checked", "  if (!have_users || !have_acct) {", "  if (0) {"),
     ("sd.c", "runin_door is not called", "  if (runin_account != NULL)\n    runin_door();\n", "\n"),
-    ("sd.c", "the door does not ask the token", "  if (!win32_runin_child_verify(groups, sizeof(groups), why, sizeof(why))) {", "  if (0) {"),
-    ("sd.c", "the child may run any command", 'strcmp(cmd[0], "debug") != 0', "0"),
+    ("sd.c", "the door does not ask the token", "  if (!win32_runin_child_verify(runin_account, groups, sizeof(groups), why, sizeof(why))) {", "  if (0) {"),
+    ("sd.c", "the child may run any command", "!runin_cmd_word(cmd[0]) || ", ""),
     ("op_debug.c", "the child debugs in its own process", "(is_phantom || is_sdApiSrvr || (runin_account != NULL))", "(is_phantom || is_sdApiSrvr)"),
     ("op_kernel.c", "a program without the administrator flag may start a run",
      "if (!(process.program.flags & HDR_INTERNAL) || !MY_PRIV(USR_ADMIN) || (runin_account != NULL) ||",
@@ -769,18 +809,19 @@ MUTANTS = [
     ("../sdsys/gpl.bp/login", "the child enters without its group",
      "         if runin.group = '' or not(index(runin.groups, ',' : runin.group : ',', 1)) or not(index(runin.groups, ',sdusers,', 1)) then",
      "         if runin.group = '' then"),
-    ("../sdsys/gpl.bp/login", "the child keeps the account's SH", "      void kernel(K$SH, 0)\n      void kernel(K$OS.EXEC, 0)\n      void kernel(K$ADMINISTRATOR, 0)\n",
-     "      void kernel(K$OS.EXEC, 0)\n      void kernel(K$ADMINISTRATOR, 0)\n"),
+    ("../sdsys/gpl.bp/login", "the child loses the account's SH (P2: it has the account's switches)",
+     "   if runin.info # '' then\n      void kernel(K$ADMINISTRATOR, 0)\n", "   if runin.info # '' then\n      void kernel(K$SH, 0)\n      void kernel(K$ADMINISTRATOR, 0)\n"),
     ("../sdsys/gpl.bp/cproc", "the child's abort goes back somewhere",
      "         if ri.active = 2 then\n            void kernel(K$AUDIT, 'run.in child end account=' : ri.account : ' reason=abort')\n            goto abort.cproc\n         end\n", ""),
-    ("../sdsys/gpl.bp/cproc", "the account's LOGIN runs in the child", "if login.voc.id # \"\" and ri.active # 2 then", "if login.voc.id # \"\" then"),
+    ("../sdsys/gpl.bp/cproc", "the account's LOGIN is not run in the child (P2: it is)", "      if login.voc.id # \"\" then   ;* 2 Dec 26 (P2)",
+     "      if login.voc.id # \"\" and ri.active # 2 then   ;* 2 Dec 26 (P2)"),
     ("../sdsys/gpl.bp/debug", "the elevated session opens the child's source", "   if relay.on then\n      * 13 Nov 26 Windows port (RELEASE_1.1 253(b)): run.in's child names",
      "   if 0 then\n      * 13 Nov 26 Windows port (RELEASE_1.1 253(b)): run.in's child names"),
     ("../sdsys/gpl.bp/debug", "the AI is offered for the child", "if full.screen and not(relay.on) then call $tk_ai", "if full.screen then call $tk_ai"),
     ("../sdsys/gpl.bp/pdbg", "PDBG does not answer SOURCE", "         case msg.type = 'SOURCE'\n", "         case msg.type = 'SOURCEX'\n"),
     ("../gplbld/install-service.ps1", "sdrunin is put in a group", "    $script:RuninAccountOk = $true\n",
      "    Add-LocalGroupMember -Group 'Users' -Member $u.SID\n    $script:RuninAccountOk = $true\n"),
-    ("../Makefile", "the broker is not built into the service", "$(SVCDIR)/sdrunin.c $(SVCDIR)/sdsyslocal.c $(GPLSRC)win32s4ulogon.c", "$(SVCDIR)/sdsyslocal.c $(GPLSRC)win32s4ulogon.c"),
+    ("../Makefile", "the broker is not built into the service", "$(SVCDIR)/sdrunin.c $(SVCDIR)/sdsyslocal.c", "$(SVCDIR)/sdsyslocal.c"),   # 2 Dec 26: re-aimed (stale since sdrestore.c joined the line)
     ("sdsvc/sdsvc.c", "the service never starts the broker", "  svc_runin_start(); /*", "  (void)0; /*"),
     # 14 Nov 26 (RELEASE_1.1 253(b)): the logon SID the groups logon makes
     ("win32s4ulogon.c", "the made logon SID is not marked as one", "    tg->Groups[ng].Attributes = SE_GROUP_LOGON_ID | SE_GROUP_MANDATORY",

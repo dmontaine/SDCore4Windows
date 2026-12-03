@@ -18,6 +18,7 @@
 * 
 * 
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (P2): the Q-pointer rule of a run is ri.active 1's (the administrator's session); run.in's child is not held.
 * 17 Nov 26 Windows port - four-version audit round 1 (P-3225): the register is read with downcase(qpath), as Linux _voc_ref:258; its keys
 *               are lower case, and the file's NOCASE default was the only thing that found an upper-case Q-pointer's account.
 * 10 Nov 26 Windows port - from Linux ca137620 (S.213; RELEASE_1.1 230): while RUN.IN is running a command (ri.active of the /$runin/ common) a Q-pointer, and so the
@@ -296,7 +297,9 @@ parse.as.q.pointer:
 * 10 Nov 26 Windows port - from Linux ca137620 (S.213): while RUN.IN is running a command, a Q-pointer leads only into the account the command runs in, named as the
 *   register names it (field 2 of the pointer is a registered account and is that account).  A path, an unregistered name, the stock sd.accounts and every other
 *   account are refused (3035), whatever check.q.hop would say: the session's token is elevated.
-               if ri.active then
+*   02 Dec 26 (RELEASE_1.1 424, P2): a run in the administrator's session (ri.active 1) only; run.in's child (2) is the account's own user's
+*   session, and what its token reaches is what that user reaches.
+               if ri.active = 1 then
                   if not(q.registered and downcase(q.named) = ri.account) then
                      set.status ER$PERM
                      return

@@ -53,6 +53,8 @@ ALLOWED = {
     ('10038', '10038'): 'OS: a Windows account SD did not make, not a Linux user; SD accounts make their own operating-system account',
     ('10161', '10161'): 'OS: the cure names "ssh.server install", the Windows-only verb that installs the OpenSSH server; otherwise Linux\'s sentence',
     ('10105', '10105'): 'OS: a Windows user, not a Linux user',
+    # 2 Dec 26 - RELEASE_1.1 429: Windows lifted create_account's group SH/OS refusal on the owner's "429 yes"; Linux was asked to do the same (mail 2026-12-03T0600)
+    ('10105', '10087'): 'PARITY PENDING: the owner lifted the GROUP account SH/OS refusal here (RELEASE_1.1 429, "429 yes", 2 Dec); Linux asked, mail 2026-12-03T0600',
     ('10909', '10122'): 'OS: create_account sets a Windows password, then SD\'s credential; different failures on a matching line',
     ('10130', '10130'): 'OS: the Windows account and its removal, not a Linux user',
     ('10133', '10133'): 'OS: api-listener.ps1 and its statuses, not the root helper',

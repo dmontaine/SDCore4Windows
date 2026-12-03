@@ -25,6 +25,8 @@
  * 17 Nov 26 Windows port - four-version audit round 3 (P-7017, P-7018, P-7019): "sd: -internal may only be used ..." in lower case, as Linux;
  *           the one-SD-per-session guard sits after comlin()'s declarations, where Linux has it.
  * 18 Nov 26 Windows port - four-version audit round 2 (P-5452): the one-SD-per-session guard says "type exit", lower case, as Linux sd.c:333-336.
+ * 02 Dec 26 Windows port - RELEASE_1.1 424 (P2/P3): -RUNIN's child may be the account's own Windows user as well as sdrunin, and its one
+ *           command "run <file> <program>" as well as "debug ...", the two names record ids (runin_id_word).
  * 17 Nov 26 Windows port - from Linux c359f30b (S.62, four-version audit round 1): -TERM's value is bounded (32), refused by name when longer.
  * 15 Nov 26 Windows port - from Linux d15ace15 (S.242 stage 3, RELEASE_1.1 299): main() calls xfer_detect() first; an sftp request sshd sent here
  *           is the file transfer server (sd_sftp.c), and it never opens SD's own window.
@@ -866,7 +868,7 @@ help:
    runin_door()  -  run.in's debugged child, or nothing  (13 Nov 26 Windows port - RELEASE_1.1 253(b))
 
    THE TOKEN DECIDES, NOT THE COMMAND LINE.  win32_runin_child_verify() (win32runin.c) reads this process's token: the local
-   account sdrunin, not elevated, no privilege at all, Medium integrity or lower, no Administrators.  Only the SD service can
+   account sdrunin or (2 Dec 26, P2) the account's own Windows user, not elevated, no privilege at all, Medium integrity or lower, no Administrators.  Only the SD service can
    make such a process - the account has no password anybody knows and every interactive kind of logon is denied it, and an
    S4U logon needs SeTcb - so a person typing "sd -RUNIN account" is refused here, before the shared segment is bound.
 
@@ -895,17 +897,18 @@ Private void runin_door(void) {
     fprintf(stderr, "sd: -RUNIN needs a plain account name\n");
     exit(1);
   }
-  if (!win32_runin_child_verify(groups, sizeof(groups), why, sizeof(why))) {
-    fprintf(stderr, "sd: -RUNIN is only for run.in's debugged program, which the SD service starts: %s\n", why);
+  if (!win32_runin_child_verify(runin_account, groups, sizeof(groups), why, sizeof(why))) {
+    fprintf(stderr, "sd: -RUNIN is only for run.in's program, which the SD service starts: %s\n", why);
     exit(1);
   }
 
+  /* 2 Dec 26 Windows port - RELEASE_1.1 424 (P2): "run <file> <program>" as well as "debug ..."; the two names are record ids. */
   n = 0;
   if (single_command != NULL)
     n = sscanf(single_command, "%65s %65s %65s %7s", cmd[0], cmd[1], cmd[2], extra);
-  if ((n != 3) || (strcmp(cmd[0], "debug") != 0) || !runin_plain_word(cmd[1], RUNIN_WORD_MAX) ||
-      !runin_plain_word(cmd[2], RUNIN_WORD_MAX)) {
-    fprintf(stderr, "sd: -RUNIN runs \"debug <file> <program>\" and nothing else\n");
+  if ((n != 3) || !runin_cmd_word(cmd[0]) || !runin_id_word(cmd[1], RUNIN_WORD_MAX) ||
+      !runin_id_word(cmd[2], RUNIN_WORD_MAX)) {
+    fprintf(stderr, "sd: -RUNIN runs \"run <file> <program>\" or \"debug <file> <program>\" and nothing else\n");
     exit(1);
   }
 

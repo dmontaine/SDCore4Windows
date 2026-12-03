@@ -13,6 +13,9 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 02 Dec 26 Windows port - RELEASE_1.1 424 (P2/P3): the child's door takes the account's own Windows user as well as sdrunin;
+ *           the session opens the child's process by the pid in the answer (the service lets elevated Administrators query and
+ *           wait on it) and win32_runin_exit_code() reads its exit code when the run has ended.
  * 15 Nov 26 Windows port - RELEASE_1.1 253(b): the answer line keeps its TAB (it separates the child's pid from the store's
  *           path); dropping it left BASIC no store path (VM sit3 C11, "the store of the run could not be opened").
  * 13 Nov 26 Windows port - written.  RELEASE_1.1 253(b); win32runin.h has the design and the wire.
@@ -52,6 +55,7 @@
 #define RUNIN_ANSWER_MS 30000 /* the service logs the child on and starts it before it answers */
 
 static HANDLE runin_pipe = INVALID_HANDLE_VALUE;
+static HANDLE runin_child = NULL; /* 2 Dec 26: the child's process, for its exit code; NULL when it could not be opened */
 
 static void say(char* why, int whylen, const char* text) {
   if ((why != NULL) && (whylen > 0))
@@ -61,7 +65,7 @@ static void say(char* why, int whylen, const char* text) {
 /* ======================================================================
    The child's door                                                         */
 
-int win32_runin_child_verify(char* groups, int glen, char* why, int whylen) {
+int win32_runin_child_verify(const char* account, char* groups, int glen, char* why, int whylen) {
   HANDLE tok = NULL;
   BYTE ubuf[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
   BYTE* gbuf = NULL;
@@ -96,13 +100,16 @@ int win32_runin_child_verify(char* groups, int glen, char* why, int whylen) {
     goto done;
   }
 
-  /* 1. THE USER: the local account the service logs on, by name, on this machine. */
+  /* 1. THE USER: a local account the service logs on, by name, on this machine - sdrunin (a GROUP account's child), or the
+     account's own Windows user (a USER account's, 2 Dec 26, P2).  Which of the two the account needs is LOGIN's test: the
+     token must hold the account's register group. */
   nl = sizeof(name);
   dl = sizeof(dom);
   if (!GetTokenInformation(tok, TokenUser, ubuf, sizeof(ubuf), &n) ||
       !LookupAccountSidA(NULL, ((TOKEN_USER*)ubuf)->User.Sid, name, &nl, dom, &dl, &use) ||
-      (lstrcmpiA(name, SD_RUNIN_ACCOUNT) != 0) || (lstrcmpiA(dom, host) != 0)) { /* not _stricmp: not in the MSYS2 runtime */
-    say(why, whylen, "this process is not the run.in account " SD_RUNIN_ACCOUNT " of this machine");
+      (use != SidTypeUser) || (lstrcmpiA(dom, host) != 0) || /* not _stricmp: not in the MSYS2 runtime */
+      ((lstrcmpiA(name, SD_RUNIN_ACCOUNT) != 0) && ((account == NULL) || (lstrcmpiA(name, account) != 0)))) {
+    say(why, whylen, "this process is neither the run.in account " SD_RUNIN_ACCOUNT " nor the account's own user, of this machine");
     goto done;
   }
 
@@ -191,6 +198,21 @@ void win32_runin_close(void) {
   if (runin_pipe != INVALID_HANDLE_VALUE)
     CloseHandle(runin_pipe);
   runin_pipe = INVALID_HANDLE_VALUE;
+  if (runin_child != NULL)
+    CloseHandle(runin_child);
+  runin_child = NULL;
+}
+
+/* 2 Dec 26 (P2): the exit code of the child, once it has ended.  The handle was opened by pid as soon as the service
+   answered, while the service still held the process (it lets go only after this session has read the child's last
+   screen), so the pid cannot have been another process's. */
+int win32_runin_exit_code(void) {
+  DWORD code = 0;
+
+  if ((runin_child == NULL) || (WaitForSingleObject(runin_child, 0) != WAIT_OBJECT_0) ||
+      !GetExitCodeProcess(runin_child, &code) || (code == STILL_ACTIVE))
+    return -1;
+  return (int)(code & 0x7FFFFFFF);
 }
 
 int win32_runin_open(const char* request, char* answer, int alen) {
@@ -293,6 +315,17 @@ int win32_runin_open_to(const char* pipe_name, int need_system_owner, const char
   if (strncmp(answer, "OK ", 3) == 0) {
     memmove(answer, answer + 3, strlen(answer + 3) + 1);
     runin_pipe = h;
+    /* 2 Dec 26 (P2): "<pid>\t<store>" - the child's process, for its exit code.  Not having it is not a failure: the run goes
+       on and its status is reported as unknown. */
+    if (runin_child != NULL)
+      CloseHandle(runin_child);
+    runin_child = NULL;
+    {
+      DWORD pid = (DWORD)strtoul(answer, NULL, 10);
+
+      if (pid != 0)
+        runin_child = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
+    }
     return 0;
   }
   CloseHandle(h);

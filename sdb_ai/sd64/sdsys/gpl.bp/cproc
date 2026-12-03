@@ -18,6 +18,12 @@
 * 
 * 
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (spec P2/P3, as Linux d0d859c8 and 6e549956): run.in RUN, and DEBUG as before, run in a process of
+*           their own that the SD service starts as the account's own Windows user (a group account's as sdrunin with its group); this session
+*           only relays (!runin_run, !runin_debug), says 15198 when the program ends with a status, and the usage line is 15199.  The file and
+*           program names of a two-name command are record ids kept in the case typed and resolved in the account (ri.id.word,
+*           ri.resolve.names; 15200).  run.in's child (ri.active 2) runs the account's MASTER.LOGIN and LOGIN paragraphs and has its switches;
+*           the refusals of a run in THIS session (LOGTO, outside includes, Q-pointers) are ri.active 1's only.
 * 02 Dec 26 Windows port - RELEASE_1.1 420 (spec B1, parity/account-work-spec.md; owner 2 Dec: "the whole purpose of being able to logto
 *           another user is to be able to test programs as that user"): load.account.switches loads the three edit gates too, from the
 *           entered account's own record, so after LOGTO the session has that account's VOC, program and dictionary rights - not the
@@ -590,8 +596,10 @@ restart.cproc:
       * Look for a MASTER.LOGIN paragraph
 * 13 Nov 26 Windows port - RELEASE_1.1 253(b): not in run.in's debugged child (ri.active 2, set by LOGIN), and nor is the account's LOGIN below: run.in runs
 *   no paragraph of the account, and the child is there for its one command.
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (P2, as Linux d0d859c8, whose child is "sd -A<account> RUN|DEBUG ..."): the child DOES run them now.  It is a session
+*   of the account as the account's own Windows user, and what the program does after the account's paragraphs is what that user sees.
 
-      if ri.active # 2 then
+      if 1 then
          openpath @sdsys:@ds:'voc' to sdvoc.f on error null
          then
             read pa.rec from sdvoc.f,"MASTER.LOGIN" on error null
@@ -616,7 +624,7 @@ restart.cproc:
          read voc.rec from voc, login.voc.id else login.voc.id = ""
       end
 
-      if login.voc.id # "" and ri.active # 2 then   ;* 13 Nov 26: not in run.in's debugged child (above)
+      if login.voc.id # "" then   ;* 2 Dec 26 (P2): run.in's child too (above)
          at.command = ""
          new.sentence = login.voc.id
          gosub proc.sentence
@@ -662,6 +670,8 @@ restart.cproc:
             void kernel(K$RUNIN.DEBUG, 'C')
             dbg.relay = ''
             debug.initialised = @false
+         end else if kernel(K$ADMINISTRATOR, -1) then
+            void kernel(K$RUNIN.DEBUG, 'C')    ;* 2 Dec 26 (P2): a run.in RUN this session left open (!RUNIN_RUN sets no dbg.relay); nothing when none is
          end
 
          begin case
@@ -2796,7 +2806,8 @@ int.logto:
 * 10 Nov 26 Windows port - from Linux ca137620 (S.213).  NO LOGTO WHILE RUN.IN IS RUNNING A COMMAND.  The command runs with the reach of the account it was run in
 *   and no more.  Here no account code runs during a run (no debug, $EXECUTE refused at compile time), so this closes a door that should already be shut; Linux
 *   measured it open there.  Refused before anything is changed and before LOGTO's own audit line.
-   if ri.active then
+*   02 Dec 26 (P2): a run in THIS session (ri.active 1).  run.in's child (2) is a session of the account as its own user, and LOGTO there is that user's.
+   if ri.active = 1 then
       display sysmsg(15073, ri.account) ;* logto is refused while run.in is running a command in account %1
       void kernel(K$AUDIT, 'run.in refused account=' : ri.account : ' target=' : downcase(new.account)[1, 40] : ' reason=logto')
       unwinding = 2
@@ -3239,10 +3250,12 @@ logto.unwind:
 * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): AND OFF IN A SESSION THAT CAME FROM SDSYS (K$OS.SDSYS.USER), whatever the account
 *   says: the administrator's LOGTO is for seeing what the account's user sees, and nothing of SDSYS's own process runs the account's shell.  To
 *   test a program that needs them, run.in <account> run starts it as the account's own OS user (P2).  In sdsys itself the flag passes both.
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (P2): "a run in progress" is ri.active 1, a run in THIS session.  run.in's child (2) is a session of the
+*   account as its own Windows user, and has the account's switches, as Linux's child does.
 load.account.switches:
    lsw.from.sdsys = kernel(K$OS.SDSYS.USER, -1)
-   void kernel(K$SH,      not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))
-   void kernel(K$OS.EXEC, not(ri.active) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))
+   void kernel(K$SH,      (ri.active # 1) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$SH>)) = 'YES'))
+   void kernel(K$OS.EXEC, (ri.active # 1) and not(lsw.from.sdsys) and (upcase(trim(acc.record<ACC$OS.EXEC>)) = 'YES'))
    void kernel(K$SD.ACCOUNTS, upcase(trim(acc.record<ACC$SD.ACCOUNTS>)) = 'YES')   ;* 16 Oct 26: the SD.ACCOUNTS gate, off unless 'yes'
 * 17 Oct 26 dm - S.65 slice 1: the NET gate (SDNet remote files) is account-scoped like SD.ACCOUNTS: reloaded here from the new account's own
 *   record, off unless 'yes' (a path-attached account has no record, so it reads off).
@@ -3257,9 +3270,9 @@ load.account.switches:
 *   others, off unless 'yes' (a path-attached account has no record, so all three read off).  Replaces the S.64 rule of 17 Oct (the sign-on
 *   account's gates followed the session through LOGTO).  RUN.IN: off here while a run is in progress, as SH and OS.EXECUTE are; ri.narrow
 *   then turns on only the one its command needs, and revert.account puts back ri.sw<7..9>.
-   void kernel(K$VOC.EDIT,  not(ri.active) and (upcase(trim(acc.record<ACC$VOC.EDIT>)) = 'YES'))
-   void kernel(K$BP.EDIT,   not(ri.active) and (upcase(trim(acc.record<ACC$BP.EDIT>)) = 'YES'))
-   void kernel(K$DICT.EDIT, not(ri.active) and (upcase(trim(acc.record<ACC$DICT.EDIT>)) = 'YES'))
+   void kernel(K$VOC.EDIT,  (ri.active # 1) and (upcase(trim(acc.record<ACC$VOC.EDIT>)) = 'YES'))
+   void kernel(K$BP.EDIT,   (ri.active # 1) and (upcase(trim(acc.record<ACC$BP.EDIT>)) = 'YES'))
+   void kernel(K$DICT.EDIT, (ri.active # 1) and (upcase(trim(acc.record<ACC$DICT.EDIT>)) = 'YES'))
    return
 
 *****************************************************************************
@@ -3310,10 +3323,11 @@ int.runin:
 
    ri.kwords = 'local global pcode no.query no.catalog noxref no.xref xref relative all changed debugging listing'
    call @parser(PARSER$GET.REST, token.type, ri.rest, keyword)
+   ri.raw = trim(ri.rest)            ;* 2 Dec 26 (P2, Linux 6e549956): the names keep the case they were typed in (ri.id.word, ri.resolve.names)
    ri.rest = downcase(trim(ri.rest))
    ri.nwords = dcount(ri.rest, ' ')
    if ri.rest = '' or ri.nwords < 3 or ri.nwords > 8 then
-      display sysmsg(12452)   ;* run.in account command name ...
+      display sysmsg(15199)   ;* run.in account command name ... (2 Dec 26, P2: 12452's list with run; 12452 stays Solo's)
       unwinding = 2
       return
    end
@@ -3334,6 +3348,8 @@ int.runin:
          ri.n.names = 1 ; ri.opts = 'local'
       case ri.cmd = 'debug'
          ri.n.names = 2
+      case ri.cmd = 'run'                 ;* 2 Dec 26 (P2, Linux d0d859c8): as the account, in a process of its own, with debug
+         ri.n.names = 2
       case ri.cmd = 'compile.dict'
          ri.n.names = 2
    end case
@@ -3344,7 +3360,7 @@ int.runin:
       return
    end
    if ri.nwords < 2 + ri.n.names then
-      display sysmsg(12452)
+      display sysmsg(15199)
       unwinding = 2
       return
    end
@@ -3360,7 +3376,15 @@ int.runin:
                if ri.bad = '' then ri.bad = ri.word ; ri.bad.opt = 1
             end
          end else
-            gosub ri.plain.word
+* 2 Dec 26 Windows port - RELEASE_1.1 424 (as Linux 6e549956, agreed in Windows' T2010 as lead; QM programs are mostly upper case).  The account
+*   keeps the plain-word rule; the FILE and PROGRAM (or item) names of a two-name command are record ids, kept in the case typed and resolved
+*   in the account below (ri.resolve.names): no space, mark, control character, quote or backslash, and not one of SD's keywords.
+            if ri.w > 2 and ri.n.names = 2 then
+               ri.word = field(ri.raw, ' ', ri.w)
+               gosub ri.id.word
+            end else
+               gosub ri.plain.word
+            end
             if not(ri.ok) and ri.bad = '' then ri.bad = ri.word ; ri.bad.opt = 0
          end
          if ri.w > 1 then ri.sentence := ' ' : ri.word
@@ -3410,6 +3434,20 @@ int.runin:
       return
    end
 
+* 2 Dec 26 Windows port - RELEASE_1.1 424 (Linux 6e549956): the two names, as ids that exist in the account (the VOC entry of the file, then the record),
+*   exactly as typed, then lower case, then upper case, as SET.FILE looks a name up; the id found is the one used from here on, in ri.rest and ri.sentence.
+*   AFTER the VOC's trigger test, not before as Linux has it: the lookup reads the VOC and the file with the administrator flag on (the data file's own
+*   trigger is refused inside ri.resolve.names before it is read).
+   if ri.n.names >= 2 then
+      gosub ri.resolve.names
+      if ri.why # '' then
+         display ri.why
+         void kernel(K$AUDIT, 'run.in refused account=' : ri.acct : ' reason=a name that is not in the account')
+         unwinding = 2
+         return
+      end
+   end
+
 * 11 Nov 26 Windows port, as Linux (S.213): the command word and the option words are SD's own in that account's VOC, or nothing is run.  Asked before anything is kept or changed.
    gosub ri.own.words
    if ri.bad # '' then
@@ -3423,7 +3461,9 @@ int.runin:
 *   Windows administrator's reach.  ri.debug has the SD service start a separate sd.exe that never held elevation, which enters the account as a session of it
 *   would and runs DEBUG there, less its shell, OS.EXECUTE, the edit gates and the administrator flag; only the debugger is shown here, and the program's screen and
 *   keyboard are this terminal's.  Nothing in this session is kept or changed, so there is no way back to take.
-   if ri.cmd = 'debug' then
+*   2 Dec 26 - RELEASE_1.1 424 (P2, as Linux d0d859c8): RUN goes the same way, and the child is the account's own Windows user (sdrunin with the
+*   group for a group account), with the account's switches; see ri.debug.
+   if ri.cmd = 'debug' or ri.cmd = 'run' then
       gosub ri.debug
       return
    end
@@ -3499,7 +3539,7 @@ int.runin:
    call !acct_owner(acc.rec, ri.own.res)
    return
 
-* 13 Nov 26 Windows port - RELEASE_1.1 253(b).  RI.DEBUG - run.in account debug file program, in a separate process.  In: ri.acct, ri.rest, ri.sentence and
+* 13 Nov 26 Windows port - RELEASE_1.1 253(b).  RI.DEBUG - run.in account debug (or, 2 Dec 26, run) file program, in a separate process.  In: ri.acct, ri.rest, ri.sentence and
 *   acc.rec (the account's directory, from the register).  The file must be a file in the account's VOC, as for the other commands (read here, nothing else
 *   of the account is opened).  !RUNIN_DEBUG asks the SD service for the child (an elevated administrator only), shows the debugger here, relays the
 *   program's screen and keyboard, and ends the run; it says why in ri.dbg.why when the run could not start, and that is 12599.  Audited as the others.
@@ -3518,16 +3558,27 @@ ri.debug:
       unwinding = 2
       return
    end
-   void kernel(K$AUDIT, 'run.in begin account=' : ri.acct : ' command=' : ri.sentence : ' process=separate')
-   ri.dbg.why = ''
-   call !runin_debug(ri.acct, ri.file, ri.prog, ri.dbg.why)
+*  2 Dec 26 - RELEASE_1.1 424 (P2, as Linux d0d859c8): RUN as well, through !RUNIN_RUN, which only relays the screen and keyboard.  Both are audited
+*  as=account, and a program that ends with a status says 15198 (Linux's 14198).  A run that could not start is 12759 (debug keeps 12599).
+   void kernel(K$AUDIT, 'run.in begin account=' : ri.acct : ' command=' : ri.sentence : ' process=separate as=account')
+   ri.dbg.why = '' ; ri.status = -1
+   if ri.cmd = 'run' then
+      call !runin_run(ri.acct, ri.file, ri.prog, ri.status, ri.dbg.why)
+   end else
+      call !runin_debug(ri.acct, ri.file, ri.prog, ri.dbg.why, ri.status)
+   end
    if ri.dbg.why # '' then
-      display sysmsg(12599, ri.dbg.why)   ;* run.in: the program could not be debugged in a separate process of the account (%1)
-      void kernel(K$AUDIT, 'run.in end account=' : ri.acct : ' command=debug reason=' : ri.dbg.why[1, 120])
+      if ri.cmd = 'run' then
+         display sysmsg(12759, ri.dbg.why)   ;* run.in: the program could not be run in a separate process of the account (%1)
+      end else
+         display sysmsg(12599, ri.dbg.why)   ;* run.in: the program could not be debugged in a separate process of the account (%1)
+      end
+      void kernel(K$AUDIT, 'run.in end account=' : ri.acct : ' command=' : ri.cmd : ' as=account reason=' : ri.dbg.why[1, 120])
       unwinding = 2
       return
    end
-   void kernel(K$AUDIT, 'run.in end account=' : ri.acct : ' command=debug')
+   void kernel(K$AUDIT, 'run.in end account=' : ri.acct : ' command=' : ri.cmd : ' as=account status=' : ri.status)
+   if ri.status > 0 then display sysmsg(15198, ri.acct, ri.status)   ;* run.in: the program in account %1 ended with status %2
    return
 
 * 11 Nov 26 Windows port, as Linux (S.213).  SD's own words: the command word (the first of ri.sentence) and the option words (those after the names) against the shipped VOC.
@@ -3586,6 +3637,72 @@ ri.own.words:
 * The files a compile READS ($INCLUDE, $DICT, FILE) are BCOMP's to hold (15072, since 10 Nov 26), and a Q-pointer is _VOC_REF's.
 * In: ri.n.names, ri.file, ri.vrec, ri.cmd, ri.rest, account.path, voc.  Out: ri.why, '' when all pass, and ri.pn, the file it names; the message has been displayed
 * when ri.why is not ''.
+
+* A record id as run.in takes it for a file or a program (2 Dec 26, P2, Linux 6e549956): 1 to 64 characters, none a space, a mark, a control character, a quote
+*   of any kind or a backslash (the sentence is built from it), a letter or digit first, and not one of SD's keywords in any case.  In: ri.word.  Out: ri.ok.
+*   (What the SD service passes on is narrower still: runin_id_word in win32runin.h, Linux's set.)
+ri.id.word:
+   ri.ok = (ri.word # '' and len(ri.word) <= 64)
+   if ri.ok then ri.ok = (index('abcdefghijklmnopqrstuvwxyz0123456789', downcase(ri.word[1, 1]), 1) > 0)
+   if ri.ok then
+      for ri.i = 1 to len(ri.word)
+         ri.c = seq(ri.word[ri.i, 1])
+         if ri.c < 33 or ri.c = 127 or ri.c >= 248 or ri.c = 34 or ri.c = 39 or ri.c = 96 or ri.c = 92 then ri.ok = @false
+      next ri.i
+   end
+   if ri.ok then
+      if index(' ' : ri.kwords : ' ', ' ' : downcase(ri.word) : ' ', 1) then ri.ok = @false
+   end
+   return
+
+* The two names resolved in the account by its register path (acc.rec), 2 Dec 26 (P2, Linux 6e549956).  In: ri.raw (fields 3 and 4 are the names as typed), ri.rest,
+*   ri.sentence.  Out: ri.why ('' or the refusal's text, shown by the caller); on success the names in ri.rest and ri.sentence are the ids found.  The file is a VOC
+*   entry (an F pointer); the second name is a record of its data part, or, for compile.dict, of its dictionary.  A data part that carries a trigger is refused
+*   before anything is read from it (12566), as the VOC's is by ri.voc.trigger: the flag is still on here.
+ri.resolve.names:
+   ri.why = ''
+   ri.n1 = field(ri.raw, ' ', 3) ; ri.n2 = field(ri.raw, ' ', 4)
+   openpath acc.rec : @ds : 'voc' to ri.rv.f else
+      ri.why = sysmsg(12181, ri.n1[1, 40], ri.acct)   ;* %1 is not a file in account %2
+      return
+   end
+   ri.f1 = '' ; ri.vr = ''
+   ri.tries = ri.n1 : @fm : downcase(ri.n1) : @fm : upcase(ri.n1)
+   for ri.t = 1 to 3
+      if ri.f1 = '' then
+         read ri.vr from ri.rv.f, ri.tries<ri.t> then ri.f1 = ri.tries<ri.t>
+      end
+   next ri.t
+   close ri.rv.f
+   if ri.f1 = '' or upcase(ri.vr[1, 1]) # 'F' then
+      ri.why = sysmsg(12181, ri.n1[1, 40], ri.acct)
+      return
+   end
+   ri.dp = (if ri.cmd = 'compile.dict' then ri.vr<3> else ri.vr<2>)
+   if ri.dp[1, 1] = '@' then ri.dp = parse.pathname.tokens(ri.dp)
+   if not(ri.dp[1, 1] = '\' or ri.dp[1, 1] = '/' or ri.dp[2, 1] = ':') then ri.dp = acc.rec : @ds : ri.dp
+   ri.f2 = ''
+   openpath ri.dp to ri.rd.f then
+      if fileinfo(ri.rd.f, FL$TRIGGER) # '' then
+         close ri.rd.f
+         ri.why = sysmsg(12566, ri.f1[1, 40], ri.acct)   ;* run.in: %1 in account %2 has a trigger; nothing was run
+         return
+      end
+      ri.tries = ri.n2 : @fm : downcase(ri.n2) : @fm : upcase(ri.n2)
+      for ri.t = 1 to 3
+         if ri.f2 = '' then
+            readv ri.x from ri.rd.f, ri.tries<ri.t>, 0 then ri.f2 = ri.tries<ri.t>
+         end
+      next ri.t
+      close ri.rd.f
+   end
+   if ri.f2 = '' then
+      ri.why = sysmsg(15200, ri.n2[1, 40], ri.n1[1, 40], ri.acct)   ;* run.in: %1 is not in %2 in account %3; nothing was run
+      return
+   end
+   ri.rest = field(ri.rest, ' ', 1, 2) : ' ' : ri.f1 : ' ' : ri.f2 : (if dcount(ri.rest, ' ') > 4 then ' ' : field(ri.rest, ' ', 5, 99) else '')
+   ri.sentence = field(ri.sentence, ' ', 1) : ' ' : ri.f1 : ' ' : ri.f2 : (if dcount(ri.sentence, ' ') > 3 then ' ' : field(ri.sentence, ' ', 4, 99) else '')
+   return
 
 * The account's VOC, by the register's path, before anything reads it: ri.why is '' or the reason.  Opening a file loads its trigger and does not run it.  A VOC that
 *   cannot be opened is ri.own.words' refusal, not this one.  (18 Nov 26, from Linux 48161ccf.)

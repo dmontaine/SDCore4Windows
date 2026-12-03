@@ -1,0 +1,64 @@
+* RUNIN_RUN
+* run.in account run file program, the administrator's side: the program runs in a separate process of the account, as the account.
+* Copyright (c) Donald Montaine.  This program is free software; you can redistribute it and/or modify it under the terms of the GNU General
+* Public License, version 3 or later.
+* START-HISTORY:
+* 02 Dec 26 Windows port - written.  RELEASE_1.1 424, spec parity/account-work-spec.md P2/P3 (the owner, 2 Dec: "It is critical that sdsys be
+*           able to run programs as other users ... Same with group accounts"), the Windows form of Linux d0d859c8's run.in run.
+* END-HISTORY
+* START-DESCRIPTION:
+*   call !runin_run(acct, file, prog, status, why)     from CPROC's ri.debug only (run.in, the administrator's verb)
+*     acct, file, prog   words CPROC checked: the account a plain word, the file a file in the account's VOC and the program a record of it,
+*                        as their ids are there
+*     status             the program's process's exit code when it has ended, -1 when it is not known
+*     why                '' when the run started (and has now ended); otherwise why it could not start, for message 12759
+*
+*   THE PROGRAM IS NOT RUN HERE.  This session is the administrator's and its token is elevated for its life.  kernel(K$RUNIN.DEBUG, 'O') asks
+*   the SD service, which starts "sd -RUNIN acct ... run file prog" as the account's own Windows user (a group account's as sdrunin holding
+*   sdusers and the account's group), unelevated, no privilege, Medium integrity, in a job that ends with the run.  That child enters the
+*   account (LOGIN) as a session of it would - its paragraphs, its switches, no administrator flag - and runs RUN file prog.  On Linux the
+*   same child is "sd -A<account> RUN file prog" as that identity on the administrator's terminal; here its screen and keyboard are relayed
+*   to and from this terminal, half a second at a time, until it ends ('P' answers 1) or this session ends it ('C', which also happens in
+*   CPROC's abort branch if this routine is abandoned).  Nothing the child sends is anything but bytes for the screen.
+* END-DESCRIPTION
+* START-CODE
+
+$internal
+subroutine runin_run(rr.acct, rr.file, rr.prog, rr.status, rr.why)
+$catalog !runin_run
+
+$include keys.h
+$include int$keys.h
+
+   rr.why = '' ; rr.status = -1
+
+   * The terminal the child is to draw for: this one's type and size (as !RUNIN_DEBUG)
+   rr.term = downcase(trim(system(7)))
+   if rr.term = '' or len(rr.term) > 32 or convert('abcdefghijklmnopqrstuvwxyz0123456789._-+', '', rr.term) # '' then rr.term = 'windows'
+   rr.cols = @crtwide + 0
+   rr.rows = @crthigh + 0
+   if rr.cols < 20 then rr.cols = 20
+   if rr.cols > 999 then rr.cols = 999
+   if rr.rows < 10 then rr.rows = 10
+   if rr.rows > 999 then rr.rows = 999
+
+   rr.ans = kernel(K$RUNIN.DEBUG, 'O' : @fm : 'run' : @fm : rr.acct : @fm : rr.file : @fm : rr.prog : @fm : rr.term : @fm : rr.cols : @fm : rr.rows)
+   if rr.ans<1> # 'OK' then
+      rr.why = rr.ans<2>
+      if rr.why = '' then rr.why = 'the SD service gave no answer'
+      return
+   end
+
+   * The child's screen and this keyboard, until it ends.  The break key goes to the child as its own (K$RUNIN.DEBUG 'P').
+   break off
+   loop
+   until kernel(K$RUNIN.DEBUG, 'P' : @fm : 500) # 0
+   repeat
+   break on
+
+   rr.status = kernel(K$RUNIN.DEBUG, 'X')    ;* the exit code, -1 when not known; asked before the run is closed
+   void kernel(K$RUNIN.DEBUG, 'C')
+   return
+end
+
+* END-CODE

@@ -13,6 +13,12 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec P2/P3, as Linux d0d859c8; the owner, 2 Dec: "It is critical that sdsys be able to
+ *           run programs as other users"): run.in RUN comes here as DEBUG does, and the request names which (SDRUNIN2).  A USER
+ *           account's child is the account's OWN Windows user (S4U, with sdusers and sdu_<account>), its Administrators group made
+ *           deny-only and its integrity set to Medium if it was more (runin_unelevate), every privilege removed as before; a GROUP
+ *           account's stays sdrunin.  The file and the program are record ids in any case (runin_id_word).  The child's process lets
+ *           elevated Administrators query and wait on it, so the asker can read its exit code.
  * 15 Nov 26 Windows port - RELEASE_1.1 253: the base grants SD_RUNIN_ACCOUNT traverse (only), so the child, which holds no
  *           bypass-traverse privilege, can reach its own store; without it OPENPATH of the store gave "Error 3001" (store_acl).
  * 13 Nov 26 Windows port - RELEASE_1.1 287: a GROUP account's register group is sdg_<account>, and it was refused (only sdu_ was
@@ -42,19 +48,22 @@
  * here; no path comes from the wire.
  *
  * THE CHILD'S TOKEN, IN ORDER (the order is what test-runindebug-units.py holds):
- *   1. win32_s4u_logon_groups(SD_RUNIN_ACCOUNT, {sdusers, sdu_<account>})   the bare account, plus the two groups a
- *                                    session of that account has: sdusers reaches SD's shared segment and data tree,
- *                                    sdu_<account> the account's directory.  Nothing else is added.
- *   2. DuplicateTokenEx -> primary    CreateProcessAsUser wants one
+ *   1. win32_s4u_logon_groups(<who>, {sdusers, <the account's group>})   who is the account's own Windows user for a USER
+ *                                    account (sdu_<account>; 2 Dec 26, P2) and the bare account sdrunin for a GROUP
+ *                                    account (sdg_<account>; P3).  sdusers reaches SD's shared segment and data tree,
+ *                                    the account's group its directory.  Nothing else is added.
+ *   2. DuplicateTokenEx -> primary    CreateProcessAsUser wants one; then runin_unelevate: a user who is a Windows
+ *                                    administrator gets the token UAC would give him (Administrators deny-only,
+ *                                    Medium integrity), never more
  *   3. every privilege REMOVED        not disabled: nothing in the child can enable one again
  *   4. checked, not assumed           not elevated, integrity Medium or lower (Low is measured fatal to an MSYS2
  *                                    process here, RELEASE_1.1 53), no Administrators enabled, both groups present
  *                                    and enabled (design falsifier F2, asked of every run), the logon SID found
  *   5. the store                      a directory only this logon and administrators may use (sdrunin_store_make)
- *   6. a job of ONE process           JOB_OBJECT_LIMIT_ACTIVE_PROCESS 1 and KILL_ON_JOB_CLOSE: the child cannot start
- *                                    another process, and the run's end ends it.  Design falsifier F6 is whether SD
- *                                    needs a second one for anything a debugged program does; if it does, the limit
- *                                    goes, never the token.
+ *   6. a job                          KILL_ON_JOB_CLOSE, no breakaway: whatever the child starts is in it, and the run's
+ *                                    end ends all of it.  Until 2 Dec 26 also a limit of ONE process; it went with P2,
+ *                                    because the account's OS.EXECUTE and SH now apply in the child (design falsifier F6:
+ *                                    the limit goes, never the token)
  *   7. CreateProcessAsUser, SUSPENDED, then AssignProcessToJobObject, then ResumeThread
  *
  * THE CHILD'S SCREEN AND KEYBOARD are the client end of a private pipe (only SYSTEM may open its name), handed over as
@@ -180,7 +189,7 @@ static BOOL runin_well_known_sids(void) {
 
 int sdrunin_parse(const char* line, SDRUNIN_REQ* rq, char* why, size_t whylen) {
   char copy[RUNIN_LINE_MAX + 1];
-  char* field[6];
+  char* field[7];
   char* p;
   int i;
 
@@ -191,44 +200,53 @@ int sdrunin_parse(const char* line, SDRUNIN_REQ* rq, char* why, size_t whylen) {
   }
   strcpy(copy, line + strlen(RUNIN_MAGIC));
   p = copy;
-  for (i = 0; i < 6; i++) {
+  for (i = 0; i < 7; i++) {
     field[i] = p;
     p = strchr(p, '\t');
-    if (i < 5) {
+    if (i < 6) {
       if (p == NULL) {
-        say(why, whylen, "the request has %d of its 6 fields", i + 1);
+        say(why, whylen, "the request has %d of its 7 fields", i + 1);
         return -1;
       }
       *(p++) = '\0';
     } else if (p != NULL) {
-      say(why, whylen, "the request has more than 6 fields");
+      say(why, whylen, "the request has more than 7 fields");
       return -1;
     }
   }
-  if (!runin_plain_word(field[0], RUNIN_WORD_MAX) || !runin_plain_word(field[1], RUNIN_WORD_MAX) ||
-      !runin_plain_word(field[2], RUNIN_WORD_MAX)) {
-    say(why, whylen, "the account, the file and the program must each be a plain word");
+  /* 2 Dec 26 (P2): field 0 is the command; the account keeps the plain-word rule, the file and the program are record ids. */
+  if (!runin_cmd_word(field[0])) {
+    say(why, whylen, "the command must be run or debug");
     return -1;
   }
-  if (strcmp(field[0], "sdsys") == 0) {
+  if (!runin_plain_word(field[1], RUNIN_WORD_MAX)) {
+    say(why, whylen, "the account must be a plain word");
+    return -1;
+  }
+  if (!runin_id_word(field[2], RUNIN_WORD_MAX) || !runin_id_word(field[3], RUNIN_WORD_MAX)) {
+    say(why, whylen, "the file and the program must each be a record id of letters, digits and . _ - $ %% # & + = ,");
+    return -1;
+  }
+  if (strcmp(field[1], "sdsys") == 0) {
     say(why, whylen, "run.in works in the other accounts");
     return -1;
   }
-  if (!runin_term_word(field[3])) {
+  if (!runin_term_word(field[4])) {
     say(why, whylen, "the terminal type is not a plain name");
     return -1;
   }
-  rq->cols = runin_size(field[4], RUNIN_MIN_COLS);
-  rq->rows = runin_size(field[5], RUNIN_MIN_ROWS);
+  rq->cols = runin_size(field[5], RUNIN_MIN_COLS);
+  rq->rows = runin_size(field[6], RUNIN_MIN_ROWS);
   if ((rq->cols == 0) || (rq->rows == 0)) {
     say(why, whylen, "the screen size is not %d to %d by %d to %d", RUNIN_MIN_COLS, RUNIN_MAX_SIZE, RUNIN_MIN_ROWS,
         RUNIN_MAX_SIZE);
     return -1;
   }
-  strcpy(rq->account, field[0]);
-  strcpy(rq->file, field[1]);
-  strcpy(rq->program, field[2]);
-  strcpy(rq->term, field[3]);
+  strcpy(rq->cmd, field[0]);
+  strcpy(rq->account, field[1]);
+  strcpy(rq->file, field[2]);
+  strcpy(rq->program, field[3]);
+  strcpy(rq->term, field[4]);
   return 0;
 }
 
@@ -632,8 +650,56 @@ static BOOL group_sid(const char* name, BYTE* sid) {
   return LookupAccountNameA(NULL, name, (PSID)sid, &n, dom, &dl, &use);
 }
 
-/* Step 4: what the token IS, read back.  logon gets the logon SID. */
-static int runin_token_ok(HANDLE tok, const char* group, BYTE* logon, char* why, size_t whylen) {
+/* 2 Dec 26 (P2): the token a USER account's own Windows user would have from UAC, never more.  S4U gives an administrator a
+   FULL token (Administrators enabled, High integrity); the child gets a copy with Administrators deny-only and Medium
+   integrity.  A token that was not an administrator's is copied unchanged.  *out is the new primary token, which the caller
+   closes; 1 done, 0 not (why).  runin_token_ok then asks the result, not this. */
+static int runin_unelevate(HANDLE tok, HANDLE* out, char* why, size_t whylen) {
+  SID_AND_ATTRIBUTES dis[1];
+  BYTE ibuf[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
+  TOKEN_MANDATORY_LABEL* tml = (TOKEN_MANDATORY_LABEL*)ibuf;
+  BYTE medium[SECURITY_MAX_SID_SIZE];
+  TOKEN_MANDATORY_LABEL set;
+  DWORD n = sizeof(medium);
+  DWORD rid;
+
+  *out = NULL;
+  dis[0].Sid = (PSID)runin_admins_sid;
+  dis[0].Attributes = 0;
+  if (!CreateRestrictedToken(tok, 0, 1, dis, 0, NULL, 0, NULL, out)) {
+    say(why, whylen, "the account's token could not be restricted (CreateRestrictedToken error %lu)", (unsigned long)GetLastError());
+    *out = NULL;
+    return 0;
+  }
+  n = 0;
+  if (!GetTokenInformation(*out, TokenIntegrityLevel, ibuf, sizeof(ibuf), &n)) {
+    say(why, whylen, "the account's token's integrity could not be read");
+    goto fail;
+  }
+  rid = *GetSidSubAuthority(tml->Label.Sid, (DWORD)(*GetSidSubAuthorityCount(tml->Label.Sid) - 1));
+  if (rid > SECURITY_MANDATORY_MEDIUM_RID) {
+    n = sizeof(medium);
+    if (!CreateWellKnownSid(WinMediumLabelSid, NULL, (PSID)medium, &n)) {
+      say(why, whylen, "the Medium integrity label could not be made");
+      goto fail;
+    }
+    set.Label.Sid = (PSID)medium;
+    set.Label.Attributes = SE_GROUP_INTEGRITY;
+    if (!SetTokenInformation(*out, TokenIntegrityLevel, &set, sizeof(set) + GetLengthSid((PSID)medium))) {
+      say(why, whylen, "the account's token could not be set to Medium integrity (error %lu)", (unsigned long)GetLastError());
+      goto fail;
+    }
+  }
+  return 1;
+
+fail:
+  CloseHandle(*out);
+  *out = NULL;
+  return 0;
+}
+
+/* Step 4: what the token IS, read back.  logon gets the logon SID.  who is the user it was made for, for the reasons. */
+static int runin_token_ok(HANDLE tok, const char* who, const char* group, BYTE* logon, char* why, size_t whylen) {
   TOKEN_ELEVATION el;
   BYTE ibuf[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
   TOKEN_MANDATORY_LABEL* tml = (TOKEN_MANDATORY_LABEL*)ibuf;
@@ -660,7 +726,7 @@ static int runin_token_ok(HANDLE tok, const char* group, BYTE* logon, char* why,
   }
   rid = *GetSidSubAuthority(tml->Label.Sid, (DWORD)(*GetSidSubAuthorityCount(tml->Label.Sid) - 1));
   if (rid > SECURITY_MANDATORY_MEDIUM_RID) {
-    say(why, whylen, "the child's integrity would be above Medium (is %s in Administrators?)", SD_RUNIN_ACCOUNT);
+    say(why, whylen, "the child's integrity would be above Medium (is %s in Administrators?)", who);
     return 0;
   }
   if (!group_sid(RUNIN_USERS_GROUP, users) || !group_sid(group, acct)) {
@@ -679,7 +745,7 @@ static int runin_token_ok(HANDLE tok, const char* group, BYTE* logon, char* why,
     BOOL enabled = (a & SE_GROUP_ENABLED) && !(a & SE_GROUP_USE_FOR_DENY_ONLY);
 
     if (enabled && EqualSid(tg->Groups[i].Sid, (PSID)runin_admins_sid)) {
-      say(why, whylen, "the child's token would hold Administrators (is %s in that group?)", SD_RUNIN_ACCOUNT);
+      say(why, whylen, "the child's token would hold Administrators (is %s in that group?)", who);
       goto done;
     }
     if (enabled && EqualSid(tg->Groups[i].Sid, (PSID)users))
@@ -733,8 +799,17 @@ static void run_end(RUNIN_RUN* run) {
 
 static int run_start(const SDRUNIN_REQ* rq, const char* group, RUNIN_RUN* run, char* why, size_t whylen) {
   const char* groups[3];
+  const char* who;
   HANDLE imp = NULL;
+  HANDLE prim0 = NULL;
   HANDLE prim = NULL;
+  PSECURITY_DESCRIPTOR psd = NULL;
+  SECURITY_ATTRIBUTES psa;
+  char* logon_str = NULL;
+  char* user_str = NULL;
+  char sddl[512];
+  BYTE ubuf[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+  DWORD un = 0;
   HANDLE cli = INVALID_HANDLE_VALUE;
   HANDLE inh[3] = {NULL, NULL, NULL};
   BYTE logon[SECURITY_MAX_SID_SIZE];
@@ -760,28 +835,32 @@ static int run_start(const SDRUNIN_REQ* rq, const char* group, RUNIN_RUN* run, c
   ZeroMemory(&pi, sizeof(pi));
   six.StartupInfo.cb = sizeof(six);
 
-  /* 1. */
+  /* 1.  2 Dec 26 (P2/P3): a USER account's child is its own Windows user (the register's group is sdu_<account>, and an SD user
+     account is named after its Windows user); a GROUP account's is sdrunin.  sdrunin_register allowed only those two groups. */
+  who = (_strnicmp(group, RUNIN_GROUP_PREFIX, strlen(RUNIN_GROUP_PREFIX)) == 0) ? rq->account : SD_RUNIN_ACCOUNT;
   groups[0] = RUNIN_USERS_GROUP;
   groups[1] = group;
   groups[2] = NULL;
-  imp = (HANDLE)win32_s4u_logon_groups(SD_RUNIN_ACCOUNT, groups);
+  imp = (HANDLE)win32_s4u_logon_groups(who, groups);
   if (imp == NULL) {
     say(why, whylen,
-        "the account %s could not be logged on with the groups %s and %s (install-service.ps1 makes the account; the "
-        "SD service, LocalSystem, is the only process that may do this)",
-        SD_RUNIN_ACCOUNT, RUNIN_USERS_GROUP, group);
+        "the account %s could not be logged on with the groups %s and %s (for a group account install-service.ps1 makes "
+        "%s; the SD service, LocalSystem, is the only process that may do this)",
+        who, RUNIN_USERS_GROUP, group, SD_RUNIN_ACCOUNT);
     return 0;
   }
   /* 2. */
-  if (!DuplicateTokenEx(imp, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &prim)) {
+  if (!DuplicateTokenEx(imp, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &prim0)) {
     say(why, whylen, "DuplicateTokenEx failed (error %lu)", (unsigned long)GetLastError());
     goto done;
   }
+  if (!runin_unelevate(prim0, &prim, why, whylen))
+    goto done;
   /* 3. */
   if (!sdrunin_strip_privileges(prim, why, whylen))
     goto done;
   /* 4. */
-  if (!runin_token_ok(prim, group, logon, why, whylen))
+  if (!runin_token_ok(prim, who, group, logon, why, whylen))
     goto done;
   /* 5. */
   if (sdrunin_store_make(runin_base, (void*)logon, run->store, sizeof(run->store), why, whylen) != 0)
@@ -856,27 +935,41 @@ static int run_start(const SDRUNIN_REQ* rq, const char* group, RUNIN_RUN* run, c
     say(why, whylen, "the child's job could not be made (error %lu)", (unsigned long)GetLastError());
     goto done;
   }
+  /* 2 Dec 26 (P2): no longer a job of ONE process.  In the child the account's switches apply in full, as on Linux, and a program
+     that may use OS.EXECUTE or SH must be able to start what they start (design falsifier F6: "if it does, the limit goes, never
+     the token").  Everything the child starts is in the job, cannot leave it (no breakaway), and ends with it. */
   ZeroMemory(&jl, sizeof(jl));
-  jl.BasicLimitInformation.LimitFlags =
-      JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
-  jl.BasicLimitInformation.ActiveProcessLimit = 1;
+  jl.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
   if (!SetInformationJobObject(run->job, JobObjectExtendedLimitInformation, &jl, sizeof(jl))) {
     say(why, whylen, "the child's job limits could not be set (error %lu)", (unsigned long)GetLastError());
     goto done;
   }
 
-  /* The child: sd.exe -RUNIN <account>, DEBUG file program as its one command.  Its working directory is sd.exe's own,
+  /* The child: sd.exe -RUNIN <account>, RUN or DEBUG file program as its one command.  Its working directory is sd.exe's own,
      which the account can read; LOGIN changes to the account's. */
   snprintf(dir, sizeof(dir), "%s", runin_sd_exe);
   if ((slash = strrchr(dir, '\\')) != NULL)
     *slash = '\0';
-  if (snprintf(cmd, sizeof(cmd), "\"%s\" -RUNIN %s -QUIET -TERM %s debug %s %s", runin_sd_exe, rq->account, rq->term,
-               rq->file, rq->program) >= (int)sizeof(cmd)) {
+  if (snprintf(cmd, sizeof(cmd), "\"%s\" -RUNIN %s -QUIET -TERM %s %s %s %s", runin_sd_exe, rq->account, rq->term,
+               rq->cmd, rq->file, rq->program) >= (int)sizeof(cmd)) {
     say(why, whylen, "the child's command line is too long");
     goto done;
   }
+  /* 2 Dec 26 (P2): the child's process object.  SYSTEM and the child's own user and logon all of it; elevated Administrators
+     only query and wait, so the asker (win32runin.c) can read its exit code.  Nobody else. */
+  if (!GetTokenInformation(prim, TokenUser, ubuf, sizeof(ubuf), &un) ||
+      !ConvertSidToStringSidA(((TOKEN_USER*)ubuf)->User.Sid, &user_str) || !ConvertSidToStringSidA((PSID)logon, &logon_str) ||
+      (snprintf(sddl, sizeof(sddl), "D:P(A;;GA;;;SY)(A;;GA;;;%s)(A;;GA;;;%s)(A;;0x%lx;;;BA)", user_str, logon_str,
+                (unsigned long)(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE)) >= (int)sizeof(sddl)) ||
+      !ConvertStringSecurityDescriptorToSecurityDescriptorA(sddl, SDDL_REVISION_1, &psd, NULL)) {
+    say(why, whylen, "the child's process security could not be made (error %lu)", (unsigned long)GetLastError());
+    goto done;
+  }
+  psa.nLength = sizeof(psa);
+  psa.lpSecurityDescriptor = psd;
+  psa.bInheritHandle = FALSE;
   /* 7. */
-  if (!CreateProcessAsUserA(prim, runin_sd_exe, cmd, NULL, NULL, TRUE,
+  if (!CreateProcessAsUserA(prim, runin_sd_exe, cmd, &psa, NULL, TRUE,
                             CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
                             newenv, dir, &six.StartupInfo, &pi)) {
     say(why, whylen, "the child could not be started (CreateProcessAsUser error %lu)", (unsigned long)GetLastError());
@@ -914,8 +1007,16 @@ done:
     DestroyEnvironmentBlock(env);
   if (iosd != NULL)
     LocalFree(iosd);
+  if (psd != NULL)
+    LocalFree(psd);
+  if (user_str != NULL)
+    LocalFree(user_str);
+  if (logon_str != NULL)
+    LocalFree(logon_str);
   if (prim != NULL)
     CloseHandle(prim);
+  if (prim0 != NULL)
+    CloseHandle(prim0);
   if (imp != NULL)
     CloseHandle(imp);
   if (!ok)
@@ -1242,9 +1343,10 @@ static void runin_serve_one(HANDLE h, HANDLE ev) {
     runin_answer(h, ev, "ER %s", why);
     return;
   }
-  runin_log("run.in debug: %s debugs %s %s in account %s; the child is pid %lu as %s with %s and %s, store %s", who,
-            rq.file, rq.program, rq.account, (unsigned long)run.pid, SD_RUNIN_ACCOUNT, RUNIN_USERS_GROUP, group,
-            run.store);
+  runin_log("run.in %s: %s runs %s %s in account %s; the child is pid %lu as %s with %s and %s, store %s", rq.cmd, who,
+            rq.file, rq.program, rq.account, (unsigned long)run.pid,
+            (_strnicmp(group, RUNIN_GROUP_PREFIX, strlen(RUNIN_GROUP_PREFIX)) == 0) ? rq.account : SD_RUNIN_ACCOUNT,
+            RUNIN_USERS_GROUP, group, run.store);
   runin_answer(h, ev, "OK %lu\t%s", (unsigned long)run.pid, run.store);
   runin_relay(h, &run);
   run_end(&run);

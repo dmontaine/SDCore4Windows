@@ -17,6 +17,8 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
+ * 02 Dec 26 Windows port - RELEASE_1.1 424 (P2): K_RUNIN_DEBUG 'O' names the command (run or debug) and takes record ids for the file
+ *           and the program; 'X' answers the child's exit code.
  * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec draft 3, P1): phantom_account_import() and K_PHANTOM_ACCOUNT (87): a phantom enters the account
  *           its parent stood in (LOGIN), not its user's own.
  * 21 Nov 26 Windows port - RELEASE_1.1 379 (Linux sd-elevate cred-own): K_CRED_OWN (86), the session's own SD password through the
@@ -394,14 +396,16 @@ Private void runin_debug_key(DESCRIPTOR *descr, DESCRIPTOR *result) {
   }
 
   switch (f[0][0]) {
+    /* 2 Dec 26 Windows port - RELEASE_1.1 424 (P2): "O" <FM> run|debug <FM> account <FM> file <FM> program <FM> term <FM>
+       cols <FM> rows; the file and the program are record ids (runin_id_word). */
     case 'O':
-      if ((nf != 7) || !runin_plain_word(f[1], RUNIN_WORD_MAX) || !runin_plain_word(f[2], RUNIN_WORD_MAX) ||
-          !runin_plain_word(f[3], RUNIN_WORD_MAX) || !runin_term_word(f[4]) ||
-          ((cols = runin_size(f[5], RUNIN_MIN_COLS)) == 0) || ((rows = runin_size(f[6], RUNIN_MIN_ROWS)) == 0)) {
-        k_put_c_string("ER" FIELD_MARK_STRING "the request is not account, file, program, terminal and size", result);
+      if ((nf != 8) || !runin_cmd_word(f[1]) || !runin_plain_word(f[2], RUNIN_WORD_MAX) || !runin_id_word(f[3], RUNIN_WORD_MAX) ||
+          !runin_id_word(f[4], RUNIN_WORD_MAX) || !runin_term_word(f[5]) ||
+          ((cols = runin_size(f[6], RUNIN_MIN_COLS)) == 0) || ((rows = runin_size(f[7], RUNIN_MIN_ROWS)) == 0)) {
+        k_put_c_string("ER" FIELD_MARK_STRING "the request is not command, account, file, program, terminal and size", result);
         return;
       }
-      snprintf(req, sizeof(req), "%s%s\t%s\t%s\t%s\t%d\t%d\n", RUNIN_MAGIC, f[1], f[2], f[3], f[4], cols, rows);
+      snprintf(req, sizeof(req), "%s%s\t%s\t%s\t%s\t%s\t%d\t%d\n", RUNIN_MAGIC, f[1], f[2], f[3], f[4], f[5], cols, rows);
       if (win32_runin_open(req, ans, sizeof(ans)) == 0) {
         /* "<pid>\t<store>" */
         if ((p = strchr(ans, '\t')) != NULL)
@@ -454,6 +458,11 @@ Private void runin_debug_key(DESCRIPTOR *descr, DESCRIPTOR *result) {
           usleep(15000);
       }
       result->data.value = 0;
+      break;
+
+    /* 2 Dec 26 (P2): the child's exit code once the run has ended, -1 when it is not known.  Asked before 'C'. */
+    case 'X':
+      result->data.value = win32_runin_exit_code();
       break;
 
     case 'C':

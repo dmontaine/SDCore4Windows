@@ -2,6 +2,16 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+2 Dec 26   THE ADMINISTRATOR CAN RUN A PROGRAM AS ANOTHER ACCOUNT: run.in <account> run <file> <program>.
+
+             What        - The program runs in a separate process as the account's own Windows user (for a group
+                           account, as the run.in user with that group), with the account's own switches and its LOGIN
+                           paragraph, and its screen is the administrator's.  run.in <account> debug now runs the
+                           same way.  A program that ends with a status says so.  File and program names may be
+                           given in any case (QM programs are usually upper case); a name that is not in the account
+                           is refused and nothing is run.
+             Why         - So the administrator sees exactly what the account's users see when they run it.
+
 2 Dec 26   A GROUP ACCOUNT MAY HAVE THE SHELL AND OS.EXECUTE, OFF UNTIL THE ADMINISTRATOR TURNS THEM ON.
 
              What        - modify.account <group> sh-on / os-on (and create.account group ... sh-on os-on) were refused;

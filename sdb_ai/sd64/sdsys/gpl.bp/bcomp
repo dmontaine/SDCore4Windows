@@ -18,6 +18,8 @@
 * 
 * 
 * START-HISTORY:
+* 02 Dec 26 Windows port - RELEASE_1.1 424 (P2): $EXECUTE and outside includes are refused in a run in the administrator's session (ri.active 1),
+*           not in run.in's child, which compiles as the account's own user.
 * 17 Nov 26 Windows port - four-version audit round 1 (P-3255, P-3256): common /$runin/ is declared after the includes and the $EXECUTE
 *           refusal puts the execute in an else, both as Linux's; no change in effect.
 * 14 Nov 26 Windows port - from Linux 64561d81 (S.230, RELEASE_1.1 286): "assigned a value but never used" only for a value an
@@ -3219,7 +3221,7 @@ proc.directive:
 
 * 10 Nov 26 Windows port (S.96, RELEASE_1.1 201): not while RUN.IN runs a compile.  The administrator compiles an account's source in that account, on an
 *   elevated token; the directive would run a command the account wrote, with those rights.  The compile fails with the reason.
-         if ri.active then
+         if ri.active = 1 then      ;* 02 Dec 26 (RELEASE_1.1 424, P2): the administrator's session only, not run.in's child (2)
             err.msg = sysmsg(15071) ;* $execute is refused in a compile started by run.in: it would run a command from the administrator's session
             gosub error
          end else
@@ -3517,7 +3519,7 @@ open.include.record:
 
 ri.outside:
    ri.out = @false
-   if ri.active then
+   if ri.active = 1 then      ;* 02 Dec 26 (RELEASE_1.1 424, P2): the administrator's session only, not run.in's child (2)
       if not(kernel(K$PATH.IN, @path : @fm : ri.chk.path)) then
          if not(kernel(K$PATH.IN, @sdsys : @ds : 'syscom' : @fm : ri.chk.path : @ds : 'x')) then ri.out = @true
       end

@@ -13,6 +13,11 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec parity/account-work-spec.md P2 and P3, as Linux d0d859c8 and 6e549956): run.in
+ *           RUN as well as DEBUG goes through the service, and the child of a USER account is that account's own Windows user (a
+ *           GROUP account's stays sdrunin with sdusers and sdg_<account>).  The wire is SDRUNIN2 and names the command; the file and
+ *           the program are record ids in any case (runin_id_word, Linux's set); the child's door takes the account's own user too;
+ *           the session can read the child's exit code (win32_runin_exit_code) for message 15198.
  * 13 Nov 26 Windows port - written.  RELEASE_1.1 253(b): run.in WITH debug, the Windows form of Linux's sixth run.in
  *           command (Linux cproc int.runin, case ri.cmd = 'debug').  .claude/design-runin-debug-20261113.md.
  * END-HISTORY
@@ -40,11 +45,20 @@
  * NO WINDOWS TYPE IN THIS INTERFACE: op_kernel.c and sd.c include it beside sd.h, and the service includes it natively.  The
  * word check below is the one copy both sides (and gplbld/test-runindebug-units.py) use.
  *
+ * RUN AND DEBUG, AND WHOSE CHILD (2 Dec 26, P2/P3).  "run.in account run file program" goes the same way as debug: the child
+ * runs RUN instead of DEBUG and the session only relays its screen and keyboard.  For a USER account (register group
+ * sdu_<account>) the child is the account's own Windows user - S4U of that user, Administrators made deny-only and the
+ * integrity Medium, every privilege removed - so the program has exactly what the account's own sessions have; for a GROUP
+ * account (sdg_<account>) it is sdrunin with sdusers and sdg_<account>, as before.  In the child the account's switches apply
+ * in full (LOGIN), as on Linux, where the child is "sd -A<account> RUN|DEBUG file program" as that identity.
+ *
  * THE WIRE (SD_RUNIN_PIPE, byte mode).  The SDSYS session writes one line:
  *
- *   SDRUNIN1 <account>\t<file>\t<program>\t<term>\t<cols>\t<rows>\n
+ *   SDRUNIN2 <run|debug>\t<account>\t<file>\t<program>\t<term>\t<cols>\t<rows>\n
  *
- * and the service answers one line, "OK <pid>\t<store>\n" or "ER <reason>\n".  After OK the pipe carries the child's screen
+ * and the service answers one line, "OK <pid>\t<store>\n" or "ER <reason>\n".  The child's process grants elevated
+ * Administrators query and wait (only), so the session opens it by that pid while the service still holds it and reads its
+ * exit code when the run has ended.  After OK the pipe carries the child's screen
  * (service to session) and the keyboard (session to service) as raw bytes until either side ends: the child's end closes the
  * pipe; the session's close ends the run (the job is terminated).  Nothing on the wire is a path the service believes: the
  * account is looked up in the register by the service, the store is the service's, and the words are checked on both sides.
@@ -64,7 +78,9 @@
    interactive kind of logon denied) and removes it with the service. */
 #define SD_RUNIN_ACCOUNT "sdrunin"
 
-#define RUNIN_MAGIC "SDRUNIN1 "
+#define RUNIN_MAGIC "SDRUNIN2 "    /* 2 Dec 26: 2 names the command (run or debug); a 1 is refused */
+#define RUNIN_CMD_RUN "run"
+#define RUNIN_CMD_DEBUG "debug"
 #define RUNIN_LINE_MAX 512     /* the request, and the answer */
 #define RUNIN_WORD_MAX 64      /* cproc ri.plain.word's limit */
 #define RUNIN_TERM_MAX 32
@@ -97,6 +113,44 @@ static inline int runin_plain_word(const char* w, int max) {
       return 0;
   }
   return 1;
+}
+
+/* 2 Dec 26 (P2; Linux 6e549956, whose sd-elevate takes the same set): a FILE or PROGRAM name as run.in passes it on, a record
+   id that cproc found in the account in the case it has there.  1 to max characters, the first a letter or a digit (either
+   case), each a letter, a digit or one of . _ - $ % # & + = , - nothing that a command line, a shell or the MSYS2 runtime's
+   argument parsing reads as anything but itself (no space, quote, backslash, * or ?). */
+static inline int runin_id_word(const char* w, int max) {
+  int n;
+  char c;
+
+  if ((w == 0) || (*w == '\0'))
+    return 0;
+  c = *w;
+  if (!(((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9'))))
+    return 0;
+  for (n = 0; w[n] != '\0'; n++) {
+    if (n >= max)
+      return 0;
+    c = w[n];
+    if (!(((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) || (c == '.') ||
+          (c == '_') || (c == '-') || (c == '$') || (c == '%') || (c == '#') || (c == '&') || (c == '+') || (c == '=') ||
+          (c == ',')))
+      return 0;
+  }
+  return 1;
+}
+
+/* The command a run is for: "run" or "debug", nothing else. */
+static inline int runin_same(const char* a, const char* b) { /* strcmp() == 0, without needing string.h here */
+  while ((*a != '\0') && (*a == *b)) {
+    a++;
+    b++;
+  }
+  return *a == *b;
+}
+
+static inline int runin_cmd_word(const char* w) {
+  return (w != 0) && (runin_same(w, RUNIN_CMD_RUN) || runin_same(w, RUNIN_CMD_DEBUG));
 }
 
 /* A terminal type name: as a plain word, and '+' allowed (xterm+256color style names). */
@@ -134,13 +188,18 @@ static inline int runin_size(const char* w, int lo) {
 
 /* ---------------------------------------------------------------------- sd.exe's half (win32runin.c) */
 
-/* THE CHILD'S DOOR.  1 only when this process's token is the one the service makes: its user is the local account
-   SD_RUNIN_ACCOUNT, it is not elevated, it holds no privilege at all, its integrity is Medium or lower, and no
+/* THE CHILD'S DOOR.  1 only when this process's token is the one the service makes: its user is a local account of this
+   machine that is SD_RUNIN_ACCOUNT or the account the child was started for (account, the -RUNIN word: a USER account's
+   own Windows user, 2 Dec 26), it is not elevated, it holds no privilege at all, its integrity is Medium or lower, and no
    Administrators group in it is enabled.  groups gets the names of the token's enabled LOCAL groups, comma separated
    (a comma cannot be in a Windows group name), for LOGIN to find the account's own group in.  0 with why set
-   otherwise.  An ordinary user typing "sd -RUNIN account" is refused here: nobody but the SD service (SeTcb) can make a
-   process with that account's token. */
-int win32_runin_child_verify(char* groups, int glen, char* why, int whylen);
+   otherwise.  An ordinary user typing "sd -RUNIN account" is refused here: a token with no privilege at all, not even
+   SeChangeNotify, is not one a sign-in gives; and one a person made of himself reaches no more than he has. */
+int win32_runin_child_verify(const char* account, char* groups, int glen, char* why, int whylen);
+
+/* The child's exit code once the run has ended: >= 0, or -1 when it is not known (the run is still going, or the
+   process could not be opened when the run began). */
+int win32_runin_exit_code(void);
 
 /* THE SDSYS SESSION'S END OF A RUN.  One run per process.
    win32_runin_open: connect to SD_RUNIN_PIPE, refuse a pipe whose owner is not LocalSystem (anybody may make the name

@@ -306,7 +306,7 @@ def checks(srcs, messages_dir):
             cp_out = cp_out[:i] + cp_out[j:] if j > i else cp_out
     cp_out = re.sub(r"ri\.sw<7> = kernel\(K\$VOC\.EDIT, -1\) ; ri\.sw<8> = kernel\(K\$BP\.EDIT, -1\) ; ri\.sw<9> = kernel\(K\$DICT\.EDIT, -1\)", "", cp_out)
     ck("B2 CPROC (LOGTO) loads the three from the ENTERED account's record in load.account.switches, off unless 'yes' and off during a run (owner, 2 Dec)",
-       all(re.search(r"void kernel\(K\$%s,\s*not\(ri\.active\) and \(upcase\(trim\(acc\.record<ACC\$%s>\)\) = 'YES'\)\)" % (k, k), lsw) for k in ("VOC.EDIT", "BP.EDIT", "DICT.EDIT"))
+       all(re.search(r"void kernel\(K\$%s,\s*\(ri\.active # 1\) and \(upcase\(trim\(acc\.record<ACC\$%s>\)\) = 'YES'\)\)" % (k, k), lsw) for k in ("VOC.EDIT", "BP.EDIT", "DICT.EDIT"))
        and "gosub load.account.switches" in cp[cp.find("int.logto:"):], "")
     ck("B2b ...and nowhere else in CPROC but run.in's narrowing, its revert and the line that keeps them",
        all(s not in cp_out for s in ("K$VOC.EDIT", "K$BP.EDIT", "K$DICT.EDIT")) and "ri.narrow:" in cp and "revert.account:" in cp, "")
@@ -555,8 +555,8 @@ MUTANTS = [
     ("OPENSEQ no longer makes a blocked file read only", "op_seqio.c", "      if ((op_flags & P_READONLY) || access(fullpathname, 2) || edit_blocked) {", "      if ((op_flags & P_READONLY) || access(fullpathname, 2)) {"),
     ("DELETESEQ asks after the file is looked at", "op_seqio.c", "  if (!(process.program.flags & HDR_INTERNAL) && (edit_os_path_refusal(file_name, FALSE) != EDIT_NONE)) {\n    process.status = ER_PERM;\n    goto exit_op_delseq;\n  }\n\n  /* Check file exists */\n\n  if (stat(file_name, &stat_buf) != 0) {\n    process.status = ER_FNF;\n    goto exit_op_delseq;\n  }", "  /* Check file exists */\n\n  if (stat(file_name, &stat_buf) != 0) {\n    process.status = ER_FNF;\n    goto exit_op_delseq;\n  }\n\n  if (!(process.program.flags & HDR_INTERNAL) && (edit_os_path_refusal(file_name, FALSE) != EDIT_NONE)) {\n    process.status = ER_PERM;\n    goto exit_op_delseq;\n  }"),
     ("a print file is not looked at", "to_file.c", "    if (edit_os_path_refusal(fn, FALSE) != EDIT_NONE) {", "    if (0) {"),
-    ("LOGTO forgets the entered account's bp gate", "cproc", "   void kernel(K$BP.EDIT,   not(ri.active) and (upcase(trim(acc.record<ACC$BP.EDIT>)) = 'YES'))\n", ""),     # 02 Dec 26 RELEASE_1.1 420
-    ("LOGTO opens the voc gate during a run", "cproc", "   void kernel(K$VOC.EDIT,  not(ri.active) and (upcase(trim(acc.record<ACC$VOC.EDIT>)) = 'YES'))", "   void kernel(K$VOC.EDIT,  (upcase(trim(acc.record<ACC$VOC.EDIT>)) = 'YES'))"),
+    ("LOGTO forgets the entered account's bp gate", "cproc", "   void kernel(K$BP.EDIT,   (ri.active # 1) and (upcase(trim(acc.record<ACC$BP.EDIT>)) = 'YES'))\n", ""),     # 02 Dec 26 RELEASE_1.1 420
+    ("LOGTO opens the voc gate during a run", "cproc", "   void kernel(K$VOC.EDIT,  (ri.active # 1) and (upcase(trim(acc.record<ACC$VOC.EDIT>)) = 'YES'))", "   void kernel(K$VOC.EDIT,  (upcase(trim(acc.record<ACC$VOC.EDIT>)) = 'YES'))"),
     ("LOGIN forgets the bp gate", "login", "   void kernel(K$BP.EDIT,   upcase(trim(acc.rec<ACC$BP.EDIT>)) = 'YES')\n", ""),
     ("the API server keeps the sign-on account's gates at an SDLogto", "apisrvr", "\nvoid kernel(K$VOC.EDIT,  api.voc.grant)\nvoid kernel(K$BP.EDIT,   api.bp.grant)\nvoid kernel(K$DICT.EDIT, api.dict.grant)",
      "\nif not(master.login.done) then\n   void kernel(K$VOC.EDIT,  api.voc.grant)\n   void kernel(K$BP.EDIT,   api.bp.grant)\n   void kernel(K$DICT.EDIT, api.dict.grant)\nend"),     # 02 Dec 26 RELEASE_1.1 420
