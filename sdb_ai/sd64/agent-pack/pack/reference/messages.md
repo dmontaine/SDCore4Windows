@@ -9822,6 +9822,24 @@ cited by: `pdebug`
 
 cited by: `copy`
 
+### msg:13051
+> kind=message tier=reference since=- src=sdsys/messages/13051:1#fb9a68ac
+
+```
+%1: its compiled program in %2 was deleted too
+```
+
+cited by: `delete`
+
+### msg:13052
+> kind=message tier=reference since=- src=sdsys/messages/13052:1#667dec7e
+
+```
+%1 is in the global catalog, so only the administrator can delete it; nothing was deleted
+```
+
+cited by: `delete`
+
 ### msg:1306
 > kind=message tier=reference since=- src=sdsys/messages/1306:1#973ff534
 
@@ -14969,7 +14987,7 @@ cited by: `delcat`
 %1 deleted from the global catalog
 ```
 
-cited by: `delcat`
+cited by: `delcat`, `delete`
 
 ### msg:3039
 > kind=message tier=reference since=- src=sdsys/messages/3039:1#ea9a138e
@@ -14987,7 +15005,7 @@ cited by: `delcat`
 %1 deleted from the local catalog
 ```
 
-cited by: `decat`, `delcat`
+cited by: `decat`, `delcat`, `delete`
 
 ### msg:3041
 > kind=message tier=reference since=- src=sdsys/messages/3041:1#6e0c8fb9
@@ -15005,7 +15023,7 @@ cited by: `decat`, `delcat`
 %1 deleted from the private catalog
 ```
 
-cited by: `delcat`
+cited by: `delcat`, `delete`
 
 ### msg:3043
 > kind=message tier=reference since=- src=sdsys/messages/3043:1#7b84b8d0

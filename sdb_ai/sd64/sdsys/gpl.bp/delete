@@ -18,6 +18,9 @@
 * 
 * 
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 456 (the owner; Windows first, Linux S.339): a program's record takes its compiled program,
+*            its local catalogue VOC entries, its private catalogue entry and (the administrator only) its global one; a user is
+*            refused a globally catalogued program (13052).  ALL on a program file goes through delete.record for the same reason.
 * 8 Nov 26 Windows port - from Linux d241df26 (S.87): multifiles are gone; the parser key PARSER$MFILE is retired and this program asks for PARSER$GET.TOKEN.
 * 8 Nov 26 Windows port - from Linux e150c47e (S.87 batch 8): OPTION NO.SEL.LIST.QUERY is gone; the question "Use active select list?" is skipped by NO.QUERY alone.
 * 06 Oct 26 Windows port - Enter at "Delete all records in xx?" (3220) means N,
@@ -113,6 +116,15 @@ deffun edit_guard(f) calling '!edit_guard'   ;* 17 Oct 26 dm, S.64
       stop
    end
 
+* 03 Dec 26 Windows port - RELEASE_1.1 456 (the owner, 3 Dec 2026: "deleting a program should always delete the catalog entry and
+*   compiled code", "and the voc entry if there is one"; private: the entry of its name; global: "the admin must remove the program
+*   which also deletes it's catalog entry, users can not remove a globally cataloged program"; Windows first, Linux S.339 to match).
+*   A record of a PROGRAM file (the kernel's kind 3, but not a .out file and not the private catalogue) takes with it: its compiled
+*   program in the .out file (the one the VOC names <file>.OUT, else the one beside the file), every local catalogue VOC entry
+*   (V CS) naming that object, the private catalogue entry of its name, and the global one of its name - which only the
+*   administrator may remove: anyone else is refused that record before anything of it is deleted (13052).
+   gosub prog.setup
+
    ids = ''
    loop
       call @parser(PARSER$GET.TOKEN, token.type, token, keyword)
@@ -181,12 +193,17 @@ deffun edit_guard(f) calling '!edit_guard'   ;* 17 Oct 26 dm, S.64
          loop
             readnext record.name from 11 else exit
             * 18 Oct 26 Windows port - from Linux 0cbb8b9 (12 Oct 26): - openQM 50: a record another user holds locked is reported and skipped, not waited for
-            readvu dummy from file, record.name, 0 locked
-               display sysmsg(12078, record.name) ;* Record 'xx' is locked by another user and was not deleted
-               continue
-            end then null else null
-            delete file, record.name
-            record.count += 1
+            * 03 Dec 26 - RELEASE_1.1 456: a program's record goes through delete.record, so its compiled program and catalogue go with it
+            if prog.file then
+               gosub delete.record
+            end else
+               readvu dummy from file, record.name, 0 locked
+                  display sysmsg(12078, record.name) ;* Record 'xx' is locked by another user and was not deleted
+                  continue
+               end then null else null
+               delete file, record.name
+               record.count += 1
+            end
          repeat
 
       case 1
@@ -209,21 +226,136 @@ delete.record:
          display sysmsg(12078, record.name) ;* Record 'xx' is locked by another user and was not deleted
          return
       end then
+         if prog.file then                  ;* 03 Dec 26 - RELEASE_1.1 456: refused before anything is deleted
+            gosub prog.check
+            if not(prog.ok) then
+               release file, record.name
+               return
+            end
+         end
          record.count += 1
+         rec.gone = @true
          delete file, record.name
          on error
+            rec.gone = @false
             record.count -= 1
             display sysmsg(3222, status(), record.name) ;* Error xx deleting record xx
             if status() = ER$TRIGGER then
                crt sysmsg(3007, @trigger.return.code) ;* Data validation error: xx
             end
          end
+         if rec.gone and prog.file then gosub prog.clean
       end else
          release file, record.name
          display sysmsg(2108, record.name) ;* Record 'xx' not found
       end
    end
 
+   return
+
+* ======================================================================
+* 03 Dec 26 - RELEASE_1.1 456: a program's compiled code, catalogue entries and VOC entry go with it.
+
+* prog.setup: is the file a program file?  If so, open its .out file, the private and global catalogues, and list the account's
+*   local catalogue VOC entries (V CS) with the object each names, written with \ and in lower case.
+prog.setup:
+   prog.file = @false
+   obj.open = @false ; pcat.open = @false ; gcat.open = @false
+   is.admin = kernel(K$ADMINISTRATOR, -1)
+   if portion # '' then return
+   pf.path = fileinfo(file, FL$PATH)
+   if pf.path = '' then return
+   if kernel(K$EDIT.KIND, pf.path) # 3 then return
+   pf.low = downcase(change(pf.path, '/', '\'))
+   loop while len(pf.low) > 3 and pf.low[1] = '\' do pf.low = pf.low[1, len(pf.low) - 1] repeat
+   if pf.low[4] = '.out' then return                              ;* the compiled programs themselves: a plain delete
+   pcat.name = 'cat'
+   read pc.rec from @voc, '$PRIVATE.CATALOGUE' else
+      read pc.rec from @voc, '$PRIVATE.CATALOG' else pc.rec = ''
+   end
+   if upcase(pc.rec[1,1]) = 'X' then pcat.name = pc.rec<2>
+   pc.low = downcase(change(pcat.name, '/', '\'))
+   if field(pf.low, '\', dcount(pf.low, '\')) = field(pc.low, '\', dcount(pc.low, '\')) then return   ;* the private catalogue
+   prog.file = @true
+   read po.rec from @voc, file.name : '.out' else
+      read po.rec from @voc, upcase(file.name : '.out') else po.rec = ''
+   end
+   if upcase(trim(po.rec<1>))[1,1] = 'F' and trim(po.rec<2>) # '' then obj.path = trim(po.rec<2>) else obj.path = pf.path : '.out'
+   openpath obj.path to obj.f then
+      if fileinfo(obj.f, FL$TYPE) = FL$TYPE.DIR then
+         obj.open = @true
+         obj.path = fileinfo(obj.f, FL$PATH)
+      end
+   end
+   openpath pcat.name to pcat.f then pcat.open = @true
+   openpath @sdsys : @ds : 'gcat' to gcat.f then gcat.open = @true
+   loc.ids = '' ; loc.objs = ''
+   if obj.open then
+      home = downcase(change(@path, '/', '\'))
+      loop while len(home) > 3 and home[1] = '\' do home = home[1, len(home) - 1] repeat
+      select @voc to 12
+      loop
+         readnext lv.id from 12 else exit
+         read lv.rec from @voc, lv.id then
+            if upcase(lv.rec[1,1]) = 'V' and lv.rec<2> = 'CS' then
+               lv.p = downcase(change(trim(lv.rec<3>), '/', '\'))
+               if lv.p # '' and index(lv.p, ':', 1) = 0 and lv.p[1,1] # '\' then lv.p = home : '\' : lv.p   ;* relative to the account
+               loc.ids<-1> = lv.id
+               loc.objs<-1> = lv.p
+            end
+         end
+      repeat
+   end
+   return
+
+* prog.check: anyone but the administrator is refused a program that is in the global catalogue under its name.
+prog.check:
+   prog.ok = @true
+   if gcat.open and not(is.admin) then
+      readv gx from gcat.f, downcase(record.name), 0 then
+         display sysmsg(13052, record.name) ;* xx is in the global catalog, so only the administrator can delete it; nothing was deleted
+         prog.ok = @false
+      end
+   end
+   return
+
+* prog.clean: after the source is deleted, its compiled program, the local catalogue VOC entries naming that object, the private
+*   catalogue entry of its name and (the administrator only reaches here with one) the global one.
+prog.clean:
+   cn = downcase(record.name)
+   cat.gone = @false
+   if obj.open then
+      readv ox from obj.f, cn, 0 then
+         delete obj.f, cn
+         display sysmsg(13051, record.name, obj.path) ;* xx: its compiled program in xx was deleted too
+      end
+      ob.low = downcase(change(obj.path, '/', '\')) : '\' : cn
+      nl = dcount(loc.ids, @fm)
+      for li = nl to 1 step -1
+         if loc.objs<li> = ob.low then
+            delete @voc, loc.ids<li>
+            display sysmsg(3040, loc.ids<li>) ;* xx deleted from the local catalogue
+            cat.gone = @true
+            loc.ids = delete(loc.ids, li)
+            loc.objs = delete(loc.objs, li)
+         end
+      next li
+   end
+   if pcat.open then
+      readv px from pcat.f, cn, 0 then
+         delete pcat.f, cn
+         display sysmsg(3042, cn) ;* xx deleted from the private catalogue
+         cat.gone = @true
+      end
+   end
+   if gcat.open and is.admin then
+      readv gx from gcat.f, cn, 0 then
+         delete gcat.f, cn
+         display sysmsg(3038, cn) ;* xx deleted from the global catalogue
+         cat.gone = @true
+      end
+   end
+   if cat.gone then unload.object
    return
 
    * Avoid compiler warnings

@@ -2,6 +2,17 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   DELETING A PROGRAM DELETES ITS COMPILED CODE AND CATALOG ENTRIES TOO.
+
+             What        - DELETE of a program in a program file (bp, any .bp, or one with .out beside it) also deletes
+                           its compiled program, every local catalog entry (VOC entry) naming that compiled program, and
+                           the private catalog entry of its name, and says each.
+                         - A program in the global catalog under its name can be deleted only by the administrator, whose
+                           delete removes the global entry too; anyone else is refused and nothing of it is deleted.
+                         - The master files page's D does the same, and names each entry in its box first.
+             Why         - A deleted program went on running from its compiled code or its catalog entry
+                           (owner, 3 Dec 2026).
+
 3 Dec 26   AN ACCOUNT'S OWN FILES CANNOT BE DELETED WITH DELETE.FILE.
 
              What        - DELETE.FILE refuses BP, BP.OUT, $HOLD and $SAVEDLISTS, data or dictionary, as it already

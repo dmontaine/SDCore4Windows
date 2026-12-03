@@ -58,6 +58,10 @@ SITES = {
     ("tool_entries", "delete", "delete svf, qn"): "own",
     ("tool_entries", "delete", "delete tf, eid on error delok = @false"): "admin",
     ("tool_entries", "delete", "delete dof, doid on error dores = 'failed'"): "admin",
+    # 03 Dec 26 - RELEASE_1.1 456 (owner: a deleted program takes its catalog entries): D's cat.drop, after Run in its box, which names them;
+    #   the account's local catalog VOC entries, its private entry and the global one (test-toolentries-units.py T21)
+    ("tool_entries", "delete", "delete dcv, dcat.local<li> on error null"): "admin",
+    ("tool_entries", "delete", "delete dcf, dcn on error null"): "admin",
     ("tool_entries", "execute", "execute csent capturing cout"): "admin",
     ("tool_entries", "execute", "execute dbsent"): "admin",
     ("tool_entries", "execute", "execute sent"): "allowed",
@@ -82,7 +86,8 @@ SITES = {
     ("tool_voc", "execute", "execute sent"): "allowed",
 }
 # a statement that is in a program more than once is counted: the list says how many times
-COUNTS = {("tool_home", "execute", "execute 'quit'"): 2, ("tool_bulk", "write", "write hdr on uf, 'last' on error"): 2}
+COUNTS = {("tool_home", "execute", "execute 'quit'"): 2, ("tool_bulk", "write", "write hdr on uf, 'last' on error"): 2,
+          ("tool_entries", "delete", "delete dcf, dcn on error null"): 2}   # 456: cat.drop's private entry and global entry
 REASONS = {"own", "gated", "admin", "confirmed", "allowed", "fixed", "home"}
 
 passed = failed = 0

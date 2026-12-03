@@ -4,6 +4,9 @@
 * it and/or modify it under the terms of the GNU General Public License, version 3 or later.
 *
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 456 (the owner; Windows first, Linux S.339): D of a program also deletes its catalogue entries in
+*              that account - the local VOC entries naming its object, the private entry of its name - and its global one (cat.judge
+*              before the box, which names them; cat.drop after); no longer "a catalog entry is left".  The audit line adds catalog=.
 * 03 Dec 26 Windows port - RELEASE_1.1 435 (owner, 3 Dec 2026): check.undo makes &entries.undo& SYSTEM's and Administrators' alone ($tk_lockundo).
 * 02 Dec 26 Windows port - RELEASE_1.1 421, from Linux e1cddbb0 (S.320): T (copy to another account), carried; the box title is 15197 (Linux 14197
 *              + 1000).  B4 after the IDE stays Windows' !acct_owner (294947b4), in place of Linux's !acc_own.
@@ -823,7 +826,7 @@ draw.effect:
             lines<-1> = 'The dictionary items are read, when the cursor comes to the account, from the dictionary of each file its VOC points at (field 3 of the file pointer); nothing is copied.  An item matches a text in its id or in its column heading.  E edits the item under the cursor as the form, N makes a new one in the dictionary of the file under the cursor and D deletes it: only dictionary items.'
             lines<-1> = ">: the item lives in a dictionary outside this account (SDSYS's, which every account's pointer to it shares, or another account's) and is only read through this account's pointer.  It is edited in the account it lives in, never from here: E and N refuse it."
          case 1
-            lines<-1> = "The programs are the records of the account's program files (a directory file named bp, or ending .bp, or with a file of the same name and .out beside it), read when the cursor comes to the account; nothing is copied.  Built: yes when the compiled program is in the .out file under the same name, - when it is not (the .out file is the one the VOC names, else the one beside the program file).  E edits the program under the cursor in the editor and N makes a new one in the same program file, in the account it belongs to; C compiles it IN THAT ACCOUNT (run.in) and B debugs it there, and the editor's own Compile, Catalog and Debug do the same.  D deletes it with its compiled program (a catalog entry is left: DELETE.CATALOG in the account removes it)."
+            lines<-1> = "The programs are the records of the account's program files (a directory file named bp, or ending .bp, or with a file of the same name and .out beside it), read when the cursor comes to the account; nothing is copied.  Built: yes when the compiled program is in the .out file under the same name, - when it is not (the .out file is the one the VOC names, else the one beside the program file).  E edits the program under the cursor in the editor and N makes a new one in the same program file, in the account it belongs to; C compiles it IN THAT ACCOUNT (run.in) and B debugs it there, and the editor's own Compile, Catalog and Debug do the same.  D deletes it with its compiled program and its catalog entries: the account's local entry (in its VOC) and private entry, and its global entry (every account loses that), each named in the box first."
             lines<-1> = ">: the program file lies outside this account (SDSYS's or another account's) and is only read through this account's pointer.  Its programs are edited, compiled and run in the account it lives in, never from here."
       end case
    end
@@ -1489,13 +1492,15 @@ delete.reached:
       return
    end
    dohave = 0
+   dcat.local = '' ; dcat.priv = 0 ; dcat.glob = 0 ; dcat.ppath = '' ; dcat.n = 0      ;* 03 Dec 26 - RELEASE_1.1 456
    if isprog then
-      gosub object.judge                                        ;* the compiled program: found by name, judged by the pointer rule, before the box
+      gosub object.judge                                       ;* the compiled program: found by name, judged by the pointer rule, before the box
       if not(dook) then
          close tf
          gosub drop.pointer
          return
       end
+      gosub cat.judge                                           ;* 03 Dec 26 - RELEASE_1.1 456: its catalogue entries, found before the box
    end
    dsent = 'delete ' : eid : ' from ' : dwhere
    dlines = 'Deletes the ' : dwhat : ' ' : eid : ' from the account ' : ea : ', in its own file:' : @fm : rp
@@ -1505,9 +1510,14 @@ delete.reached:
       end else
          dlines<-1> = 'It has no compiled program (nothing called ' : doid : ' in ' : dop : ').'
       end
-      dlines<-1> = 'A catalog entry of the program is left: it is the account' : "'" : 's (DELETE.CATALOG in ' : ea : ' removes it).'
+      * 03 Dec 26 - RELEASE_1.1 456 (the owner: "deleting a program should always delete the catalog entry and compiled code", "and
+      *   the voc entry if there is one"): what goes with it is named here, before Run
+      if dcat.local # '' then dlines<-1> = 'and its local catalog entry ' : change(dcat.local, @fm, ', ') : ' in the VOC of ' : ea
+      if dcat.priv then dlines<-1> = 'and its private catalog entry ' : downcase(eid) : ' in ' : dcat.ppath
+      if dcat.glob then dlines<-1> = 'and its GLOBAL catalog entry ' : downcase(eid) : ' (every account loses it)'
+      if dcat.local = '' and not(dcat.priv) and not(dcat.glob) then dlines<-1> = 'It is in no catalog under its name.'
    end
-   dlines<-1> = 'This is not a command: the page deletes ' : (if dohave then 'those two records' else 'that one record') : ' itself.'
+   dlines<-1> = 'This is not a command: the page deletes ' : (if dohave or dcat.n then 'those records' else 'that one record') : ' itself.'
    call $tk_confirm(dsent, dlines, '', res, cmsg, sysmsg(12958))   ;* Delete this record?
    if res # 'run' then
       close tf                                                  ;* the lock goes with it
@@ -1535,13 +1545,16 @@ delete.reached:
       gosub draw.all
       return
    end
+   dcres = ''
+   if isprog then gosub cat.drop                                 ;* 03 Dec 26 - RELEASE_1.1 456
    if isprog then
-      void kernel(K$AUDIT, 'master delete account=' : ea : ' kind=' : dkind : ' file=' : qf : ' id=' : eid : ' object=' : dores)
+      void kernel(K$AUDIT, 'master delete account=' : ea : ' kind=' : dkind : ' file=' : qf : ' id=' : eid : ' object=' : dores : ' catalog=' : (if dcres = '' then 'none' else dcres))
    end else
       void kernel(K$AUDIT, 'master delete account=' : ea : ' kind=' : dkind : ' file=' : qf : ' id=' : eid)
    end
    dmsg = 'deleted ' : eid : ' from ' : dwhere
-   if dores = 'deleted' then dmsg := ' and its compiled program (a catalog entry is left)'
+   if dores = 'deleted' then dmsg := ' and its compiled program'
+   if dcres # '' then dmsg := '; catalog: ' : dcres
    if dores = 'failed' then dmsg := ': its compiled program in ' : dorp : ' was NOT deleted, the file refused it'
    keep.ec = ec
    gosub read.all
@@ -1559,6 +1572,80 @@ delete.reached:
 * THE POINTER RULE holds for it as for the program file: the .out file (as written, then as the kernel opened it) and the object's own file must lie inside the account, asked
 * here, before the box and before anything is deleted; a .out file outside the account refuses the whole delete.  A .out file that is not there, or holds no such record, is no object.
 * Out: dook (the delete may go on; msg when not), dohave (there is an object; dof is open on its .out file), dop (the .out path), dorp (as opened), doid (the object's id).
+* 03 Dec 26 - RELEASE_1.1 456 (the owner: a deleted program takes its compiled code, its catalogue entries and its VOC entry; the
+*   administrator, who alone may, removes its global entry too).  cat.judge, before the box, finds in the account ea: the local
+*   catalogue VOC entries (V CS) naming the program's object in its .out file, the private catalogue entry of its name (the account's
+*   $PRIVATE.CATALOGUE X record, else its cat directory) and the global one of its name.  cat.drop deletes them after the program.
+cat.judge:
+   dcat.local = '' ; dcat.priv = 0 ; dcat.glob = 0 ; dcat.ppath = '' ; dcat.n = 0
+   dcn = downcase(eid)
+   dchome = downcase(change(ap.f, '/', '\'))
+   dcobj = downcase(change((if dorp # '' then dorp else dop), '/', '\')) : '\' : dcn
+   dcpn = 'cat'
+   openpath ap.f : @ds : 'voc' to dcv then
+      dcx = ''
+      read dcx from dcv, '$PRIVATE.CATALOGUE' else dcx = ''
+      if dcx = '' then read dcx from dcv, '$PRIVATE.CATALOG' else dcx = ''
+      if upcase(dcx[1,1]) = 'X' and dcx<2> # '' then dcpn = dcx<2>
+      select dcv to 11                                          ;* 11: the page's lists are 8 and 9, and SD's highest is 12
+      loop
+         readnext dcid from 11 else exit
+         read dcr from dcv, dcid then
+            if upcase(dcr[1,1]) = 'V' and dcr<2> = 'CS' then
+               dcp = downcase(change(trim(dcr<3>), '/', '\'))
+               if dcp # '' and index(dcp, ':', 1) = 0 and dcp[1,1] # '\' then dcp = dchome : '\' : dcp     ;* relative to the account
+               if dcp = dcobj then dcat.local<-1> = dcid
+            end
+         end
+      repeat
+      close dcv
+   end
+   if not(dcpn matches abs.pat) then dcpn = ap.f : @ds : dcpn
+   openpath dcpn to dcf then
+      readv dcz from dcf, dcn, 0 then
+         dcat.priv = 1
+         dcat.ppath = fileinfo(dcf, FL$PATH)
+      end
+      close dcf
+   end
+   openpath @sdsys : @ds : 'gcat' to dcf then
+      readv dcz from dcf, dcn, 0 then dcat.glob = 1
+      close dcf
+   end
+   dcat.n = dcount(dcat.local, @fm) + dcat.priv + dcat.glob
+   return
+
+cat.drop:
+   dcres = ''
+   dcn = downcase(eid)
+   if dcat.local # '' then
+      openpath ap.f : @ds : 'voc' to dcv then
+         nl = dcount(dcat.local, @fm)
+         for li = 1 to nl
+            delete dcv, dcat.local<li> on error null
+         next li
+         close dcv
+         dcres<-1> = 'local ' : change(dcat.local, @fm, ',')
+      end
+   end
+   if dcat.priv then
+      openpath dcat.ppath to dcf then
+         delete dcf, dcn on error null
+         close dcf
+         dcres<-1> = 'private'
+      end
+   end
+   if dcat.glob then
+      openpath @sdsys : @ds : 'gcat' to dcf then
+         delete dcf, dcn on error null
+         close dcf
+         dcres<-1> = 'global'
+      end
+   end
+   if dcres # '' then unload.object
+   dcres = change(dcres, @fm, ' ')
+   return
+
 object.judge:
    dook = @true
    dohave = 0
