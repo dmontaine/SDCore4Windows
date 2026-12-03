@@ -8,6 +8,11 @@
 *           on the installed tree with sdsys's inherited ACL, sdusers (RX): every SD user could read the records copy.to.account, the master
 *           files page's global change and a bulk update keep there from other accounts.  Linux has the same exposure (mail T1845; 0755 tree,
 *           umask 022) and builds the same rule.
+* 03 Dec 26 Windows port - RELEASE_1.1 455 (the owner, 3 Dec 2026, Linux chat relayed in mail T1600: "only sdsys should be able to read
+*           those files not every administrator"; then in this chat: root must be able to read them on Linux, "so match that on
+*           windows").  The grant is the SDSYS Windows account and SYSTEM (Windows' root), no longer Administrators; the owner is SDSYS
+*           (Linux requires sdsys ownership).  The result is READ BACK (Get-Acl, the directory and everything in it), not taken from
+*           icacls' exit code.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -19,11 +24,12 @@
 *     ok     returned: 1 when the file may be written, else 0
 *     why    returned: null when ok; else the sentence that says why not
 *
-*   A file standing directly in SDSYS's own directory has its data directory and its dictionary (name.dic) given SYSTEM and
-*   Administrators only, inheritance removed (secure-sysdirs.ps1 -AdminOnly's ACEs, by SID).  SDSYS's session is elevated, so it keeps
-*   its access through Administrators.  It is done on every use, not only when the file is made, so a file an earlier release left open
-*   is closed the first time it is used.  A file in any other account is left alone: that account's own ACL already keeps it.
-*   If icacls cannot be shown to have done it, ok is 0 and the page writes nothing: records are never kept where every user can read them.
+*   A file standing directly in SDSYS's own directory has its data directory and its dictionary (name.dic) given to the SDSYS
+*   Windows account and SYSTEM only (by SID), owned by SDSYS, inheritance removed: no other administrator can read them.  SDSYS's
+*   session runs as the SDSYS account, so it keeps its access.  It is done on every use, not only when the file is made, so a file an
+*   earlier release left open (or open to Administrators, before 455) is closed the first time it is used.  A file in any other account
+*   is left alone: that account's own ACL already keeps it.  The ACL is read back; if it is not exactly that, ok is 0 and the page
+*   writes nothing: records are never kept where anybody else can read them.
 *
 * END-DESCRIPTION
 *
@@ -55,10 +61,23 @@ $include int$keys.h
       why = 'the undo file ' : name : ' has a quote in its path, so it was not locked and nothing was written'
       return
    end
-   lps = "$e = 0; foreach ($p in @('" : lwp : "', '" : lwp : ".dic')) { if (Test-Path -LiteralPath $p) { "
-   lps := "$o = (& icacls.exe $p /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' 2>&1 | Out-String); "
-   lps := "if (($LASTEXITCODE -ne 0) -or ($o -match 'Access is denied') -or ($o -match 'Failed processing [1-9]')) { $e = 1; Write-Output ('UNDO NOT LOCKED: ' + $p) } "
-   lps := "else { Write-Output ('UNDO LOCKED: ' + $p) } } else { $e = 1; Write-Output ('UNDO NOT LOCKED: ' + $p + ' is missing') } }; exit $e"
+*  03 Dec 26 - RELEASE_1.1 455: the SDSYS account (its SID, resolved here) and SYSTEM, owner SDSYS; Administrators' grant removed.
+*  Then every item is READ BACK: its SIDs must be exactly those two, its owner SDSYS, and the file itself must not inherit.
+   lps = "$e = 0; $sid = ''; try { $sid = (New-Object Security.Principal.NTAccount($env:COMPUTERNAME, 'SDSYS')).Translate([Security.Principal.SecurityIdentifier]).Value } catch { $sid = '' }; "
+   lps := "if ($sid -eq '') { Write-Output 'UNDO NOT LOCKED: the SDSYS Windows account was not found'; exit 1 }; "
+   lps := "$want = (@('S-1-5-18', $sid) | Sort-Object) -join ','; "
+   lps := "foreach ($p in @('" : lwp : "', '" : lwp : ".dic')) { if (-not (Test-Path -LiteralPath $p)) { $e = 1; Write-Output ('UNDO NOT LOCKED: ' + $p + ' is missing'); continue }; "
+   lps := "$null = (& icacls.exe $p /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' ('*' + $sid + ':(OI)(CI)(F)') 2>&1 | Out-String); "
+   lps := "$null = (& icacls.exe $p /remove:g '*S-1-5-32-544' /T /C 2>&1 | Out-String); "
+   lps := "$null = (& icacls.exe $p /setowner ('*' + $sid) /T /C 2>&1 | Out-String); "
+   lps := "$bad = ''; $top = Get-Item -LiteralPath $p -Force; "
+   lps := "foreach ($i in @($top) + @(Get-ChildItem -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue)) { "
+   lps := "$a = Get-Acl -LiteralPath $i.FullName; "
+   lps := "$s = (@($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }) | Sort-Object -Unique) -join ','; "
+   lps := "$own = $a.GetOwner([Security.Principal.SecurityIdentifier]).Value; "
+   lps := "if ($s -ne $want) { $bad = $i.FullName + ' grants ' + $s } elseif ($own -ne $sid) { $bad = $i.FullName + ' is owned by ' + $own } "
+   lps := "elseif (($i.FullName -eq $top.FullName) -and (-not $a.AreAccessRulesProtected)) { $bad = $p + ' still inherits' } }; "
+   lps := "if ($bad -ne '') { $e = 1; Write-Output ('UNDO NOT LOCKED: ' + $bad) } else { Write-Output ('UNDO LOCKED: ' + $p) } }; exit $e"
    os.execute lps capturing lout
    lerr = os.error()
    lout = convert(char(13), '', lout)
@@ -74,6 +93,11 @@ $include int$keys.h
       return
    end
    why = 'the undo file ' : name : ' could not be made SDSYS' : "'" : 's alone (icacls), so nothing was written'
+   lbx = ''                                                 ;* 03 Dec 26 - RELEASE_1.1 455: name what the read-back found
+   for li = 1 to lnl
+      if lout<li>[1, 17] = 'UNDO NOT LOCKED: ' then lbx = lout<li>[18, 999]
+   next li
+   if lbx # '' then why := ': ' : lbx
    return
 end
 * END-CODE

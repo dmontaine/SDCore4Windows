@@ -2,6 +2,17 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   SDSYS'S UNDO FILES ARE READABLE BY SDSYS ALONE, NOT BY EVERY WINDOWS ADMINISTRATOR.
+
+             What        - The undo files the master files page, tool.bulk and copy.to.account keep in SDSYS's account
+                           (&entries.undo&, &bulk.undo& and their dictionaries) hold records from other accounts.  Each
+                           use now gives them to the SDSYS Windows account and SYSTEM only, owned by SDSYS, and checks
+                           that it is so before anything is written; until now every Windows administrator could read
+                           them.  A file an earlier version left is closed the first time it is used.
+                         - Uninstalling with the database deleted takes those files back first, so they can be deleted.
+             Why         - Only SDSYS should read records kept from other accounts (owner, 3 Dec 2026).  SYSTEM keeps
+                           access as root does on SD Core for Linux.
+
 3 Dec 26   SSH IS NO LONGER REPORTED OPEN TO OTHER COMPUTERS WHEN IT IS NOT.
 
              What        - When the ssh server's own sshd_config keeps it listening on this computer only,

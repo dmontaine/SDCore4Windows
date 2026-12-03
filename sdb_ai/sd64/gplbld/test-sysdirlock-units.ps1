@@ -54,7 +54,7 @@ $Fixed  = @('accounts','$map','messages','newvoc','bp','cat','voc',
 # 22 Nov 26 - $aikey: the AI key's hand-over folder, made on first use by tool_ai hand.key (and a sitting's script the same way) with its
 # own protected ACL, SDSYS and SYSTEM only (icacls /inheritance:r); found by L7 on the host after the 22 Nov sitting.
 # 03 Dec 26 - RELEASE_1.1 435 (owner "Yes, lock them"): the undo files SDSYS's pages and copy.to.account make in sdsys, locked to
-# SYSTEM and Administrators by $tk_lockundo on every use; found by L7 after w1207 inheriting sdusers (RX).
+# SDSYS and SYSTEM (RELEASE_1.1 455; Administrators until then) by $tk_lockundo on every use; found by L7 after w1207 inheriting sdusers (RX).
 $Elsewhere = @('audit','dumps','pstmp','batch.jobs','batch.jobs.dic','gcat','gpl.bp.out','bin','$cred','$aikey',
                '&entries.undo&','&entries.undo&.dic','&bulk.undo&','&bulk.undo&.dic')
 $Open   = @('$ipc','errlog','prt')   # 14 Nov 26: $hold and $hold.dic locked too (Linux 755, mail 17:35)

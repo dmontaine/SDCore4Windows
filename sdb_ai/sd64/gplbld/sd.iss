@@ -7368,6 +7368,19 @@ begin
            mbInformation, MB_OK);
 end;
 
+{ 03 Dec 26 - RELEASE_1.1 455: an undo file in sdsys is closed to Administrators; before the database is deleted, take ownership and
+  give Administrators full control, as for ai and runin.  Nothing is done to a path that is not there. }
+procedure UndoDelGrant(const P: String);
+var
+  Code: Integer;
+begin
+  if not DirExists(P) then
+    Exit;
+  Exec(ExpandConstant('{sys}\takeown.exe'), '/F "' + P + '" /R /D Y', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\icacls.exe'), '"' + P + '" /grant *S-1-5-32-544:(OI)(CI)F /T /C', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Log('SD: undo file ' + P + ' taken back for the deletion (icacls exit ' + IntToStr(Code) + ').');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataPath: String;
@@ -7513,6 +7526,12 @@ begin
       Exec(ExpandConstant('{sys}\icacls.exe'), '"' + AddBackslash(DataPath) + 'runin" /grant *S-1-5-32-544:(OI)(CI)F /T /C', '', SW_HIDE,
            ewWaitUntilTerminated, Code);
     end;
+    { 03 Dec 26 - RELEASE_1.1 455 (the owner: only SDSYS reads them, and SYSTEM as Linux's root): SDSYS's undo files are SDSYS's and
+      SYSTEM's alone, owned by SDSYS ($tk_lockundo), so this elevated uninstaller is refused them as it is ai and runin.  Same cure. }
+    UndoDelGrant(AddBackslash(DataPath) + 'sdsys\&entries.undo&');
+    UndoDelGrant(AddBackslash(DataPath) + 'sdsys\&entries.undo&.dic');
+    UndoDelGrant(AddBackslash(DataPath) + 'sdsys\&bulk.undo&');
+    UndoDelGrant(AddBackslash(DataPath) + 'sdsys\&bulk.undo&.dic');
     if ConfDelete then
       DbFailed := not DelTree(DataPath, True, True, True)
     else

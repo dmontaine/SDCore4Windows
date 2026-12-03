@@ -2307,7 +2307,7 @@ check.undo:
    uck = 0
    ucw = ''
    call $tk_ownfile(uf, UNDOF, uck, ucw)
-   if uck then call $tk_lockundo(uf, UNDOF, uck, ucw)           ;* 03 Dec 26 (RELEASE_1.1 435): in SDSYS, SYSTEM and Administrators only
+   if uck then call $tk_lockundo(uf, UNDOF, uck, ucw)           ;* 03 Dec 26 (RELEASE_1.1 435, 455): in SDSYS, SDSYS and SYSTEM only
    return
 
 undo.file:

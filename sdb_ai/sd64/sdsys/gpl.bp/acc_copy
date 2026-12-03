@@ -328,7 +328,7 @@ keep.old:
          return
       end
    end
-*  03 Dec 26 (RELEASE_1.1 435): it is in SDSYS, so SYSTEM's and Administrators' alone before a record of another account goes into it
+*  03 Dec 26 (RELEASE_1.1 435, 455): it is in SDSYS, so SDSYS's and SYSTEM's alone before a record of another account goes into it
    call $tk_lockundo(uf, UNDOF, ulk, ulw)
    if not(ulk) then
       close uf

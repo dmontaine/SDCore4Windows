@@ -24,8 +24,9 @@ FILES = {
     "tool_bulk": os.path.join(GPLBP, "tool_bulk"),
     "acc_copy": os.path.join(GPLBP, "acc_copy"),
     "sysdirlock": os.path.join(HERE, "test-sysdirlock-units.ps1"),
+    "iss": os.path.join(HERE, "sd.iss"),
 }
-EXPECTED = 7
+EXPECTED = 8
 
 
 def load():
@@ -56,15 +57,29 @@ def checks(s):
        "lwd = field(lwp, '\\', 1, dcount(lwp, '\\') - 1)" in lk
        and re.search(r"if downcase\(lwd\) # downcase\(lws\) then\s*\n\s*ok = 1\s.*\n\s*return", lk) is not None
        and "lws = kernel(K$WINPATH, @sdsys)" in lk)
-    ck("L3 ...the data directory AND name.dic, inheritance removed, SYSTEM and Administrators by SID, nobody else",
+    # 03 Dec 26 - RELEASE_1.1 455 (the owner: "only sdsys ... not every administrator"; SYSTEM stays as Linux's root): the SDSYS
+    # account (COMPUTERNAME\SDSYS resolved to its SID) and SYSTEM, owner SDSYS, Administrators' grant removed.
+    ck("L3 ...the data directory AND name.dic, inheritance removed, the SDSYS account and SYSTEM by SID, owner SDSYS, Administrators out",
        "foreach ($p in @('\" : lwp : \"', '\" : lwp : \".dic'))" in lk
-       and "/inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' 2>&1" in lk
-       and "sdusers" not in lk)
-    ck("L4 ...ok only when it is SHOWN: exit 0, two 'UNDO LOCKED:' lines, no 'UNDO NOT LOCKED:'; a missing part, a refusal or a failed count is not",
+       and "New-Object Security.Principal.NTAccount($env:COMPUTERNAME, 'SDSYS')" in lk
+       and "/inheritance:r /grant:r '*S-1-5-18:(OI)(CI)(F)' ('*' + $sid + ':(OI)(CI)(F)') 2>&1" in lk
+       and "/remove:g '*S-1-5-32-544' /T /C" in lk
+       and "/setowner ('*' + $sid) /T /C" in lk
+       and "S-1-5-32-544:(OI)" not in lk and "sdusers" not in lk)
+    ck("L4 ...ok only when READ BACK: every item grants exactly SYSTEM and SDSYS, is owned by SDSYS, the file does not inherit; two 'UNDO LOCKED:', exit 0",
        "if lerr = 0 and ldone = 2 and lbad = 0 then" in lk
-       and "($o -match 'Access is denied') -or ($o -match 'Failed processing [1-9]')" in lk
+       and "$want = (@('S-1-5-18', $sid) | Sort-Object) -join ','" in lk
+       and "if ($s -ne $want) {" in lk and "elseif ($own -ne $sid) {" in lk
+       and "(-not $a.AreAccessRulesProtected)" in lk
+       and "Get-ChildItem -LiteralPath $p -Recurse -Force" in lk
+       and "Write-Output 'UNDO NOT LOCKED: the SDSYS Windows account was not found'; exit 1" in lk
        and "$e = 1; Write-Output ('UNDO NOT LOCKED: ' + $p + ' is missing')" in lk
        and re.search(r"^\s*ok = 0\s*$", lk, re.M) is not None)
+    iss = s["iss"]
+    ck("U1 the uninstaller takes back the four undo parts (takeown, Administrators F) before the database is deleted",
+       "procedure UndoDelGrant(const P: String);" in iss
+       and all("UndoDelGrant(AddBackslash(DataPath) + 'sdsys\\%s');" % n in iss for n in ("&entries.undo&", "&entries.undo&.dic", "&bulk.undo&", "&bulk.undo&.dic"))
+       and 0 < iss.find("UndoDelGrant(AddBackslash(DataPath) + 'sdsys\\&bulk.undo&.dic');") < iss.find("DbFailed := not DelTree(DataPath, True, True, True)"))
     ck("C1 the pages: check.undo calls it after $tk_ownfile, so every use is locked (an earlier release's open file too)",
        all("   call $tk_ownfile(uf, UNDOF, uck, ucw)\n   if uck then call $tk_lockundo(uf, UNDOF, uck, ucw)" in s[k] for k in ("tool_entries", "tool_bulk")))
     ck("C2 copy.to.account: keep.old locks before clearfile, and a failure replaces nothing",
@@ -78,7 +93,13 @@ def checks(s):
 MUTANTS = [
     ("every account's undo file is locked", "lock", "   if downcase(lwd) # downcase(lws) then", "   if 0 then"),
     ("the dictionary is left open", "lock", "', '\" : lwp : \".dic'))", "'))"),
-    ("sdusers keeps read", "lock", "'*S-1-5-32-544:(OI)(CI)(F)' 2>&1", "'*S-1-5-32-544:(OI)(CI)(F)' 'sdusers:(OI)(CI)(RX)' 2>&1"),
+    ("sdusers keeps read", "lock", "('*' + $sid + ':(OI)(CI)(F)') 2>&1", "('*' + $sid + ':(OI)(CI)(F)') 'sdusers:(OI)(CI)(RX)' 2>&1"),
+    ("Administrators granted again", "lock", "'*S-1-5-18:(OI)(CI)(F)' ('*'", "'*S-1-5-18:(OI)(CI)(F)' '*S-1-5-32-544:(OI)(CI)(F)' ('*'"),
+    ("Administrators' grant left in place", "lock", "/remove:g '*S-1-5-32-544' /T /C", "/T /C"),
+    ("the owner is not set", "lock", "/setowner ('*' + $sid) /T /C", "/T /C"),
+    ("any grant passes the read-back", "lock", "if ($s -ne $want) {", "if ($false) {"),
+    ("any owner passes the read-back", "lock", "elseif ($own -ne $sid) {", "elseif ($false) {"),
+    ("the uninstaller forgets &bulk.undo&", "iss", "    UndoDelGrant(AddBackslash(DataPath) + 'sdsys\\&bulk.undo&');\n", ""),
     ("inheritance is kept", "lock", "$p /inheritance:r /grant:r", "$p /grant:r"),
     ("one lock is enough", "lock", "ldone = 2 and", "ldone >= 1 and"),
     ("the exit code is not read", "lock", "if lerr = 0 and ldone", "if ldone"),
