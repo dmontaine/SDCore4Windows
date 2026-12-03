@@ -197,7 +197,8 @@ try {
         $up = Join-Path $env:ProgramData ('SD\sdsys\' + $un)
         Write-Host "    $up"
         $own = ''; $prot = ''
-        try { $a = Get-Acl -LiteralPath $up -ErrorAction Stop; $own = $a.GetOwner([Security.Principal.SecurityIdentifier]).Value; $prot = [string]$a.AreAccessRulesProtected }
+        # $undoAcl, NOT $a: PowerShell names ignore case and $A is account a's name (w1211: T3-T6 ran against "...DirectorySecurity").
+        try { $undoAcl = Get-Acl -LiteralPath $up -ErrorAction Stop; $own = $undoAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value; $prot = [string]$undoAcl.AreAccessRulesProtected }
         catch { $own = 'unreadable: ' + $_.Exception.Message.Trim() }
         Write-Host "      Get-Acl: owner $own  protected $prot"
         Note "T2 $un is owned by the SDSYS account" $sdsysSid $own
