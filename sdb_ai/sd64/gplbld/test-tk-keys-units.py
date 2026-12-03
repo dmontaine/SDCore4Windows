@@ -11,7 +11,7 @@ and the owner's answer 25 of 29 Oct 26: ***an action reachable through the regis
 handler as its key*** - the registry holds no code path that runs an action; it returns the action's code and the page's own handler does the rest.
 
 ***IT RUNS NOTHING.***  It cannot say that a handler's own gate (K$PATH.OK, K$EDIT.OK, the administrator test) refuses anybody, that a menu bar is
-drawn, or that a key press reaches the handler: those are the sandbox suites (`sandbox-tk-base.py` rows on tool_tktest).  A text check can only
+drawn, or that a key press reaches the handler: those are the sandbox suites (the page suites, and Linux's `sandbox-tk-base.py` on its test app gplbld/tktest.bp).  A text check can only
 say that there is exactly one place where an action's code is turned into work, and that the registry has no other.
 
 --s0      run part A only (step S0 of the plan: the check alone, on a tree whose tk_keys has not changed).
@@ -40,8 +40,8 @@ MSG = os.path.join(SDSYS, "messages")
 # $spview (S.99, 2 Nov 26) is in the list for the debugger's reason: its nine rows (PgDn PgUp Home End Left Right S X Q) only NAME the keys of its foot; its own command loop
 # (map.keys and the case c = lines) acts on them, and test-spview-units.py V12 holds that the row and the loop name the same keys.  It is no page: Q quits after asking, as it always has.
 FOOT_ONLY = ("dict_form", "tk_aipage", "debug", "spview")
-EXPECT_PROGRAMS = 29          # - tool_viewers (S.187, 9 Nov 26: removed with the pdf verb); + ced_edit (S.181, 9 Nov 26: !CED()'s keys list); - tool_masters (S.96 M6, 2 Nov 26: the master-file copies are retired); + spview (S.99, 2 Nov 26); + tool_entries (S.96 M1a, 3 Nov 26); tool_jobs (S.102 stage 1, 2 Nov 26)
-EXPECT_ADD_ROWS = 354         # 02 Dec 26 (RELEASE_1.1 421, Linux S.320): tool_entries' T row (copy to another account) + 1.  18 Nov 26 (RELEASE_1.1 339, Linux S.267): tool_remote's U, X and C on the remote admin view + 3.  9 Nov 26 (S.184 stage 5): the IDE's Alt-R and Alt-P + 2.  9 Nov 26 (S.187): tool_viewers' 7 rows went with the page (the pdf verb is removed) - 7.  9 Nov 26 (S.186): '/' find on tool.accounts, tool.sessions, tool.jobs, tool.gates, my.menu and the filter's '/' on tool.audit + 6.  9 Nov 26 (S.184 stage 3): the IDE's Alt-= character code + 1.  9 Nov 26 (S.181): ced_edit's 14 rows (its keys list; F2 only when the AI is usable, so 13 in a session without it).  8 Nov 26 (S.179, the same keys on every page): debug's F9 run and F10 menu + 2; the IDE's Shift-F9 build, Ctrl-T theme and Ctrl-K keys + 3 (F5 is refresh, F9 run, Alt-G go to, the fields' type Alt-T); mymenu's F5 + 1; tool_keys' Ctrl-K + 1; tool_home's Ctrl-K row gone - 1 ($tk_std adds Ctrl-T and Ctrl-K on every page that calls it, and is not counted).  8 Nov 26 (S.176, F6 the box key of every page): $tk_aipage's F6 'box' row beside its menu-only Ask the AI row, and tool_dict's F6 row for Items and Indices, + 2; the pages' Tab rows became F6 rows, no count.  8 Nov 26 (S.171): tool_ai's M and K rows became the one S row (the setup dialog), - 1.  7 Nov 26 (S.160): tool_ai's T row (the standing text), + 1.  3 Nov 26 (S.149): tool_home's 'leave' on Ctrl-Q and its Ctrl-X sign out, + 2; earlier, 3 Nov 26, merge of tracks B, C and D: tool_entries' G and U rows and dict_form's F6 row + 3, tool_test's Tab row + 1, tool_query's Saved-view rows Enter and X - 2 ("Extend the picker"): 322 + 3 + 1 - 2.  2 Nov 26, S.106: tool_remote lost R and L (the recovery codes and the console code), 324 - 2.  Before that: 318 +tool_home's six (S.88 U9, 2 Nov 26: Backspace, Ctrl-T, Ctrl-W, /, Ctrl-R, F6 and Ctrl-K added, the F10 row gone, so that every menu entry has a key); 317 + mymenu's F1 row (S.88 U4, 2 Nov 26); 324 - tool_masters' 7 rows (S.96 M6, 2 Nov 26); 318 + tool_jobs' J, A, N, C, D and R rows (S.102 stage 4, 2 Nov 26); 309 + the nine foot rows of spview (S.99, 2 Nov 26); 308 +tool_remote's L row (S.101 stage D, 2 Nov 26, local branch s101-ab); 307 + tool_entries' B row (S.96 M5, 2 Nov 26); 306 + tool_entries' C row (S.96 M4, 2 Nov 26); 305 + tool_entries' D row (S.96 M3, 2 Nov 26); 303 + tool_entries' E and N rows (S.96 M2, 3 Nov 26); 302 + tool_entries' K row (S.96 M1b, 3 Nov 26); 294 + tool_entries' eight rows (S.96 M1a, 3 Nov 26); 287 + tool_jobs' seven rows (S.102 stage 1, 2 Nov 26); 286 + the IDE's Shift-F7 row (S.98 H2, 2 Nov 26); 277 + the nine foot rows of debug (S.98 H1, 1 Nov 26); 266 + the 4 foot rows of dict_form, 1 Nov 26, + tk_aipage's F6 row; + tool_remote's 6, O, R, F rows (S.95 stage 1b, 1 Nov 26); + tool_gates' A and N (all on, all off, 1 Nov 26)
+EXPECT_PROGRAMS = 28          # - tool_tktest (S.338, 3 Dec 26: the test app left the shipped gpl.bp for gplbld/tktest.bp, which this check does not read); - tool_viewers (S.187, 9 Nov 26: removed with the pdf verb); + ced_edit (S.181, 9 Nov 26: !CED()'s keys list); - tool_masters (S.96 M6, 2 Nov 26: the master-file copies are retired); + spview (S.99, 2 Nov 26); + tool_entries (S.96 M1a, 3 Nov 26); tool_jobs (S.102 stage 1, 2 Nov 26)
+EXPECT_ADD_ROWS = 337         # 3 Dec 26 (S.338): tool_tktest's 17 rows went with the test app - 17.  02 Dec 26 (RELEASE_1.1 421, Linux S.320): tool_entries' T row (copy to another account) + 1.  18 Nov 26 (RELEASE_1.1 339, Linux S.267): tool_remote's U, X and C on the remote admin view + 3.  9 Nov 26 (S.184 stage 5): the IDE's Alt-R and Alt-P + 2.  9 Nov 26 (S.187): tool_viewers' 7 rows went with the page (the pdf verb is removed) - 7.  9 Nov 26 (S.186): '/' find on tool.accounts, tool.sessions, tool.jobs, tool.gates, my.menu and the filter's '/' on tool.audit + 6.  9 Nov 26 (S.184 stage 3): the IDE's Alt-= character code + 1.  9 Nov 26 (S.181): ced_edit's 14 rows (its keys list; F2 only when the AI is usable, so 13 in a session without it).  8 Nov 26 (S.179, the same keys on every page): debug's F9 run and F10 menu + 2; the IDE's Shift-F9 build, Ctrl-T theme and Ctrl-K keys + 3 (F5 is refresh, F9 run, Alt-G go to, the fields' type Alt-T); mymenu's F5 + 1; tool_keys' Ctrl-K + 1; tool_home's Ctrl-K row gone - 1 ($tk_std adds Ctrl-T and Ctrl-K on every page that calls it, and is not counted).  8 Nov 26 (S.176, F6 the box key of every page): $tk_aipage's F6 'box' row beside its menu-only Ask the AI row, and tool_dict's F6 row for Items and Indices, + 2; the pages' Tab rows became F6 rows, no count.  8 Nov 26 (S.171): tool_ai's M and K rows became the one S row (the setup dialog), - 1.  7 Nov 26 (S.160): tool_ai's T row (the standing text), + 1.  3 Nov 26 (S.149): tool_home's 'leave' on Ctrl-Q and its Ctrl-X sign out, + 2; earlier, 3 Nov 26, merge of tracks B, C and D: tool_entries' G and U rows and dict_form's F6 row + 3, tool_test's Tab row + 1, tool_query's Saved-view rows Enter and X - 2 ("Extend the picker"): 322 + 3 + 1 - 2.  2 Nov 26, S.106: tool_remote lost R and L (the recovery codes and the console code), 324 - 2.  Before that: 318 +tool_home's six (S.88 U9, 2 Nov 26: Backspace, Ctrl-T, Ctrl-W, /, Ctrl-R, F6 and Ctrl-K added, the F10 row gone, so that every menu entry has a key); 317 + mymenu's F1 row (S.88 U4, 2 Nov 26); 324 - tool_masters' 7 rows (S.96 M6, 2 Nov 26); 318 + tool_jobs' J, A, N, C, D and R rows (S.102 stage 4, 2 Nov 26); 309 + the nine foot rows of spview (S.99, 2 Nov 26); 308 +tool_remote's L row (S.101 stage D, 2 Nov 26, local branch s101-ab); 307 + tool_entries' B row (S.96 M5, 2 Nov 26); 306 + tool_entries' C row (S.96 M4, 2 Nov 26); 305 + tool_entries' D row (S.96 M3, 2 Nov 26); 303 + tool_entries' E and N rows (S.96 M2, 3 Nov 26); 302 + tool_entries' K row (S.96 M1b, 3 Nov 26); 294 + tool_entries' eight rows (S.96 M1a, 3 Nov 26); 287 + tool_jobs' seven rows (S.102 stage 1, 2 Nov 26); 286 + the IDE's Shift-F7 row (S.98 H2, 2 Nov 26); 277 + the nine foot rows of debug (S.98 H1, 1 Nov 26); 266 + the 4 foot rows of dict_form, 1 Nov 26, + tk_aipage's F6 row; + tool_remote's 6, O, R, F rows (S.95 stage 1b, 1 Nov 26); + tool_gates' A and N (all on, all off, 1 Nov 26)
 # 10 Nov 26 Windows port (RELEASE_1.1 197): the pages Linux has that this tree does not carry yet, with their 'add' rows at Linux 7bc274b9 (90 in all, so
 # 22 programs and 260 rows here, counted 10 Nov 26) - tool.accounts, tool.audit, tool.config and tool.jobs need a Windows design, tool.ai waits for the
 # AI (RELEASE_1.1 173), tool.entries for run.in (RELEASE_1.1 201), tool.remote for remote administration (RELEASE_1.1 202).  A page named here counts
@@ -68,9 +68,7 @@ MYMENU_MOVED = ("f2", "f3", "f4", "f6")
 
 LEDGER = {
     "reserved": {
-        "tool_tktest:f11": "the throw-away test app's pick-a-file key; it goes with the app",
-        "tool_tktest:f6": "the throw-away test app's table refresh; it goes with the app",
-        "tool_tktest:f10": "the throw-away test app's multi-pick key; it goes with the app",
+        # 3 Dec 26 (S.338): the test app's F6, F10 and F11 left with it (gplbld/tktest.bp is no page and is not read here)
     },
     "mnemonic": {
     },
@@ -168,7 +166,7 @@ def load():
     for n in IDE_MENU_MESSAGES:
         with open(os.path.join(MSG, str(n)), "r", encoding="latin-1") as fh:
             raw["msg:%d" % n] = fh.read()
-    for n in range(12193, 12195):
+    for n in range(12191, 12195):            # 12191 and 12192 deleted 17 Nov 26, 12194 on 3 Dec 26 (S.338); read to prove they stay gone
         p = os.path.join(MSG, str(n))
         if os.path.exists(p):
             with open(p, "r", encoding="latin-1") as fh:
@@ -468,8 +466,6 @@ def run_b(raw):
     tkh = norm(strip_bas(raw.get("tk.h", "")))
     tk = norm(strip_bas(raw.get("tk_keys", "")))
     fk = norm(strip_bas(raw.get("tk_fkeys", "")))
-    app = strip_bas(raw.get("tool_tktest", ""))
-    appn = norm(app)
     # the table's values: the first five did not move
     want = [("KEY", 1), ("LABEL", 2), ("ACT", 3), ("PANES", 4), ("ON", 5), ("MENU", 6), ("ENTRY", 7), ("WHY", 8), ("ROW", 9), ("AI", 10)]
     res["tablevalues"] = ["TK.K.%s is not %d" % (n, v) for n, v in want if re.search(r"\$define TK\.K\.%s +%d\b" % (n, v), tkh) is None]
@@ -529,9 +525,13 @@ def run_b(raw):
         res["fkeys"].append("tk_fkeys does not skip ROW = 0")
     if "keys<i, TK.K.KEY> # ''" not in fk:
         res["fkeys"].append("tk_fkeys does not skip an empty key")
-    # the messages 12193 and 12194 (17 Nov 26: 12191 and 12192, which nothing printed, deleted as Linux Core deleted 11186 and 11187)
+    # the message 12193 (17 Nov 26: 12191 and 12192, which nothing printed, deleted as Linux Core deleted 11186 and 11187; 3 Dec 26: 12194, which only the
+    # test app tool_tktest printed, as Linux deleted 11189, S.338; their numbers are not reused)
     res["messages"] = []
-    for n in (12193, 12194):
+    for n in (12191, 12192, 12194):
+        if raw.get("msg:%d" % n) is not None:
+            res["messages"].append("message %d is back: it was deleted and its number is never reused" % n)
+    for n in (12193,):
         t = raw.get("msg:%d" % n)
         if t is None:
             res["messages"].append("message %d is missing" % n)
@@ -544,8 +544,8 @@ def run_b(raw):
         if not prog.startswith("msg:"):
             for x in re.findall(r"sysmsg\((1219[1-4])", strip_bas(raw[prog])):     # 10 Nov 26 Windows port: Linux 11186-11189 + 1005
                 cited.setdefault(prog, set()).add(int(x))
-    if cited.get("tk_keys") != {12193} or cited.get("tool_tktest") != {12194}:
-        res["messages"].append("only tk_keys cites 12193 and only tool_tktest cites 12194 (got %s)" % {k: sorted(v) for k, v in cited.items()})
+    if cited != {"tk_keys": {12193}}:
+        res["messages"].append("only tk_keys cites 12193, and nothing cites the deleted 12191, 12192 and 12194 (got %s)" % {k: sorted(v) for k, v in cited.items()})
     # ***OWNER ANSWER 25: the registry runs nothing.***  It lists and names actions and returns an action id; the page's own handler is the only place an id becomes work.
     res["norun"] = []
     for name, src in (("tk_keys", strip_bas(raw.get("tk_keys", ""))), ("tk_fkeys", strip_bas(raw.get("tk_fkeys", "")))):
@@ -598,26 +598,11 @@ def run_b(raw):
             if code.find("call $tk_menubar('draw'") > code.find("call $tk_frame("):
                 res["samehandler"].append("%s: the bar is not drawn before the frame" % prog)
             continue
-        for act in sorted(set(acts)):
-            lines = [l for l in code.split("\n") if re.match(r"\s*case\b", l) and re.search(r"\bact\s*=\s*'%s'" % re.escape(act), l)]
-            if len(lines) != 1:
-                res["samehandler"].append("%s: the action '%s' has %d 'case act' handlers, not one" % (prog, act, len(lines)))
-        mcs = re.findall(r"screen menubar [^\n]*returning (\w+)", code)
-        if len(mcs) != 1:
-            res["samehandler"].append("%s: %d menu bars that return an answer, not one" % (prog, len(mcs)))
-            continue
-        mc = mcs[0]
-        uses = re.findall(r"\b%s\b" % re.escape(mc), code)
-        if len(uses) != 2 or not re.search(r"^\s*act = %s\s*$" % re.escape(mc), code, re.M):
-            res["samehandler"].append("%s: the menu answer %s is used %d times; it must be used once, as `act = %s`" % (prog, mc, len(uses), mc))
-        first_case = re.search(r"^\s*begin case\s*\n\s*case act = ", code, re.M)
-        ans = code.find("act = " + mc)
-        if not first_case or ans < 0 or ans > first_case.start():
-            res["samehandler"].append("%s: the menu answer does not reach `act` before the program's case on act" % prog)
-        if "call $tk_keys('action', keys, k, pane, act, '', '')" not in code or code.find("act = " + mc) < code.find("call $tk_keys('action'"):
-            res["samehandler"].append("%s: ACT is not set from the key table before the menu answer replaces it" % prog)
-    if [p for p in menus_users if p not in facade_users] != ["tool_tktest"]:
-        res["samehandler"].append("the programs that call $tk_keys 'menu' are %s; the registry's own pilot is tool_tktest, the pages on $tk_menubar are held by the rules above, and any other needs its row read" % menus_users)
+    # 3 Dec 26 (S.338): the registry's pilot tool_tktest, the one program that built its own SCREEN MENUBAR from 'menus' (and the rules for that kind: one `case act` an action, the answer
+    # used once as `act = answer`), left the shipped tree for gplbld/tktest.bp.  Every program that puts actions in a menu is now on $tk_menubar.
+    if [p for p in menus_users if p not in facade_users]:
+        res["samehandler"].append("the programs that call $tk_keys 'menu' are %s; those not on $tk_menubar (%s) are held by no rule here: put them on the bar or read their row"
+                                  % (menus_users, [p for p in menus_users if p not in facade_users]))
     # mnemonics of the registry's own menus: one & in every entry, unique in a menu and among the titles
     res["regmenu"] = []
     for prog in sorted(raw):
@@ -650,16 +635,7 @@ def run_b(raw):
                 if c in seen:
                     res["regmenu"].append("%s: menu %s uses the letter %s twice" % (prog, title, c))
                 seen.add(c)
-    # the pilot in tool_tktest
-    res["pilot"] = []
-    for what, text in (("only with the word menubar", "pilot = (if index(' ' : @sentence : ' ', ' menubar ', 1) then 1 else 0)"),
-                       ("Esc is on no function-key row", "keys<nk, TK.K.ROW> = 0"),
-                       ("Save as has no key", "call $tk_keys('add', keys, '', 'save as', 'saveas', 'A' : @sm : 'B', 1)"),
-                       ("Save as has a reason from message 12194", "call $tk_keys('why', keys, 'saveas', sysmsg(12194), '', '', '')"),
-                       ("the bar is made by 'menus' for the focused pane", "call $tk_keys('menus', keys, '', menus, pane, '', '')"),
-                       ("the bar is drawn on row 0", "screen menubar menus row 0 draw else null")):
-        if text not in appn:
-            res["pilot"].append("tool_tktest lacks: " + what)
+    # 3 Dec 26 (S.338): the text check of the pilot in tool_tktest went with the app (gplbld/tktest.bp)
     # 3 Nov 26 (S.88 K7/K8): the finder (F2) and the context menu (Shift-F10, a right press) are the bar's, made from the same menus, and answer as the bar does: the action's KEY, which the
     # page replays through its own case.  A disabled entry is never answered, the context menu lists only what the pane uses, and the page's own binding of the key wins.
     res["finder"] = []
@@ -703,11 +679,10 @@ B_TEXT = {
     "keyof": "'keyof' returns the key of the first enabled binding for the pane",
     "name": "'name' knows PgUp, PgDn, ^, Shift- and Alt-",
     "fkeys": "tk_fkeys leaves a key-less row and a ROW = 0 row off the function-key row",
-    "messages": "messages 12193 and 12194 exist, are one line each, 12193 holds %1; only tk_keys cites 12193 and only tool_tktest 12194",
+    "messages": "message 12193 exists, is one line and holds %1, and the deleted 12191, 12192 and 12194 stay gone; only tk_keys cites 12193",
     "norun": "OWNER ANSWER 25: tk_keys and tk_fkeys contain no word that runs, opens, writes, calls or stops anything (and gosub only act.state and key.name): the registry cannot run an action",
-    "samehandler": "OWNER ANSWER 25: in a page that puts actions in a menu, every such action has exactly one `case act` handler and the menu answer is used only as `act = answer`, before that case",
+    "samehandler": "OWNER ANSWER 25: every page that puts actions in a menu is on $tk_menubar, every menu action has a key, and the bar's answer (draw, key and click hooks, the bar before the frame) reaches the page's one case on that key as nm",
     "regmenu": "the registry's own menus: one & in every title and entry, no letter twice in a menu or among the titles",
-    "pilot": "tool_tktest's pilot: only with the word menubar, Esc off the key row, Save as with no key and a reason, the bar made by 'menus' and drawn on row 0",
     "finder": "S.88 K7/K8: F2 (the finder) and Shift-F10 or a right press (the context menu of the pane) are the bar's, made from its menus, answered as the bar answers (the action's key), never a disabled entry, a page's own binding winning; the bar runs nothing",
 }
 # ---- PART B ENDS ----
@@ -759,11 +734,10 @@ mut("tk_keys", "      case op = 'keyof'\n", "      case op = 'keyof'\n         s
 mut("tk_keys", "         c = ikf\n", "         c = ikf\n         gosub run.it\n", "the registry gosubs a routine of its own that is not one of the two", "norun")
 mut("tk_fkeys", "keys<i, TK.K.ROW> # '0' and ", "", "ROW = 0 stays on the key row", "fkeys")
 mut("tk_fkeys", " and keys<i, TK.K.KEY> # ''", "", "a key-less row is on the key row", "fkeys")
-mut("tool_tktest", "            act = mc\n", "            msg = mc\n", "a menu answer is handled by code of its own, not the case on act", "samehandler")
-mut("tool_tktest", "            msg = 'sorted'", "            msg = 'sorted'\n         case act = 'sort'\n            msg = 'again'", "a second handler for the action the menu offers", "samehandler")
-mut("tool_tktest", "      call $tk_keys('why', keys, 'saveas', sysmsg(12194), '', '', '')\n", "", "Save as has no reason: the pilot's null case is gone", "pilot")
-mut("tool_tktest", "'refresh', '&Actions', '&Refresh'", "'refresh', '&Actions', '&Seek'", "two entries with the letter S (Seek, Sort)", "regmenu")
-mut("tool_tktest", "'refresh', '&Actions', '&Refresh'", "'refresh', '&Actions', '&Sample'", "two entries with the letter S", "regmenu")
+# 3 Dec 26 (S.338): the pilot's five mutants went with tool_tktest; samehandler keeps tool_mygates' and tool_home's below, and regmenu's two are on tool_mygates
+mut("tool_mygates", "   call $tk_keys('menu', keys, 'quit', '&File', '&Quit', '', '')\n",
+    "   call $tk_keys('menu', keys, 'quit', '&File', '&Quit', '', '')\n   call $tk_keys('menu', keys, 'refresh', '&File', 'Re&query', '', '')\n", "two entries with the letter Q in one menu (Quit, Requery)", "regmenu")
+mut("tool_mygates", "'refresh', '&View', '&Refresh'", "'refresh', '&View', 'Refresh'", "a menu entry with no mnemonic", "regmenu")
 mut("msg:12193", "%1", "reason", "message 12193 loses its substitution", "messages")
 mut("tk.h", "$define TK.K.ROW       9", "$define TK.K.ROW       8", "ROW takes WHY's place", "tablevalues")
 # 30 Oct 26 (S.88 F0a pilot): tool_mygates on $tk_menubar - the first of these is marker M_F0A for --from=

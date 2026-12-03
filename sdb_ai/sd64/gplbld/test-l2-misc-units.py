@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test-l2-misc-units.py - five toolkit pages on the layout service (S.88 stage L2): the holder's TOOL.GATES ($tool_mygates), TOOL.KEYS, TOOL.VOC, TOOL.DICT and the throw-away TKTEST,
+"""test-l2-misc-units.py - five toolkit pages on the layout service (S.88 stage L2): the holder's TOOL.GATES ($tool_mygates), TOOL.KEYS, TOOL.VOC, TOOL.DICT and the test app TKTEST (gplbld/tktest.bp),
 and stage C for TOOL.VOC and TOOL.DICT (E hands the record to the IDE).  Free: no install, no sudo, no sd.
 
     python3 /home/don/SDCoreProject/SDCore4Linux/sdb_ai/sd64/gplbld/test-l2-misc-units.py [--selftest]
@@ -35,6 +35,8 @@ START-HISTORY:
               from every table (REF, RECTVARS, CONSTS, TIED, SPARE, WORKED, EXPRS, MARKS, the $tk_open and resize lists) and its eleven mutants with it.  L2-8's mutant now declares a floor
               on TOOL.KEYS.  The model mutant ("grows from what the panes need") was DROPPED: only the viewers left rows empty (SPARE 3), so on the four pages left the two growth rules
               give the same boxes and no check can tell them apart; L2-2 keeps its page mutants.  L2-4b keeps its worked values for the four pages and its TOOL.GATES mutant.
+3 Dec 26 dm  S.338: TKTEST left the shipped gpl.bp (tool_tktest) for gplbld/tktest.bp, a fixture of sandbox-tk-base.py; L2-0, L2-8 and L2-10 read it there, so the places that
+              suite measures the library at stay held.
 END-HISTORY
 """
 
@@ -138,7 +140,8 @@ def read(path):
 
 
 def load():
-    raw = {n: read(os.path.join(GPL, n)) for n in PAGE_NAMES + ["tool_tktest", "ide"]}
+    raw = {n: read(os.path.join(GPL, n)) for n in PAGE_NAMES + ["ide"]}
+    raw["tktest"] = read(os.path.join(HERE, "tktest.bp"))        # 3 Dec 26 (S.338): the test app, a fixture of sandbox-tk-base.py since it left gpl.bp
     raw["help.voc"] = read(os.path.join(HELP, "tool.voc.page"))
     raw["help.dict"] = read(os.path.join(HELP, "tool.dict.page"))
     return raw
@@ -296,12 +299,12 @@ def checks(raw, model=None, head=True):
 
     T = model or load_model()
     M = T.Model()
-    code = {n: strip_bas(raw[n]) for n in PAGE_NAMES + ["tool_tktest"]}
+    code = {n: strip_bas(raw[n]) for n in PAGE_NAMES + ["tktest"]}
     sq = {n: squeeze(code[n]) for n in code}
     decl = {n: parse_decl(code[n]) for n in PAGE_NAMES}
 
     ck("L2-0", "NULL CASE: the model of $tk_layout loaded, the four declaring pages and TKTEST were found, each declaration has the panes the tables expect (3, 7, 2, 2) and the tables know every page",
-       hasattr(T, "Model") and all(len(raw[n]) > 6000 for n in PAGE_NAMES) and len(raw["tool_tktest"]) > 6000 and len(raw["ide"]) > 20000
+       hasattr(T, "Model") and all(len(raw[n]) > 6000 for n in PAGE_NAMES) and len(raw["tktest"]) > 6000 and len(raw["ide"]) > 20000
        and all(decl[n] and len(decl[n]) == len(REF[n]) for n in PAGE_NAMES) and [len(REF[n]) for n in PAGE_NAMES] == [3, 7, 2, 2]
        and all(set(RECTVARS[n]) == {r[0] for r in REF[n]} for n in PAGE_NAMES) and all(n in EXPRS and n in CONSTS and n in TIED and n in WORKED and n in SPARE for n in PAGE_NAMES),
        " ".join("%s:%s" % (n, len(decl[n]) if decl[n] else None) for n in PAGE_NAMES))
@@ -508,10 +511,8 @@ def checks(raw, model=None, head=True):
        "over declare again after $tk_open; a taller list fills its rows again; Last keys is cut to its rows", not bad, "; ".join(bad)[:700])
 
     bad = []
-    for n in PAGE_NAMES + ["tool_tktest"]:
+    for n in PAGE_NAMES:
         body = "\n".join(l for l in code[n].split("\n") if not l.lstrip().startswith(("d<", "o<")))     # o<: the declaration with the output pane open (tool_viewers, 30 Oct 26: it holds the reference sizes too)
-        if n == "tool_tktest":
-            continue
         for pat in BAD_LITERALS:
             m = re.search(pat, body)
             if m:
@@ -520,7 +521,7 @@ def checks(raw, model=None, head=True):
        "no '134L'); the declarations hold the reference sizes and nothing else does", not bad, "; ".join(bad)[:700])
 
     bad = []
-    for n, call in list(pre.items()) + [("tool_tktest", "call $tk_open('tktest', aud, ctx, err)")]:
+    for n, call in list(pre.items()) + [("tktest", "call $tk_open('tktest', aud, ctx, err)")]:
         if call not in sq[n] or "floorw" in sq[n] or sq[n].count("$tk_open(") != (2 if n in ("tool_voc", "tool_dict") else 1):
             bad.append("%s: $tk_open is not called with its four arguments only (%d calls)" % (n, sq[n].count("$tk_open(")))
     ck("L2-8", "the floor each page declares stays 140 by 43: $tk_open is called with its four arguments, no floor (TOOL.VOC and TOOL.DICT call it a second time when the terminal comes back)", not bad, "; ".join(bad))
@@ -556,7 +557,7 @@ def checks(raw, model=None, head=True):
        "no string they show and no help text names SED, and the IDE starts on exactly those forms with a floor (140 by 43, since its window lock; it was 42) no higher than the pages' own (140 by 43)", not bad, "; ".join(bad)[:700])
 
     # ---- tktest
-    tk = sq["tool_tktest"]
+    tk = sq["tktest"]
     bad = []
     if "declare.layout" in tk or "$tk_layout('declare'" in tk:
         bad.append("tktest declares panes")
@@ -643,10 +644,10 @@ MUTANTS = [
     ("ide: the dictionary form is lost", "L2-9", sub("ide", "if upcase(fn0) = 'DICT' then", "if upcase(fn0) = 'DICTS' then")),
     ("ide: the floor rises above the pages'", "L2-9", sub("ide", "LAYH = 43 ", "LAYH = 44 ")),
     # tktest
-    ("tktest: a resize is not followed", "L2-10", sub("tool_tktest", "         call $tk_layout('refresh', ctx, '', chg)        ;* the frame", "         null        ;* the frame")),
-    ("tktest: the frame is not written again", "L2-10", sub("tool_tktest", "         ctx<TK.C.GEN> = tgen\n", "         null\n")),
-    ("tktest: the table moves to the body", "L2-10", sub("tool_tktest", "      w{'ax'} = 0\n", "      w{'ax'} = 1\n")),
-    ("tktest: it declares panes", "L2-10", sub("tool_tktest", "   tgen = 0 ", "   call $tk_layout('declare', ctx, d, perr)\n   tgen = 0 ")),
+    ("tktest: a resize is not followed", "L2-10", sub("tktest", "         call $tk_layout('refresh', ctx, '', chg)        ;* the frame", "         null        ;* the frame")),
+    ("tktest: the frame is not written again", "L2-10", sub("tktest", "         ctx<TK.C.GEN> = tgen\n", "         null\n")),
+    ("tktest: the table moves to the body", "L2-10", sub("tktest", "      w{'ax'} = 0\n", "      w{'ax'} = 1\n")),
+    ("tktest: it declares panes", "L2-10", sub("tktest", "   tgen = 0 ", "   call $tk_layout('declare', ctx, d, perr)\n   tgen = 0 ")),
 ]
 
 

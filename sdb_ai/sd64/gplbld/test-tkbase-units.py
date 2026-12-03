@@ -9,8 +9,9 @@ No sudo, no install, no sd.  Exit 0 every check passed, 1 a check failed, 2 it c
 WHAT IT HOLDS: the order of what `$tk_open` does (a phantom has no terminal; the size is asked of the library's one check, 140 by 43 by the owner's ruling of 20 Oct; the audience
 is tested BEFORE the screen is opened and before any data is read; only then the screen is taken, with the cursor lock) and that every failure returns instead of going on; that
 `$tk_close` gives back the break setting and the screen; that the frame is drawn from the layout and writes the status line only when its text changed; that the function-key row
-shows only the keys the focused pane uses, from the app's one key table; that no raw escape sequence is written (the library's styles and line characters only); that the
-throw-away test app ends when its input ends; and that every program is internal, catalogued under its own name, and cites only messages of the toolkit's block that exist.
+shows only the keys the focused pane uses, from the app's one key table; that no raw escape sequence is written (the library's styles and line characters only); and that
+every program is internal, catalogued under its own name, and cites only messages of the toolkit's block that exist.  (3 Dec 26, S.338: T13, the test app's end of input,
+went with tool_tktest, now the fixture gplbld/tktest.bp; sandbox-tk-base.py's piped rows run that on it.)
 
 ***IT READS SOURCE AS TEXT AND RUNS NOTHING***: that the frame appears where it should and the keys do what the labels say is `sandbox-tk-base.py`'s job, on a pseudo-terminal.
 
@@ -25,8 +26,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SDSYS = os.path.normpath(os.path.join(HERE, "..", "sdsys"))
 BP = os.path.join(SDSYS, "gpl.bp")
 NAMES = ["tk.h", "tk_open", "tk_close", "tk_frame", "tk_fkeys", "tk_keys", "sl_pickwin", "sl_slider", "sl_caption", "sl_check", "sl_color", "sl_selector", "sl_accel", "tool_keys"]
-# the programs of the gate pages and the throw-away test app: checked when the tree has them (Core), skipped when it has not (Solo's carry 13 leaves them for the gate page, 22 Oct 26)
-OPTIONAL = ["tk_gate_info", "tk_run", "tk_runx", "tk_gates", "tk_explain", "tk_confirm", "tk_wrap", "tool_tktest"]
+# the programs of the gate pages: checked when the tree has them (Core), skipped when it has not (Solo's carry 13 leaves them for the gate page, 22 Oct 26)
+OPTIONAL = ["tk_gate_info", "tk_run", "tk_runx", "tk_gates", "tk_explain", "tk_confirm", "tk_wrap"]
 
 
 def strip_bas(src):
@@ -107,9 +108,6 @@ def checks(raw):
     anycode = "\n".join(code[n] for n in progs)
     add("T12", "no program writes a raw escape sequence or a cursor code: the library's styles and line characters only",
         "char(27)" not in anycode.lower() and "@(-" not in anycode and "\\x1b" not in anycode and "crt @(" not in anycode, "")
-    app = sq.get("tool_tktest", "")
-    optadd("tool_tktest", "T13", "the test app's key loop treats the end of input as the end of the app (status() = ER$EOF is tested, never taken for an empty key) and leaves on the cursor lock's own way out",
-        "ER$EOF" in app and "guardquit" in app and "call $tk_close(" in app, "")
     add("T14", "every program is internal and catalogued under its own name, and they are all different",
         all(re.search(r"^\$internal\b", raw[n], re.M) for n in progs) and len({re.search(r"^\$catalog (\S+)", raw[n], re.M).group(1) for n in progs if re.search(r"^\$catalog (\S+)", raw[n], re.M)}) == len(progs)
         and all(re.search(r"^\$catalog \$%s\b" % n, raw[n], re.M) for n in progs), "")
@@ -117,10 +115,10 @@ def checks(raw):
     for n in progs:
         cited |= set(int(x) for x in re.findall(r"sysmsg\((\d+)", code[n]))
     have = {int(f) for f in os.listdir(os.path.join(SDSYS, "messages")) if f.isdigit()}
-    add("T15", "the messages the base cites (%s) are all in the toolkit's block 12805 to 12854 (or are 12956, the largest window $tk_open allows, 26 Oct 26; or 12191 to 12194, the action registry's, 29 Oct 26; "
+    add("T15", "the messages the base cites (%s) are all in the toolkit's block 12805 to 12854 (or are 12956, the largest window $tk_open allows, 26 Oct 26; or 12193, the action registry's, 29 Oct 26 - 12194 was deleted 3 Dec 26; "
         "or 15038 to 15042, S.186's mouse, refusal and command-log texts, 9 Nov 26; or 15046, $tk_help's line naming the PDF since its Documentation button went with the pdf verb, "
         "9 Nov 26, S.187) and all exist" % sorted(cited),
-        bool(cited) and all((12805 <= m <= 12854 or m == 12956 or 12191 <= m <= 12194 or 15038 <= m <= 15042 or m == 15046) and m in have for m in cited), sorted(m for m in cited if m not in have))
+        bool(cited) and all((12805 <= m <= 12854 or m == 12956 or m == 12193 or 15038 <= m <= 15042 or m == 15046) and m in have for m in cited), sorted(m for m in cited if m not in have))
     rn = sq.get("tk_run", "")
     # 9 Nov 26 (S.186): a bad character is named ($tk_badch of that character, message 15040), and each refusal goes to run.done, which logs it for Ctrl-O and returns:
     # still BEFORE the one EXECUTE, which run.done follows
@@ -382,7 +380,6 @@ MUT = [
     ("tk_keys", "an action is looked up by key alone", "op = 'action'", "op = 'actionx'"),
     ("tk_keys", "an empty key matches a key-less row", "if a # '' and keys<i, TK.K.KEY> = a", "if keys<i, TK.K.KEY> = a"),
     ("tk_keys", "the registry has no menus operation", "case op = 'menus'", "case op = 'menusx'"),
-    ("tool_tktest", "end of input is taken for an empty key", "ER$EOF", "ER$XXX"),
     ("tk_open", "an escape sequence is written", "screen open clear lines", "crt char(27) : '[2J' ; screen open clear lines"),
     ("tk_run", "the tool's list is not asked", "if not(ok.verb) then", "if 0 then"),
     ("tk_run", "the characters of a word are not checked", "if index(good, w[j, 1], 1) = 0 then", "if 0 then"),

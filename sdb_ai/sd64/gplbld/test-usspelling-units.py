@@ -40,8 +40,7 @@ RX = re.compile(r"(?<![A-Za-z0-9_$%/\\])(?<![A-Za-z0-9]\.)(" + "|".join(UK) + r"
 
 # Names SD keeps: the BASIC keywords and the syntax colour's word list (sl_syndef), a file name ('licence', config), a settings section that is read back
 # (settingsr), the generated error text (errtext.h: its source gplsrc/err.h is read instead), the terminfo capability colourmap (op_tio.c, ti_names.h).
-SKIP_FILES = {"sl_syndef", "config", "settingsr", "errtext.h",
-              "tool_tktest"}   # Windows: the TUI test page, held with the TUI carries; its literals include command words (tktest colour) and hotkeys
+SKIP_FILES = {"sl_syndef", "config", "settingsr", "errtext.h"}   # 3 Dec 26 (S.338): tool_tktest's skip went with it (now gplbld/tktest.bp, not shipped)
 KEEP_WORDS = {"colourmap"}
 
 passed = failed = 0

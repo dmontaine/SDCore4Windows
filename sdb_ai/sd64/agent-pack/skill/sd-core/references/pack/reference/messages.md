@@ -3135,15 +3135,6 @@ not available: %1
 
 cited by: `tk_keys`
 
-### msg:12194
-> kind=message tier=reference since=- src=sdsys/messages/12194:1#a649cde7
-
-```
-not available now
-```
-
-cited by: `tool_tktest`
-
 ### msg:12196
 > kind=message tier=reference since=- src=sdsys/messages/12196:1#13b20cea
 

@@ -2,6 +2,14 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   THE TOOLKIT'S TEST APP IS NO LONGER INSTALLED.
+
+             What        - The program $tool_tktest (a test of the full-screen toolkit, never a command: it had
+                           no VOC entry) and its message 12194 are gone from the installed system.  The program
+                           stays in the build tree (gplbld/tktest.bp) as a test fixture.
+             Why         - It was a leftover of development (owner, 3 Dec 2026).
+             Does NOT    - Change any command, page or screen statement.
+
 3 Dec 26   WHO CAN REACH SSH AND THE API IS REPORTED IN FULL, AND KEPT.
 
              What        - remote.ssh, remote.api and the installation check say where Windows Firewall does not filter

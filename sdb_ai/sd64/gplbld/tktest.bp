@@ -1,6 +1,7 @@
-* TOOL_TKTEST
-* The full-screen toolkit: a THROW-AWAY app that exercises the shared base (S.75, TK-0.1).  It is not a verb of the product: no VOC entry ships for it, and
-* sandbox-tk-base.py makes the one it runs.  It goes when the first real app (tool.keys) can do its job.
+* TKTEST.BP - a TEST FIXTURE, not part of the product (S.338, 3 Dec 26: it was sdsys/gpl.bp/tool_tktest until then)
+* The full-screen toolkit: a test app that exercises the shared base and the screen library's controls (S.75, TK-0.1).  It ships in no install.  On Linux
+* sandbox-tk-base.py copies it into its sandbox's gpl.bp as zztktest, compiles it there (catalogued $zztktest) and makes the VOC entry tktest it runs.
+* Windows has no sandbox-tk-base.py: here only the text guards (test-l2-misc-units.py) read it.
 * Copyright (c) 2026, SD Core for Linux.  This program is free software; you can redistribute
 * it and/or modify it under the terms of the GNU General Public License, version 3 or later.
 *
@@ -13,6 +14,9 @@
 * 29 Oct 26 dm  S.88 phase 3.9 (S2): the PILOT of the action registry, only for `tktest menubar`: a menu bar on row 0 made by $tk_keys 'menus' from the key table, Esc opens it in panes A and B,
 *               and Save as is an action with no key and a reason, so the bar lists it disabled and nothing can run it.  A menu answer is put in ACT and goes through the SAME case as a key.
 * 9 Nov 26 dm  S.186: what the program prints is in US spelling (the owner: "Everything SD prints"); its text only, no change of behaviour.
+* 3 Dec 26 dm  S.338: moved out of the shipped gpl.bp into gplbld as a test fixture (the owner accepted the removal of the test leftover, 3 Dec 26); the program and
+*               catalogue name are zztktest, the sandbox's own.  Save as's reason is a literal: message 11189, which only this app printed, was deleted with the move.
+* 3 Dec 26 Windows port - from Linux 0f2786a (S.338, RELEASE_1.1 452); Windows' message was 12194, deleted and retired.
 * END-HISTORY
 *
 * START-DESCRIPTION:
@@ -42,8 +46,8 @@
 * START-CODE
 
 $internal
-program $tool_tktest
-$catalog $tool_tktest
+program $zztktest
+$catalog $zztktest
 
 $include keys.h
 $include int$keys.h
@@ -90,7 +94,7 @@ $include tk.h
       call $tk_keys('menu', keys, 'refresh', '&Actions', '&Refresh', '', '')
       call $tk_keys('menu', keys, 'saveas', '&Actions', 'Save &as', '', '')
       call $tk_keys('menu', keys, 'quit', '&Actions', '&Quit', '', '')
-      call $tk_keys('why', keys, 'saveas', sysmsg(12194), '', '', '')
+      call $tk_keys('why', keys, 'saveas', 'not available now', '', '', '')
    end
    menus = ''
    barpane = '?'

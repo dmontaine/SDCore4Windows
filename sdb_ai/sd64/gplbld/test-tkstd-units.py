@@ -133,7 +133,7 @@ def checks(src):
     nav = {"up", "down", "left", "right", "home", "end", "pgup", "pgdn", "tab", "shift-tab", "bs", "esc"}
     gaps = []
     for p, v in sorted(c.items()):
-        if p in ("tk_std", "tk_aipage", "tool_tktest", "tk_keys") or "$tk_keys('menu'" not in v:
+        if p in ("tk_std", "tk_aipage", "tk_keys") or "$tk_keys('menu'" not in v:      # 3 Dec 26 (S.338): tool_tktest left gpl.bp, and its exemption with it
             continue
         adds = re.findall(r"\$tk_keys\('add',\s*\w+(?:\.\w+)?,\s*'([^']*)',\s*'[^']*',\s*'([^']*)'", v)
         menued = set(re.findall(r"\$tk_keys\('menu',\s*\w+(?:\.\w+)?,\s*'([^']*)'", v))
