@@ -2,6 +2,18 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+2 Dec 26   WHAT THE ADMINISTRATOR MAKES IN A USER ACCOUNT BELONGS TO THAT ACCOUNT.
+
+             What        - A program, a compiled program, a catalogue entry or a file that the administrator makes in a
+                           user account - from the master files page, with RUN.IN, with CREATE.FILE, or after LOGTO -
+                           is given that account's Windows user as its owner, not SDSYS.  A group account's files keep
+                           their owner and are reached, as before, through the group.  The audit trail records each
+                           account whose files were given back ("account owner set").
+             Why         - The account's users could already read, change and run them; now they also own them, as
+                           files they make themselves are.
+             Does NOT    - Change a file somebody other than SDSYS owns, follow a link, or change who may read or write
+                           a file.
+
 2 Dec 26   AFTER LOGTO, THE SESSION HAS THE ACCOUNT'S OWN VOC, PROGRAM AND DICTIONARY RIGHTS.
 
              What        - LOGTO now gives the session the voc.edit, bp.edit and dict.edit of the account it enters,

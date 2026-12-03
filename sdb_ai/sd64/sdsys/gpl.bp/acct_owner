@@ -1,0 +1,100 @@
+* ACCT_OWNER
+* What SDSYS made in a USER account becomes that account's Windows user's (RELEASE_1.1 422, spec B4)
+* Copyright (c) Donald Montaine
+*
+* This program is free software; you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation; either version 3, or (at your option)
+* any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+*
+* START-HISTORY:
+* 02 Dec 26 Windows port - New.  Spec parity/account-work-spec.md, B4, agreed with Linux (mails 1705, 1750): a user account's files are
+*           owned by its own Windows user; a group account's keep the owner SDSYS gave them and are reached through the group.  The
+*           owner, 2 Dec: "I can't imagine that sdsys would own files that are created by a different account in their own directory."
+* END-HISTORY
+*
+* START-DESCRIPTION:
+*
+*   call !acct_owner(path, result)
+*
+*   PATH is any path inside an account's directory, or the directory itself.  The registered account whose directory is the
+*   nearest one holding PATH is found from the register.  When it is a USER account (its group is sdu_<user>) other than sdsys
+*   and shared, every entry of its directory, two levels down, that SDSYS's session still owns (its own user or Administrators)
+*   is given that account's Windows user as owner: kernel(K$ACCOUNT.OWNER), win32owner.c.  Nothing else is touched: a group
+*   account, sdsys, shared, a path in no account, or a file somebody else owns.
+*
+*   RESULT is 'OK' <FM> how many entries changed (0 when there was nothing to do), or 'ER' <FM> why.  Only the administrator's
+*   session (K$OS.SDSYS.USER: in sdsys, or LOGTOd elsewhere): anyone else is answered 'ER' and nothing is changed.
+*
+*   Called at the named points of B4: RUN.IN after its command (cproc), the master files page after an edit, a new record or a
+*   global change (tool_entries), CREATE.FILE by the administrator's session (createf), and when the administrator's session
+*   leaves an account it LOGTOd into (cproc int.logto) - which covers anything else it made there.
+*
+* END-DESCRIPTION
+*
+* START-CODE
+
+$internal
+subroutine acct_owner(path, result)
+$catalog !acct_owner
+
+$include syscom keys.h
+$include int$keys.h
+
+   result = 'OK' : @fm : 0
+* the administrator's session: in sdsys (the flag) or LOGTOd elsewhere (the flag is off there, but what it makes is made by SDSYS's process)
+   if not(kernel(K$OS.SDSYS.USER, -1)) then
+      result = 'ER' : @fm : 'only the administrator'
+      return
+   end
+
+   ao.path = path
+   if ao.path[1, 1] # '/' and ao.path[1, 1] # '\' and ao.path[2, 1] # ':' then ao.path = @path : @ds : ao.path   ;* a name in this account
+   win = downcase(kernel(K$WINPATH, ao.path))
+   if win = '' then
+      result = 'ER' : @fm : 'the path has no Windows form'
+      return
+   end
+
+   openpath @sdsys:@ds:'accounts' to ao.f else
+      result = 'ER' : @fm : 'the register cannot be opened'
+      return
+   end
+
+* the nearest registered directory holding the path (the longest that is a prefix of it at a separator)
+   best.id = '' ; best.rec = '' ; best.dir = '' ; best.len = 0
+   select ao.f to ao.list
+   loop
+      readnext ao.id from ao.list else exit
+      read ao.rec from ao.f, ao.id else continue
+      ao.dir = kernel(K$WINPATH, parse.pathname.tokens(ao.rec<ACC$PATH>))
+      if ao.dir = '' then continue
+      ao.low = downcase(ao.dir)
+      if ao.low[len(ao.low), 1] = '\' then ao.low = ao.low[1, len(ao.low) - 1]
+      ao.n = len(ao.low)
+      if ao.n <= best.len then continue
+      if win = ao.low or win[1, ao.n + 1] = ao.low : '\' then
+         best.id = downcase(ao.id) ; best.rec = ao.rec ; best.dir = ao.dir ; best.len = ao.n
+      end
+   repeat
+   close ao.f
+
+   if best.id = '' or best.id = 'sdsys' or best.id = 'shared' then return
+   ao.group = downcase(trim(best.rec<ACC$GROUP>))
+   if ao.group[1, 4] # 'sdu_' or len(ao.group) < 5 then return     ;* a group account (sdg_) keeps SDSYS's owner (B4)
+
+   result = kernel(K$ACCOUNT.OWNER, best.dir : @fm : ao.group[5, 9999])
+   if result<1> = 'ER' then
+      void kernel(K$AUDIT, 'account owner failed account=' : best.id : ' reason=' : result<2>)
+   end else if result<2> > 0 then
+      void kernel(K$AUDIT, 'account owner set account=' : best.id : ' entries=' : result<2>)
+   end
+   return
+end
+
+* END-CODE

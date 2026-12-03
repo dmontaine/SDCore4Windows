@@ -131,7 +131,9 @@ def checks(src, voc, helps):
        "file or the .out file beside it (thirteen opens: the list; the VOC, the dictionaries, the .out file and the program files in collect.account; the entry under the cursor in the VOC, in "
        "a dictionary and in a program file; the register and the account's VOC again in edit.record, for E and N; and D's .out file of a program, M6a); the other opens are SDSYS's own VOC (the pointer) and the file "
        "that pointer leads to, which is judged before the IDE is given it",
-       kinds == ["dict", "global", "prog", "register", "voc"] and len(opens) == 16 and txt.count("close ") >= 16      # G (3 Nov 26): the register and the VOC again in gc.account / gc.file, and the file gc.file judged (T25)
+       # G (3 Nov 26): the register and the VOC again in gc.account / gc.file, and the file gc.file judged (T25); 02 Dec 26 (RELEASE_1.1 422, B4): the register once
+       #   more in gc.audit, for the account's path that !acct_owner is given after a run changed something there
+       kinds == ["dict", "global", "prog", "register", "voc"] and len(opens) == 17 and txt.count("close ") >= 17
        and len(re.findall(r"^open 'voc' to svf else$", txt, re.M)) == 1 and len(re.findall(r"^open 'voc' to svf then$", txt, re.M)) == 2
        and len(re.findall(r"^open dfl, qn to tf else$", txt, re.M)) == 1, "%s %d" % (kinds, len(opens)))
     cap = "\n".join(s for n, s in section(lines, "collect.account:", "dclassify:"))
@@ -267,7 +269,8 @@ def checks(src, voc, helps):
        and 0 <= at("if not(in.ok) then") < at("if emode = 'debug' then\ngosub drop.pointer\ngosub debug.reached\nreturn\nend") < i_aud
        and "copt = ' debugging'\ngosub compile.in.account" in drr
        and 0 <= drr.find("if not(cok) then") < drr.find("void kernel(K$AUDIT, 'master debug account=") < drr.find("execute dbsent") < drr.find("gosub retake.page")
-       and "dbsent = 'run.in ' : ea : ' debug ' : efl : ' ' : eid" in drr and "execute sent\ngosub drop.pointer\ngosub retake.page" in ho
+       # 02 Dec 26 RELEASE_1.1 422 (spec B4): between the pointer's return and the page, what SDSYS wrote there becomes the account's (!acct_owner)
+       and "dbsent = 'run.in ' : ea : ' debug ' : efl : ' ' : eid" in drr and "execute sent\ngosub drop.pointer\ncall !acct_owner(ap.f, own.res)\ngosub retake.page" in ho
        and "c.opt = ' debugging'\ngosub do.compile\nif c.ok then" in imb and "execute 'run.in ' : in.acct : ' debug ' : in.file : ' ' : c.id trapping aborts" in imb
        and "execute 'debug" not in imb,
        "dg %d drr %d imb %d" % (len(dg), len(drr), len(imb)))

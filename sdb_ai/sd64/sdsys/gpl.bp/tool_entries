@@ -1654,6 +1654,7 @@ hand.over:
    call $tk_close(ctx)
    execute sent
    gosub drop.pointer
+   call !acct_owner(ap.f, own.res)    ;* 02 Dec 26 Windows port, RELEASE_1.1 422 (spec B4): a program SDSYS wrote there is the account's
    gosub retake.page
    msg = 'back from the editor: the list shows ' : (if kind = 1 then 'the VOC' else 'the dictionary') : ' as it is now'
    if kind = 3 then msg = 'back from the editor: the list shows the programs as they are now'
@@ -2046,6 +2047,13 @@ gc.pass:
 * One audit line for each account of a run, lower case, no data: what was changed, refused and failed
 gc.audit:
    void kernel(K$AUDIT, 'master global account=' : gan<gk> : ' kind=' : gkw : ' changed=' : gnc<gk> : ' refused=' : gnr<gk> : ' failed=' : gnf<gk>)
+* 02 Dec 26 Windows port - RELEASE_1.1 422 (spec B4): what the run wrote there (a program's source, its object) is that account's, not SDSYS's
+   if gnc<gk> > 0 then
+      openpath @sdsys:@ds:'accounts' to gcaf then
+         read gcar from gcaf, downcase(gan<gk>) then call !acct_owner(parse.pathname.tokens(gcar<1>), own.res)
+         close gcaf
+      end
+   end
    return
 
 * In: grs (change, done, same, refused, failed), grw (why), eid efl.  The account's counts.

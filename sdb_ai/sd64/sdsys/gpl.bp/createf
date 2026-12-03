@@ -446,6 +446,11 @@ $define default.split.load 80
       close dict.file
    end
 
+* 02 Dec 26 Windows port - RELEASE_1.1 422 (spec B4): a file the administrator's session made in a user account is that account's
+   if kernel(K$OS.SDSYS.USER, -1) then
+      call !acct_owner((if create.data then data.path else dict.path), own.res)
+   end
+
    @system.return.code = 0
 
    return

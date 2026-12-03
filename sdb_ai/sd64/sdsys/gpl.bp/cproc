@@ -2995,6 +2995,10 @@ int.logto:
          new.sentence = "ON.LOGTO"
          gosub proc.sentence
       end
+   end else
+* 02 Dec 26 Windows port - RELEASE_1.1 422 (spec B4): the administrator's session leaving an account it LOGTOd into - what it made there
+*   (a file, a program, an object) becomes that account's, not SDSYS's.
+      call !acct_owner(account.path, logto.own.res)
    end
 
    i = kernel(K$INVALIDATE.OBJECT, 0)   ;* 0400
@@ -3478,6 +3482,9 @@ int.runin:
 
    gosub revert.account
    void kernel(K$AUDIT, 'run.in end account=' : ri.acct)
+* 02 Dec 26 Windows port - RELEASE_1.1 422 (spec B4): what the command made in the account (an object in .out, a catalogue entry) is that
+*   account's, not SDSYS's - asked now, with the flag back (revert.account), for the account's whole directory, two levels down.
+   call !acct_owner(acc.rec, ri.own.res)
    return
 
 * 13 Nov 26 Windows port - RELEASE_1.1 253(b).  RI.DEBUG - run.in account debug file program, in a separate process.  In: ri.acct, ri.rest, ri.sentence and

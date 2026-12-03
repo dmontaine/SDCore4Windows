@@ -128,6 +128,7 @@
 #include "win32auditpipe.h" /* 13 Nov 26 Windows port - K_LOCK_TRACE's file (RELEASE_1.1 182); no Windows type */
 #include "win32runin.h"     /* 13 Nov 26 Windows port - K_RUNIN_CHILD, K_RUNIN_DEBUG (RELEASE_1.1 253(b)); no Windows type */
 #include "win32credown.h"   /* 21 Nov 26 Windows port - K_CRED_OWN (RELEASE_1.1 379); no Windows type */
+#include "win32owner.h"     /* 02 Dec 26 Windows port - K_ACCOUNT_OWNER (RELEASE_1.1 422); no Windows type */
 #include "win32localsdsys.h" /* 18 Nov 26 Windows port - K_SDSYS_LOCAL (RELEASE_1.1 339); no Windows type */
 #include "sd_ownaddr.h"      /* 18 Nov 26 Windows port - K_OWN_ADDR (RELEASE_1.1 344, Linux S.264) */
 
@@ -2073,6 +2074,42 @@ void op_kernel() {
        $internal program (LOGIN), "" to anything else. */
     case K_PHANTOM_ACCOUNT:
       k_put_c_string((process.program.flags & HDR_INTERNAL) ? phantom_parent_account : "", &result);
+      break;
+
+    /* 02 Dec 26 Windows port - RELEASE_1.1 422 (spec B4).  K_ACCOUNT_OWNER: "winpath" <FM> "user" - what SDSYS made in a USER account
+       becomes that account's Windows user's (win32owner.c: only entries still owned by this process's user or Administrators, two
+       levels at most, no link followed).  Only a $internal program (!ACCT_OWNER) in a session that holds the administrator flag or came
+       from SDSYS (sdsys_entered, or SDSYS at its desktop: the K_OS_SDSYS_USER test) - after a LOGTO the flag is off, but what the session
+       makes is still made by SDSYS's process.  Anything else is answered "ER" and nothing is changed.  Answers "OK" <FM> count, or
+       "ER" <FM> reason. */
+    case K_ACCOUNT_OWNER:
+      {
+        char arg[MAX_PATHNAME_LEN + 256];
+        char why[256];
+        char *fm;
+        int n;
+
+        why[0] = '\0';
+        if (!(process.program.flags & HDR_INTERNAL) || !(MY_ADMIN() || sdsys_entered || win32_sdsys_desktop_ok(why, sizeof(why)))) {
+          k_put_c_string("ER\xFE" "only the administrator, through ACCT_OWNER", &result);
+          break;
+        }
+        if ((k_get_c_string(descr, arg, sizeof(arg) - 1) < 1) || ((fm = strchr(arg, '\xFE')) == NULL)) {
+          k_put_c_string("ER\xFE" "the argument is path <FM> user", &result);
+          break;
+        }
+        *fm = '\0';
+        n = win32_account_owner(arg, fm + 1, why, sizeof(why));
+        if (n < 0) {
+          char msg[300];
+          snprintf(msg, sizeof(msg), "ER\xFE%s", why);
+          k_put_c_string(msg, &result);
+        } else {
+          char msg[32];
+          snprintf(msg, sizeof(msg), "OK\xFE%d", n);
+          k_put_c_string(msg, &result);
+        }
+      }
       break;
 
     /* 21 Nov 26 Windows port - RELEASE_1.1 379: see cred_own_key(). */

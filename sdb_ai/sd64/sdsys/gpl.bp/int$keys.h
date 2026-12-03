@@ -288,6 +288,7 @@
       $define K$RUNIN.DEBUG     85      ;* the SDSYS session's end of a run: 'O', 'P' (relay) or 'C' (end)
       $define K$CRED.OWN        86      ;* the session's OWN SD password via the SD service: 'query', 'verify', 'set' (RELEASE_1.1 379)
       $define K$PHANTOM.ACCOUNT 87      ;* a phantom's parent's account at its start, '' otherwise; $internal only (02 Dec 26, RELEASE_1.1 424)
+      $define K$ACCOUNT.OWNER   88      ;* winpath<FM>user: SDSYS-owned files there become the user's; 'OK'<FM>n | 'ER'<FM>why (RELEASE_1.1 422)
       * 13 Oct 26 dm (Linux 7ff476f) - The terminal's own size: kernel(K$WINSIZE, '') answers width, a field mark, height as the kernel last
       *   read them from the tty (start-up and every SIGWINCH), or null when it could not.  Must match gplsrc/keys.h.
       $define K$WINSIZE          92      ;* The terminal's size from the tty

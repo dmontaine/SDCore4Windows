@@ -623,6 +623,10 @@
    phantom, the account its parent stood in when it started it (op_phantom() writes the cell, kernel.c keeps it before LOGIN runs); "" for
    any other process, and "" to anything but a $internal program.  LOGIN enters that account.  GPL.BP/INT$KEYS.H carries the same number. */
 #define K_PHANTOM_ACCOUNT    87
+/* 02 Dec 26 Windows port - RELEASE_1.1 422 (spec draft 2/3, B4).  WINDOWS ONLY, in 58-89.  K_ACCOUNT_OWNER: "winpath" <FM> "user" gives what
+   SDSYS made under winpath (two levels, no link followed, only entries still owned by this process's user or Administrators) the Windows
+   owner user; "OK" <FM> count or "ER" <FM> reason.  Only a $internal program in a session holding the administrator flag (!ACCT_OWNER). */
+#define K_ACCOUNT_OWNER      88
 
 /* PTERM() function action keys */
 #define PT_BREAK              1
