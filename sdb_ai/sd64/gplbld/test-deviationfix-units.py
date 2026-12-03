@@ -34,6 +34,7 @@ FILES = {
     "pwsetup": os.path.join(SD64, "sdsys", "gpl.bp", "sdsys_pw_setup"),
     "iss": os.path.join(HERE, "sd.iss"),
     "check": os.path.join(HERE, "check-install.ps1"),
+    "acccopy": os.path.join(SD64, "sdsys", "gpl.bp", "acc_copy"),
 }
 
 
@@ -109,6 +110,11 @@ def rows(t):
     out.append(("S3", "check-install: two OpenSSH servers (System32 and Program Files) are both named, with the one the sshd service runs",
                 "'System32\\OpenSSH\\sshd.exe'" in blk and "'OpenSSH\\sshd.exe'" in blk and "if ($sshExes.Count -gt 1) {" in blk
                 and "Info ('The ssh server service runs '" in blk))
+    # 3 Dec 26 - RELEASE_1.1 421 (w1206 T2): copy.to.account's names - the account a plain word, the file and the program record ids in any case
+    ac = t["acccopy"]
+    out.append(("C1", "acc_copy: the target account is a plain word; the file and the program are record ids in either case (as run.in since 6e549956)",
+                "if w = tacc then gosub plain else gosub idword" in ac and "\nidword:\n" in ac
+                and "'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-$%#&+=,'" in ac))
     return [(r[0], r[1], r[2], r[3] if len(r) > 3 else "") for r in rows_fix(out)]
 
 
@@ -126,6 +132,7 @@ MUTANTS = [
      "        }\n        $null = $p\n    }\n    catch {\n        Write-Host ('ERROR: SD Core could not be started: ' + $_.Exception.Message)\n    }\n    Write-Host ''\n    if (-not (Test-SdCredentialSet -Path $sdsysCred))"),
     ("pwsetup", "the password is shown", "               display sysmsg(10093, 'SDSYS') ;* Password set for account %1\n", "               display pw1\n"),
     ("pwsetup", "the second entry is echoed", "      input pw2 HIDDEN\n", "      input pw2\n"),
+    ("acccopy", "an upper-case program name is refused again", "if w = tacc then gosub plain else gosub idword", "gosub plain"),
     ("check", "a stray port-22 rule is only information", "Problem ('Another firewall rule also lets computers reach ssh (port 22): '",
      "Info ('Another firewall rule also lets computers reach ssh (port 22): '"),
     ("check", "SD's own rule counts as stray", "(($null -eq $sdRule) -or ($_.Name -ne $sdRule.Name))", "($true)"),

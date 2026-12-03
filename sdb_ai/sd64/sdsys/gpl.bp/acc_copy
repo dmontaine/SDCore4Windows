@@ -3,6 +3,8 @@
 * Copyright (c) Donald Montaine
 *
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 421: the file and the program are record ids in any case (idword), as run.in takes them now; an
+*              upper-case program name was refused (verify-accountwork w1206, T2).  Linux's acc_copy has the same test (told by mail).
 * 02 Dec 26 Windows port - RELEASE_1.1 421, from Linux e1cddbb0 (S.320), carried: a path is absolute when it is a drive letter or either separator
 *              (abs.pat, as tool_entries); what was written is given to the target account by !acct_owner (Windows' B4, 294947b4),
 *              which walks the account's directory, in place of Linux's !acc_own.
@@ -145,8 +147,10 @@ $include int$keys.h
          gosub audit
          return
       end
+*     03 Dec 26 (RELEASE_1.1 421, w1206 T2): the account is a plain word; the file and the program are record ids in any case, as run.in
+*     takes them since 6e549956 / 43ec4fcc - a QM program's upper-case name was refused here ("a name with a character run.in is not given: ZT1").
       for each w in tacc : @fm : base : @fm : id
-         gosub plain
+         if w = tacc then gosub plain else gosub idword
          if not(wok) then
             why = 'a name with a character run.in is not given: ' : w[1, 40]
             gosub audit
@@ -348,6 +352,18 @@ plain:
    if wok then
       for ci = 2 to len(w)
          if not(index('abcdefghijklmnopqrstuvwxyz0123456789._-', w[ci, 1], 1)) then wok = 0
+      next ci
+   end
+   return
+
+* 03 Dec 26 (RELEASE_1.1 421): a record id as run.in takes it for a file or a program - letters of either case, digits and . _ - $ % # & + = ,
+*   (win32runin.h runin_id_word, Linux sd-elevate's set), a letter or digit first, up to 64.  Out: wok.
+idword:
+   wok = (w # '' and len(w) <= 64)
+   if wok then wok = (index('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', w[1, 1], 1) > 0)
+   if wok then
+      for ci = 2 to len(w)
+         if not(index('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-$%#&+=,', w[ci, 1], 1)) then wok = 0
       next ci
    end
    return

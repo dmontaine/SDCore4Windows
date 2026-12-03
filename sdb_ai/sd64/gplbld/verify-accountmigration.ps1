@@ -235,8 +235,11 @@ try {
     Step '3.4' 'From SDSYS: RUN BP SDIMPORT <account> <dump> CHECK, then ALL, for both dumps; then LOGTO and list what arrived'
     $sysDir = Join-Path $env:ProgramData 'SD\sdsys'
     $fo = Join-Path $acct 'zzfo.json'; $wo = Join-Path $acct 'zzwo.json'
-    $o34i = Invoke-SDSys @("RUN BP SDIMPORT $Prefix $fo CHECK", "RUN BP SDIMPORT $Prefix $fo ALL",
-                          "RUN BP SDIMPORT $Prefix $wo CHECK", "RUN BP SDIMPORT $Prefix $wo ALL")
+    # CHECK ALL, not CHECK: in a script the files or ALL are always given (README; sdimport:57) - am1208's bare CHECK asked, and the
+    # next three commands were read as file names, so nothing was imported.
+    $o34i = Invoke-SDSys @("RUN BP SDIMPORT $Prefix $fo CHECK ALL", "RUN BP SDIMPORT $Prefix $fo ALL",
+                          "RUN BP SDIMPORT $Prefix $wo CHECK ALL", "RUN BP SDIMPORT $Prefix $wo ALL")
+    Note 'sdimport asked nothing (no "Enter file(s) to be imported" in a script)' 0 (([regex]::Matches($o34i, 'Enter file\(s\) to be imported')).Count)
     Show 'the imports, from SDSYS' $o34i
     $o34l = Invoke-SDIn @('run bp zzamlst zzfh', 'run bp zzamlst dict zzfh', 'run bp zzamlst zzfd', 'run bp zzamlst zzfh.dic.invalid',
                           'run bp zzamlst zzwh', 'run bp zzamlst dict zzwh', 'run bp zzamlst zzwd', 'run bp zzamlst zzwh.dic.invalid',
