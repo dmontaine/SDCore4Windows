@@ -75,7 +75,7 @@ function Invoke-SDUser([string[]]$commands) {
 }
 
 $name = 'zzdp' + $Token
-$NAME = $name.ToUpper()
+$upName = $name.ToUpper()   # NOT $NAME: PowerShell names ignore case, so $NAME overwrote $name (w1210's first run, 3 Dec 26)
 $user = $env:USERNAME.ToLower()
 $reg = Join-Path $env:ProgramData ('SD\sdsys\accounts\' + $user)
 $userDir = ''
@@ -86,25 +86,25 @@ if (Test-Path -LiteralPath $reg) {
 $sysBp = Join-Path $env:ProgramData 'SD\sdsys\bp'
 $gcat = Join-Path $env:ProgramData 'SD\sdsys\gcat'
 Write-Host 'verify-delprogram (RELEASE_1.1 456, 457: P1-P5)'
-Write-Host "  program  : $NAME     user: $user     user's account: $(if ($userDir) { $userDir } else { '(not in the register)' })"
+Write-Host "  program  : $upName     user: $user     user's account: $(if ($userDir) { $userDir } else { '(not in the register)' })"
 Write-Host "  sd.exe   : $SdExe    SDSYS bp: $sysBp    gcat: $gcat"
 if (-not $userDir -or -not (Test-Path -LiteralPath (Join-Path $userDir 'bp'))) { Write-Host "verify-delprogram: VOID - $user has no account with a bp here"; exit 2 }
 if (Test-Path -LiteralPath (Join-Path $gcat $name)) { Write-Host "verify-delprogram: VOID - $name is already in gcat; use a fresh -Run"; exit 2 }
 
-$src = 'crt "' + $NAME + ' RAN"' + "`r`n"
+$src = 'crt "' + $upName + ' RAN"' + "`r`n"
 [IO.File]::WriteAllText((Join-Path $sysBp $name), $src, [Text.Encoding]::ASCII)
 [IO.File]::WriteAllText((Join-Path (Join-Path $userDir 'bp') $name), $src, [Text.Encoding]::ASCII)
 Write-Host "  wrote both sources: $(Test-Path -LiteralPath (Join-Path $sysBp $name)) $(Test-Path -LiteralPath (Join-Path (Join-Path $userDir 'bp') $name))"
 
 # P1
-$o1 = Invoke-SDSys @("BASIC BP $NAME", "CATALOG BP $NAME GLOBAL")
+$o1 = Invoke-SDSys @("BASIC BP $upName", "CATALOG BP $upName GLOBAL")
 Show 'P1 SDSYS: BASIC, CATALOG GLOBAL' $o1
 Note 'P1 SDSYS compiled it' 1 (Count-Of $o1 'Compiled 1 program(s) with no errors')
 Note "P1 SDSYS catalogued it globally (3030 '$name added to global catalog')" 1 (Count-Of $o1.ToLower() ($name + ' added to global catalog'))
 Note 'P1 gcat holds it' $true (Test-Path -LiteralPath (Join-Path $gcat $name))
 
 # P2
-$o2 = Invoke-SDUser @("BASIC BP $NAME", "DELETE BP $NAME")
+$o2 = Invoke-SDUser @("BASIC BP $upName", "DELETE BP $upName")
 Show 'P2 the user: BASIC, DELETE (refused)' $o2
 Note 'P2 the user compiled their own' 1 (Count-Of $o2 'Compiled 1 program(s) with no errors')
 Note 'P2 the delete is refused (13052)' 1 (Count-Of $o2.ToLower() ($name + ' is in the global catalog, so only the administrator can delete it; nothing was deleted'))
@@ -112,7 +112,7 @@ Note 'P2 nothing was deleted (no "1 record(s) deleted")' 0 (Count-Of $o2 '1 reco
 Note "P2 the user's source is still there" $true (Test-Path -LiteralPath (Join-Path (Join-Path $userDir 'bp') $name))
 
 # P3
-$o3 = Invoke-SDSys @("DELETE BP $NAME")
+$o3 = Invoke-SDSys @("DELETE BP $upName")
 Show 'P3 SDSYS: DELETE' $o3
 $sysOut = (Join-Path $env:ProgramData 'SD\sdsys\bp.out')
 Note "P3 its compiled program went (13051, a C:\ path)" 1 (Count-Of $o3.ToLower() ($name + ': its compiled program in ' + $sysOut.ToLower() + ' was deleted too'))
@@ -124,16 +124,16 @@ Note "P3 SDSYS's source is gone" $false (Test-Path -LiteralPath (Join-Path $sysB
 
 # P4
 $userOut = (Join-Path $userDir 'bp.out')
-$o4 = Invoke-SDUser @("DELETE BP $NAME", $NAME)
+$o4 = Invoke-SDUser @("DELETE BP $upName", $upName)
 Show 'P4 the user: DELETE, then run it' $o4
 Note "P4 the user's compiled program went (13051, a C:\ path)" 1 (Count-Of $o4.ToLower() ($name + ': its compiled program in ' + $userOut.ToLower() + ' was deleted too'))
 Note 'P4 1 record deleted' 1 (Count-Of $o4 '1 record(s) deleted')
 Note 'P4 not refused this time' 0 (Count-Of $o4 'only the administrator can delete it')
-Note 'P4 it no longer runs' 0 (Count-Of $o4 ($NAME + ' RAN'))
+Note 'P4 it no longer runs' 0 (Count-Of $o4 ($upName + ' RAN'))
 Note "P4 the user's source is gone" $false (Test-Path -LiteralPath (Join-Path (Join-Path $userDir 'bp') $name))
 
 # P5
-$alias = ($NAME + 'BP')
+$alias = ($upName + 'BP')
 $o5 = Invoke-SDUser @("COPY FROM VOC TO VOC BP,$alias", "DELETE.FILE $alias", "DELETE VOC $alias")
 Show 'P5 the user: a second VOC name for BP, DELETE.FILE it (refused), remove the name' $o5
 $made = (Count-Of $o5 '1 record(s) copied') -ge 1

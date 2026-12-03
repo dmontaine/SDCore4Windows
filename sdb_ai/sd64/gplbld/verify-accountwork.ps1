@@ -202,7 +202,10 @@ try {
         Write-Host "      Get-Acl: owner $own  protected $prot"
         Note "T2 $un is owned by the SDSYS account" $sdsysSid $own
         Note "T2 $un is protected (inheritance removed)" 'True' $prot
-        $ic = (& icacls.exe $up 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+        # icacls writes its refusal to stderr; under this script's Stop preference that stderr line is a TERMINATING error (w1210's
+        # first run ended here, exit 2, and T3-T6 never ran).  Continue for this one call only.
+        $eapKeep = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { $ic = (& icacls.exe $up 2>&1 | ForEach-Object { [string]$_ }) -join "`n" } finally { $ErrorActionPreference = $eapKeep }
         Write-Host ("      icacls: " + ($ic -replace "`n", ' | '))
         $refused = ($ic -match 'Access is denied\.') -and ($ic -match 'Successfully processed 0 files') -and ($ic -notmatch 'Successfully processed 1 files')
         Note "T2 $un : its grants are closed to this administrator (icacls: Access is denied, 0 processed)" $true $refused
