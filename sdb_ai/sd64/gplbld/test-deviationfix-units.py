@@ -33,6 +33,7 @@ FILES = {
     "finish": os.path.join(HERE, "finish-install.ps1"),
     "pwsetup": os.path.join(SD64, "sdsys", "gpl.bp", "sdsys_pw_setup"),
     "iss": os.path.join(HERE, "sd.iss"),
+    "check": os.path.join(HERE, "check-install.ps1"),
 }
 
 
@@ -95,6 +96,19 @@ def rows(t):
                 "and a failure is reported",
                 "if not DeleteFile(AddBackslash(DataPath) + 'sd-tls\\sdsys-api') then" in cb and "ConfFailed := True;" in cb
                 and "DelTree(AddBackslash(DataPath) + 'sd-tls'" not in cb))
+    # 3 Dec 26 - RELEASE_1.1 412: what an earlier ssh server left, reported by the installation check (read only)
+    ck = t["check"]
+    blk = ck[ck.find("if ($null -ne $sshSvc) {\n    try {\n        $dsh"):]
+    blk = blk[:blk.find("\nWrite-Host ''\nWrite-Host '============================='")]
+    out.append(("S1", "check-install: a DefaultShell under HKLM\\SOFTWARE\\OpenSSH is reported as information",
+                "Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\OpenSSH' -Name 'DefaultShell'" in blk and "Info ('The ssh server''s default shell is set to '" in blk))
+    out.append(("S2", "check-install: another enabled inbound ALLOW rule for TCP 22 beside SD's own is a PROBLEM, named; one that cannot be read is said",
+                "Where-Object { @($_.LocalPort) -contains '22' }" in blk and "$_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow'" in blk
+                and "($_.Name -ne $sdRule.Name)" in blk and "Problem ('Another firewall rule also lets computers reach ssh (port 22): '" in blk
+                and "Info 'Other firewall rules for port 22 could not be read.'" in blk))
+    out.append(("S3", "check-install: two OpenSSH servers (System32 and Program Files) are both named, with the one the sshd service runs",
+                "'System32\\OpenSSH\\sshd.exe'" in blk and "'OpenSSH\\sshd.exe'" in blk and "if ($sshExes.Count -gt 1) {" in blk
+                and "Info ('The ssh server service runs '" in blk))
     return [(r[0], r[1], r[2], r[3] if len(r) > 3 else "") for r in rows_fix(out)]
 
 
@@ -112,6 +126,11 @@ MUTANTS = [
      "        }\n        $null = $p\n    }\n    catch {\n        Write-Host ('ERROR: SD Core could not be started: ' + $_.Exception.Message)\n    }\n    Write-Host ''\n    if (-not (Test-SdCredentialSet -Path $sdsysCred))"),
     ("pwsetup", "the password is shown", "               display sysmsg(10093, 'SDSYS') ;* Password set for account %1\n", "               display pw1\n"),
     ("pwsetup", "the second entry is echoed", "      input pw2 HIDDEN\n", "      input pw2\n"),
+    ("check", "a stray port-22 rule is only information", "Problem ('Another firewall rule also lets computers reach ssh (port 22): '",
+     "Info ('Another firewall rule also lets computers reach ssh (port 22): '"),
+    ("check", "SD's own rule counts as stray", "(($null -eq $sdRule) -or ($_.Name -ne $sdRule.Name))", "($true)"),
+    ("check", "a blocked read is silent", "        Info 'Other firewall rules for port 22 could not be read.'\n", "\n"),
+    ("check", "the second server is not named", "    if ($sshExes.Count -gt 1) {", "    if ($sshExes.Count -gt 9) {"),
     ("iss", "a kept configuration loses the API setting", "DelTreeExceptOne(DataPath, 'sd.conf', 'sd-tls');", "DelTreeExceptOne(DataPath, 'sd.conf', '');"),
     ("iss", "a deleted database keeps the TLS identity", "      if not DelTreeExceptOne(AddBackslash(DataPath) + 'sd-tls', 'sdsys-api', '') then\n        DbFailed := True;\n", ""),
     ("iss", "a deleted configuration keeps the API setting", "      if not DeleteFile(AddBackslash(DataPath) + 'sd-tls\\sdsys-api') then\n", "      if False then\n"),

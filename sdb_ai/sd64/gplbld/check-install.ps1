@@ -671,6 +671,50 @@ if ($null -eq $sshSvc) {
     NotYet ('The ssh server is installed but is ' + $sshSvc.Status + '.')
 }
 
+# 03 Dec 26 - RELEASE_1.1 412 (owner, 30 Nov: "Yes, both before 2.0-1").  WHAT AN EARLIER SSH SERVER LEFT, read only.  Three things a
+# server installed or set up before SD can leave behind, which the install neither made nor removes:
+#   1. HKLM\SOFTWARE\OpenSSH DefaultShell - the shell sshd runs a ForceCommand through.  SD's own sign-in no longer depends on it
+#      (RELEASE_1.1 411), but every other ssh sign-in on this computer does; said as information.
+#   2. Another enabled inbound rule allowing TCP port 22 beside SD's own (ssh-firewall.ps1's rule): it lets more computers reach
+#      ssh than SD's setting says, so it is a PROBLEM.  Found on ACEVM 28-30 Nov: "sshd-lan" beside the MSI's rule.
+#   3. Two OpenSSH servers - the Windows capability's in System32 and the MSI's in Program Files (RELEASE_1.1 399): both named,
+#      and which one the sshd service runs.  Information: remote administration works the same with either (owner, 30 Nov).
+if ($null -ne $sshSvc) {
+    try {
+        $dsh = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\OpenSSH' -Name 'DefaultShell' -ErrorAction Stop).DefaultShell
+        if ("$dsh".Trim() -ne '') {
+            Info ('The ssh server''s default shell is set to ' + $dsh + ' (HKLM\SOFTWARE\OpenSSH DefaultShell).')
+            Info 'SD Core''s own ssh sign-in does not use it; other ssh sign-ins on this computer do.'
+        }
+    } catch { }
+    try {
+        $sdRule = Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue
+        if ($null -eq $sdRule) {
+            $sdRule = @(Get-NetFirewallRule -ErrorAction SilentlyContinue |
+                        Where-Object { $_.DisplayName -like 'OpenSSH SSH Server*' -and $_.Direction -eq 'Inbound' }) | Select-Object -First 1
+        }
+        $stray = @(Get-NetFirewallPortFilter -Protocol TCP -ErrorAction Stop | Where-Object { @($_.LocalPort) -contains '22' } |
+                   Get-NetFirewallRule -ErrorAction SilentlyContinue |
+                   Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and
+                                  (($null -eq $sdRule) -or ($_.Name -ne $sdRule.Name)) })
+        if ($stray.Count -gt 0) {
+            Problem ('Another firewall rule also lets computers reach ssh (port 22): ' + (($stray | ForEach-Object { $_.DisplayName }) -join ', ') + '.')
+            Info ('Who may reach ssh is decided by SD Core''s rule' + $(if ($sdRule) { ' "' + $sdRule.DisplayName + '"' } else { '' }) + '.')
+            Info 'To keep that true, disable or remove the other rule(s) in Windows Defender Firewall.'
+        }
+    } catch {
+        Info 'Other firewall rules for port 22 could not be read.'
+    }
+    $sshExes = @(@((Join-Path $env:SystemRoot 'System32\OpenSSH\sshd.exe'), (Join-Path $env:ProgramFiles 'OpenSSH\sshd.exe')) |
+                 Where-Object { Test-Path -LiteralPath $_ })
+    if ($sshExes.Count -gt 1) {
+        $svcImg = ''
+        try { $svcImg = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\sshd' -Name 'ImagePath' -ErrorAction Stop).ImagePath } catch { }
+        Info ('Two OpenSSH servers are installed: ' + ($sshExes -join ' and ') + '.')
+        if ("$svcImg".Trim() -ne '') { Info ('The ssh server service runs ' + ("$svcImg".Trim('"')) + '.') }
+    }
+}
+
 Write-Host ''
 Write-Host '============================='
 if ($script:problems -gt 0) {
