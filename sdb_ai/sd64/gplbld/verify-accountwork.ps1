@@ -20,8 +20,8 @@
 #       inherited from the account directory.
 #   T2  (3 Dec 26, B3) copy.to.account a bp zt1 g: copied and compiled in g; refused again without replace (15194); replaced with
 #       replace (15193); refused into sdsys.  After the replace, SDSYS's &entries.undo& and its .dic are the SDSYS account's
-#       and SYSTEM's only, owned by SDSYS, protected (RELEASE_1.1 435, 455), read from SDSYS's own session; and this script's
-#       own administrator token is REFUSED the ACL (the owner: "only sdsys ... not every administrator").
+#       and SYSTEM's only, owned by SDSYS, protected (RELEASE_1.1 435, 455): owner and protection read with Get-Acl, and icacls
+#       REFUSED to this administrator (the owner: "only sdsys ... not every administrator"; fixed 3 Dec 26 after w1209).
 #   T3  SDSYS LOGTOs into a: the program runs; BASIC and a VOC and a dictionary write are ALLOWED (a's gates).  Then into n:
 #       BASIC (12413) and a VOC write (12410) are REFUSED (n's gates) - the session is the entered account, not SDSYS.
 #   T5  ...then LOGTO SDSYS from there: back, the administrator again (MODIFY.ACCOUNT a voc-on answers 10080, not 2001; 3 Dec 26).
@@ -181,37 +181,31 @@ try {
     # 3 Dec 26 - RELEASE_1.1 435 (owner "Yes, lock them"; Fable's review: L7 classes the names, nothing read the ACL).  The replace above
     # kept the old record in SDSYS's &entries.undo&.  3 Dec 26 - RELEASE_1.1 455 (the owner: "only sdsys should be able to read those
     # files not every administrator"; SYSTEM stays, as root reads them on Linux): the SDSYS account's and SYSTEM's only, owned by SDSYS.
-    # This script's token is an administrator's, so it can no longer read that ACL: SDSYS's own session reads it (SH is PowerShell)
-    # and prints one ZZACL line per part; a missing line is a failure.  The administrator's own read must be REFUSED.
+    # 3 Dec 26 (w1209, cycle 20261203-114633): READ AS THIS ELEVATED ADMINISTRATOR, NOT THROUGH SDSYS'S SH.  SDSYS's seat answered SH with
+    #   "Error 2 executing operating system command", and the old match then took the ECHOED command's 'ZZACL ... OWNER=' + ... as the
+    #   value.  Measured instead: an elevated administrator's Get-Acl still returns the OWNER and the protection flag (Windows lets an
+    #   administrator see them), while icacls, which lists the grants, is refused.  So: the owner must be the SDSYS account and the parts
+    #   protected (Get-Acl); and the grants must be closed to this administrator - icacls's own refusal wording ("Access is denied." and
+    #   "Successfully processed 0 files"), with "Successfully processed 1 files" a disqualifier.  The grants themselves (SDSYS and SYSTEM)
+    #   cannot be listed from outside; $tk_lockundo reads them back before it lets a record in, and the replace above went through.
     $sdsysSid = ''
     try { $sdsysSid = (New-Object Security.Principal.NTAccount($env:COMPUTERNAME, 'SDSYS')).Translate([Security.Principal.SecurityIdentifier]).Value } catch { $sdsysSid = '' }
     Write-Host "    SDSYS account SID: $(if ($sdsysSid) { $sdsysSid } else { '(not found)' })"
+    Write-Host "    reading as: $([Security.Principal.WindowsIdentity]::GetCurrent().Name)"
     Note 'T2 the SDSYS Windows account resolves to a SID (else nothing below can be compared)' $true ($sdsysSid -match '^S-1-5-21-')
-    $wantSids = (@('S-1-5-18', $sdsysSid) | Sort-Object) -join ','
-    $aclCmds = @()
-    foreach ($un in @('&entries.undo&', '&entries.undo&.dic')) {
-        $up = Join-Path $env:ProgramData ('SD\sdsys\' + $un)
-        # Three short lines, not one long one: the seat's screen could wrap a long line and break the match.
-        $aclCmds += ("SH `$a = Get-Acl -LiteralPath '" + $up + "'; 'ZZACL " + $un + " OWNER=' + `$a.GetOwner([Security.Principal.SecurityIdentifier]).Value; 'ZZACL " + $un + " PROT=' + `$a.AreAccessRulesProtected; 'ZZACL " + $un + " SIDS=' + ((@(`$a.GetAccessRules(`$true, `$true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { `$_.IdentityReference.Value }) | Sort-Object -Unique) -join ',')")
-    }
-    $oacl = Invoke-SDSys $aclCmds
-    Show 'SDSYS reads the two undo ACLs (T2, RELEASE_1.1 455)' $oacl
     foreach ($un in @('&entries.undo&', '&entries.undo&.dic')) {
         $up = Join-Path $env:ProgramData ('SD\sdsys\' + $un)
         Write-Host "    $up"
-        $mo = [regex]::Match($oacl, 'ZZACL ' + [regex]::Escape($un) + ' OWNER=(\S*)')
-        $mp = [regex]::Match($oacl, 'ZZACL ' + [regex]::Escape($un) + ' PROT=(\S*)')
-        $ms = [regex]::Match($oacl, 'ZZACL ' + [regex]::Escape($un) + ' SIDS=(\S*)')
-        Note "T2 $un : SDSYS's session read its ACL (three ZZACL lines)" $true ($mo.Success -and $mp.Success -and $ms.Success)
-        if ($mo.Success -and $mp.Success -and $ms.Success) {
-            Note "T2 $un is owned by the SDSYS account" $sdsysSid $mo.Groups[1].Value
-            Note "T2 $un is protected (inheritance removed)" 'True' $mp.Groups[1].Value
-            Note "T2 $un grants the SDSYS account and SYSTEM only" $wantSids $ms.Groups[1].Value
-        }
-        $refused = $false; $why = ''
-        try { $null = Get-Acl -LiteralPath $up -ErrorAction Stop; $why = 'read' } catch { $refused = ($_.Exception -is [UnauthorizedAccessException]) -or ($_.Exception.Message -match 'denied'); $why = $_.Exception.Message.Trim() }
-        Write-Host "      this script's own Get-Acl ($([Security.Principal.WindowsIdentity]::GetCurrent().Name)): $why"
-        Note "T2 $un : an administrator who is not SDSYS is refused its ACL" $true $refused
+        $own = ''; $prot = ''
+        try { $a = Get-Acl -LiteralPath $up -ErrorAction Stop; $own = $a.GetOwner([Security.Principal.SecurityIdentifier]).Value; $prot = [string]$a.AreAccessRulesProtected }
+        catch { $own = 'unreadable: ' + $_.Exception.Message.Trim() }
+        Write-Host "      Get-Acl: owner $own  protected $prot"
+        Note "T2 $un is owned by the SDSYS account" $sdsysSid $own
+        Note "T2 $un is protected (inheritance removed)" 'True' $prot
+        $ic = (& icacls.exe $up 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+        Write-Host ("      icacls: " + ($ic -replace "`n", ' | '))
+        $refused = ($ic -match 'Access is denied\.') -and ($ic -match 'Successfully processed 0 files') -and ($ic -notmatch 'Successfully processed 1 files')
+        Note "T2 $un : its grants are closed to this administrator (icacls: Access is denied, 0 processed)" $true $refused
     }
 
     Step 'T3' 'SDSYS LOGTO a (gates on): run, BASIC, a VOC write, a dictionary write; then LOGTO n (no gate): BASIC and a VOC write refused'

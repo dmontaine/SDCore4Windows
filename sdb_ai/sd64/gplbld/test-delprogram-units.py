@@ -80,7 +80,8 @@ def checks(s):
        and "is.admin = kernel(K$ADMINISTRATOR, -1)" in setup)
     ck("D3 prog.clean only after the source went: object (13051), local entries naming it (3040), private (3042), global only for the administrator (3038), unload.object",
        "if rec.gone and prog.file then gosub prog.clean" in drec and "rec.gone = @false" in drec and drec.find("delete file, record.name") < drec.find("gosub prog.clean")
-       and "display sysmsg(13051, record.name, obj.path)" in clean and "if loc.objs<li> = ob.low then" in clean and "display sysmsg(3040, loc.ids<li>)" in clean
+       and "display sysmsg(13051, record.name, ob.show)" in clean and "ob.show = kernel(K$WINPATH, obj.path)" in clean   # the Windows form (cycle 20261203-114633 showed /cygdrive)
+       and "if loc.objs<li> = ob.low then" in clean and "display sysmsg(3040, loc.ids<li>)" in clean
        and "display sysmsg(3042, cn)" in clean and "if gcat.open and is.admin then" in clean and "display sysmsg(3038, cn)" in clean
        and "if cat.gone then unload.object" in clean)
     ck("D4 DELETE ... ALL on a program file goes through delete.record",
@@ -95,7 +96,8 @@ MUTANTS = [
     ("a .out file's records count as programs", "delete", "   if pf.low[4] = '.out' then return", "   null"),
     ("a user may delete a globally catalogued program", "delete", "   if gcat.open and not(is.admin) then", "   if 0 then"),
     ("the check comes after the delete", "delete", "            gosub prog.check\n", ""),
-    ("the object is not deleted", "delete", "         display sysmsg(13051, record.name, obj.path) ;* xx: its compiled program in xx was deleted too\n", ""),
+    ("the object is not deleted", "delete", "         display sysmsg(13051, record.name, ob.show) ;* xx: its compiled program in xx was deleted too\n", ""),
+    ("13051 shows the internal path again", "delete", "         ob.show = kernel(K$WINPATH, obj.path)", "         ob.show = obj.path"),
     ("a local entry is matched by anything", "delete", "         if loc.objs<li> = ob.low then", "         if 1 then"),
     ("a user's delete removes the global entry", "delete", "   if gcat.open and is.admin then", "   if gcat.open then"),
     ("a failed delete still cleans", "delete", "         if rec.gone and prog.file then gosub prog.clean", "         if prog.file then gosub prog.clean"),

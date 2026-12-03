@@ -327,7 +327,9 @@ prog.clean:
    if obj.open then
       readv ox from obj.f, cn, 0 then
          delete obj.f, cn
-         display sysmsg(13051, record.name, obj.path) ;* xx: its compiled program in xx was deleted too
+         ob.show = kernel(K$WINPATH, obj.path)          ;* 03 Dec 26 - RELEASE_1.1 456: C:\..., not /cygdrive/c/... (seen on cycle 20261203-114633)
+         if ob.show = '' then ob.show = obj.path
+         display sysmsg(13051, record.name, ob.show) ;* xx: its compiled program in xx was deleted too
       end
       ob.low = downcase(change(obj.path, '/', '\')) : '\' : cn
       nl = dcount(loc.ids, @fm)
