@@ -6,7 +6,7 @@
     product it is from the installer script beside it (sd.iss: SD Core for Windows; sd-solo.iss: SD Core Solo for Windows).
 
         powershell -ExecutionPolicy Bypass -File <repo>\sdb_ai\sd64\gplbld\mkrelease.ps1 -Version WC2.0-0
-                   [-Installer FILE] [-SourceZip FILE] [-DocsRepo DIR] [-Readme FILE] [-Books DIR] [-Clients DIR]
+                   [-Installer FILE] [-SourceZip FILE] [-DocsRepo DIR] [-Readme FILE] [-Books DIR] [-Clients DIR] [-Utilities DIR]
                    [-SshServer DIR] [-Python DIR] [-ConfSample FILE] [-Label rc1] [-AllowDev] [-Force]
                    [-StagingDir DIR] [-ZipDir DIR]
 
@@ -21,6 +21,11 @@
                  stage-clients.ps1's output (the clean-room set) and nowhere else: its COMMIT.txt must say so, and a folder
                  holding a qmclilib / qmclient file is refused.  P:\SDCoreProject\sdcore-mail\transfer\clients is NOT a source (its
                  Windows64 was the GPL-built library, Linux mail 2026-11-22T1010).
+    -Utilities   a folder holding exactly transfer_utility\ (the SD Core Transfer Utility's builds for both platforms) and
+                 account_migration\ (sdexport, sdimport and their README, from dmontaine/AccountMigration), copied to utilities\.  Each
+                 must hold a COMMIT.txt whose sha256 lines name every other file in it, and match them, as a client folder does: what
+                 ships is the committed build or the committed scripts, never a working tree (owner, 2 Dec 2026: "there should be a
+                 new directory utilities").
     -SshServer   a folder with OpenSSH-Win64-*.msi, copied to ssh-server\ (the installer installs from it when the box is ticked)
     -Python      a folder with python-*-amd64.exe, copied to python\ (the installer offers to run it)
     -ConfSample  Solo only: sd-solo-setup.conf.sample, beside the installer
@@ -38,7 +43,7 @@
                                                           2026-11-13T0930, choice (a), so 00a-copyright-and-licence.pdf, which is in
                                                           every book, cannot collide; DOCS.INSTALL takes ^[a-z0-9][a-z0-9._-]{0,79}$
       SHA256SUMS.txt                                      one line for every other file in the package
-      README.txt, documentation\, clients\, ssh-server\, python\, the Solo conf sample   only when given
+      README.txt, documentation\, clients\, utilities\, ssh-server\, python\, the Solo conf sample   only when given
 
     THEN IT UNPACKS THE ZIP INTO A SCRATCH FOLDER AND CHECKS IT: every file of the staging folder is in the zip with the same SHA-256
     and nothing else is; SHA256SUMS.txt holds for the unpacked tree; the installer's and the source zip's hashes are the ones staged.
@@ -52,6 +57,8 @@
     mkdoc.py, mkfooterpdf.py, mkbookpdf.ps1), writing the README, an install from the zip, the merge to main, the tag, the push.
 
     13 Nov 26 - written for RELEASE_1.1 268 (and 234: the clients folder with the other platform's libraries and the bindings).
+    02 Dec 26 - RELEASE_1.1 427 (owner, 2 Dec 2026): -Utilities, a utilities\ folder with transfer_utility\ and account_migration\, each
+                held to its COMMIT.txt as a client folder is.
     21 Nov 26 - RELEASE_1.1 383 (owner: "pull the 32 bit dlls from the release"): a Windows32 client folder is refused, so the
                 32-bit QM set (kept in the private store) cannot reach a package by being left in the folder given.
 #>
@@ -65,6 +72,7 @@ param(
     [string] $Readme = '',
     [string] $Books = '',
     [string] $Clients = '',
+    [string] $Utilities = '',
     [string] $SshServer = '',
     [string] $Python = '',
     [string] $ConfSample = '',
@@ -249,6 +257,33 @@ if ($Clients) {
         $clientDirs += $s
     }
 }
+# Utilities (RELEASE_1.1 427): exactly transfer_utility\ and account_migration\, each held to its COMMIT.txt as a client folder is
+$utilDirs = @()
+if ($Utilities) {
+    if (-not (Test-Path -LiteralPath $Utilities -PathType Container)) { Die "no utilities folder $Utilities" }
+    $usubs = @(Get-ChildItem -LiteralPath $Utilities -Directory)
+    $unames = @($usubs | ForEach-Object Name | Sort-Object)
+    if (($unames -join ',') -ne 'account_migration,transfer_utility') {
+        Die "the utilities folder $Utilities must hold exactly account_migration and transfer_utility (it holds: $($unames -join ', '))"
+    }
+    if (@(Get-ChildItem -LiteralPath $Utilities -File).Count) { Die "the utilities folder $Utilities holds a file beside its two folders" }
+    foreach ($s in $usubs) {
+        $ct = Join-Path $s.FullName 'COMMIT.txt'
+        if (-not (Test-Path -LiteralPath $ct)) { Die "$($s.FullName) has no COMMIT.txt" }
+        if (@(Get-ChildItem -LiteralPath $s.FullName -Directory).Count) { Die "$($s.FullName) holds a folder; a utility folder holds files only" }
+        $listed = @{}
+        foreach ($l in (Get-Content -LiteralPath $ct)) { if ($l -match '^([0-9a-f]{64})\s+(\S+)\s*$') { $listed[($Matches[2] -replace '^\./', '')] = $Matches[1] } }
+        $files = @(Get-ChildItem -LiteralPath $s.FullName -File | Where-Object { $_.Name -ne 'COMMIT.txt' })
+        if ($files.Count -eq 0) { Die "$($s.FullName) holds no file" }
+        foreach ($f in $files) {
+            if (-not $listed.ContainsKey($f.Name)) { Die "$($s.Name)\$($f.Name) is not in its COMMIT.txt" }
+            if ((Hash $f.FullName) -ne $listed[$f.Name]) { Die "$($s.Name)\$($f.Name) does not match the sha256 in its COMMIT.txt" }
+        }
+        foreach ($k in $listed.Keys) { if (-not (Test-Path -LiteralPath (Join-Path $s.FullName $k))) { Die "$($s.Name)\COMMIT.txt names $k, which is not there" } }
+        Say ("utilities\{0}: {1} file(s) match COMMIT.txt" -f $s.Name, $files.Count)
+        $utilDirs += $s
+    }
+}
 if ($Books) {
     $bookFiles = @(Get-ChildItem -LiteralPath $Books -Filter ($bookPre + $Version + '-*.pdf') -File -ErrorAction SilentlyContinue)
     if ($bookFiles.Count -eq 0) { Die "no $bookPre$Version-*.pdf in $Books" }
@@ -275,6 +310,10 @@ if ($Readme) { Copy-Item -LiteralPath $Readme -Destination (Join-Path $stage 'RE
 if ($ConfSample) { Copy-Item -LiteralPath $ConfSample -Destination $stage }
 foreach ($s in $clientDirs) {
     $to = Join-Path $stage ('clients\' + $s.Name); $null = New-Item -ItemType Directory -Path $to -Force
+    Get-ChildItem -LiteralPath $s.FullName -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $to }
+}
+foreach ($s in $utilDirs) {
+    $to = Join-Path $stage ('utilities\' + $s.Name); $null = New-Item -ItemType Directory -Path $to -Force
     Get-ChildItem -LiteralPath $s.FullName -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $to }
 }
 if ($Books) { $to = Join-Path $stage 'documentation'; $null = New-Item -ItemType Directory -Path $to; foreach ($b in $bookFiles) { Copy-Item -LiteralPath $b.FullName -Destination $to } }
@@ -342,6 +381,7 @@ Say ("  {0} files ({1} chapter PDFs), built from {2} ({3}){4}" -f $got.Count, $n
 if (-not $Readme) { Say '  NOT INCLUDED: README.txt (-Readme FILE; the owner reads it before anything is distributed)' }
 if (-not $Books) { Say '  NOT INCLUDED: documentation\ (-Books DIR; the whole-book PDFs, mkbook.py and mkbookpdf.ps1 in the docs repository)' }
 if (-not $Clients) { Say '  NOT INCLUDED: clients\ (-Clients DIR; Windows64 from stage-clients.ps1 -To <dir>, never transfer\clients)' }
+if (-not $Utilities) { Say '  NOT INCLUDED: utilities\ (-Utilities DIR: transfer_utility\ and account_migration\, each with its COMMIT.txt)' }
 if (-not $SshServer) { Say '  NOT INCLUDED: ssh-server\ (-SshServer DIR)' }
 if (-not $Python) { Say '  NOT INCLUDED: python\ (-Python DIR)' }
 if ($product -eq 'Solo' -and -not $ConfSample) { Say '  NOT INCLUDED: sd-solo-setup.conf.sample (-ConfSample FILE)' }
