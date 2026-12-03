@@ -19,6 +19,8 @@
  *           with SDSYS (or Administrators) as its Windows owner.  Access is already right - the account directory's inheritable entry
  *           gives the account's group Modify (create_account) - so only the owner is changed, and only where it is still SDSYS's.
  *           Linux does the same with a chown through its root helper.
+ * 03 Dec 26 Windows port - the walk uses the wide calls (RELEASE_1.1 426, am1209 T8): the ANSI ones turned MSYS2's U+F0xx names for
+ *           q?x, a|b and hi<c8> into '?', and the walk stopped at error 123, giving the import's files to nobody.
  * END-HISTORY
  *
  * START-DESCRIPTION:
@@ -41,10 +43,12 @@
 #include <sddl.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 #include "win32owner.h"
 
 #define OWNER_DEPTH 2
+#define OWNER_PATHMAX 1024 /* wide characters; an account path plus two levels */
 
 static void owner_why(char *why, size_t whylen, const char *what, DWORD err) {
   if ((why != NULL) && (whylen > 0))
@@ -58,18 +62,18 @@ static int owner_is_ours(PSID owner, PSID self, PSID admins) {
   return ((self != NULL) && EqualSid(owner, self)) || ((admins != NULL) && EqualSid(owner, admins));
 }
 
-static int owner_one(const char *path, PSID target, PSID self, PSID admins, int *changed, char *why, size_t whylen) {
+static int owner_one(const wchar_t *path, PSID target, PSID self, PSID admins, int *changed, char *why, size_t whylen) {
   PSID owner = NULL;
   PSECURITY_DESCRIPTOR sd = NULL;
   DWORD rc;
 
-  rc = GetNamedSecurityInfoA(path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL, &sd);
+  rc = GetNamedSecurityInfoW(path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, NULL, NULL, NULL, &sd);
   if (rc != ERROR_SUCCESS) {
     owner_why(why, whylen, "the owner could not be read", rc);
     return -1;
   }
   if (owner_is_ours(owner, self, admins) && !EqualSid(owner, target)) {
-    rc = SetNamedSecurityInfoA((LPSTR)path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, target, NULL, NULL, NULL);
+    rc = SetNamedSecurityInfoW((LPWSTR)path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, target, NULL, NULL, NULL);
     if (rc != ERROR_SUCCESS) {
       LocalFree(sd);
       owner_why(why, whylen, "the owner could not be set", rc);
@@ -81,11 +85,13 @@ static int owner_one(const char *path, PSID target, PSID self, PSID admins, int 
   return 0;
 }
 
-static int owner_walk(const char *path, int depth, PSID target, PSID self, PSID admins, int *changed, char *why, size_t whylen) {
-  DWORD attr = GetFileAttributesA(path);
-  char pattern[MAX_PATH + 4];
-  char sub[MAX_PATH + 1];
-  WIN32_FIND_DATAA fd;
+/* Wide throughout (03 Dec 26): a record id with a character Windows reserves (q?x, a|b, a byte above 127) is a file MSYS2 names
+ * with U+F000 + byte; the ANSI calls return that character as '?', and the path built from it is refused with error 123. */
+static int owner_walk(const wchar_t *path, int depth, PSID target, PSID self, PSID admins, int *changed, char *why, size_t whylen) {
+  DWORD attr = GetFileAttributesW(path);
+  wchar_t pattern[OWNER_PATHMAX + 4];
+  wchar_t sub[OWNER_PATHMAX + 1];
+  WIN32_FIND_DATAW fd;
   HANDLE h;
 
   if (attr == INVALID_FILE_ATTRIBUTES) {
@@ -98,21 +104,26 @@ static int owner_walk(const char *path, int depth, PSID target, PSID self, PSID 
     return -1;
   if (!(attr & FILE_ATTRIBUTE_DIRECTORY) || (depth >= OWNER_DEPTH))
     return 0;
-  if (snprintf(pattern, sizeof(pattern), "%s\\*", path) >= (int)sizeof(pattern))
+  if (wcslen(path) + 2 > OWNER_PATHMAX)
     return 0;
-  h = FindFirstFileA(pattern, &fd);
+  wcscpy(pattern, path);
+  wcscat(pattern, L"\\*");
+  h = FindFirstFileW(pattern, &fd);
   if (h == INVALID_HANDLE_VALUE)
     return 0;
   do {
-    if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, ".."))
+    if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L".."))
       continue;
-    if (snprintf(sub, sizeof(sub), "%s\\%s", path, fd.cFileName) >= (int)sizeof(sub))
+    if (wcslen(path) + 1 + wcslen(fd.cFileName) > OWNER_PATHMAX)
       continue;
+    wcscpy(sub, path);
+    wcscat(sub, L"\\");
+    wcscat(sub, fd.cFileName);
     if (owner_walk(sub, depth + 1, target, self, admins, changed, why, whylen) != 0) {
       FindClose(h);
       return -1;
     }
-  } while (FindNextFileA(h, &fd));
+  } while (FindNextFileW(h, &fd));
   FindClose(h);
   return 0;
 }
@@ -176,7 +187,13 @@ int win32_account_owner(const char *winpath, const char *user, char *why, size_t
     owner_why(why, whylen, "SeRestorePrivilege could not be enabled (not an elevated administrator)", GetLastError());
     return -1;
   }
-  rc = owner_walk(winpath, 0, (PSID)target, self, (PSID)admins, &changed, why, whylen);
+  {
+    wchar_t wpath[OWNER_PATHMAX + 1];
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, winpath, -1, wpath, OWNER_PATHMAX + 1) == 0)
+      MultiByteToWideChar(CP_ACP, 0, winpath, -1, wpath, OWNER_PATHMAX + 1);
+    wpath[OWNER_PATHMAX] = L'\0';
+    rc = owner_walk(wpath, 0, (PSID)target, self, (PSID)admins, &changed, why, whylen);
+  }
   if (oldlen > 0) {
     HANDLE t2;
     if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &t2)) {
