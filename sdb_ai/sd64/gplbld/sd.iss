@@ -2512,6 +2512,28 @@ begin
   Result := RegKeyExists(HKEY_LOCAL_MACHINE, 'SYSTEM\CurrentControlSet\Services\sshd');
 end;
 
+{ 03 Dec 26 - RELEASE_1.1 439: A MARKER THAT THIS INSTALLER PUT THE OpenSSH SERVER HERE - HKLM64 SOFTWARE\SD, SshInstalledBySd = 1.
+  ssh-firewall.ps1 reads it to decide whether it may bind sshd to loopback: SD reconfigures only a server it installed (5.9), and
+  SshWasAbsent is sampled per run, so a later run of this installer, or remote.ssh, cannot tell otherwise.  Written only when the
+  server was absent as we arrived, the box asked for one, this is not a true upgrade (the install-ssh.ps1 [Run] entries' own Check)
+  and sshd.exe is there now - at ssPostInstall, which is after the [Run] section.  NEVER written for a server that was already here,
+  and never cleared by an install: a reinstall over the server SD put here finds it present and leaves the earlier marker standing.
+  NOT REMOVED AT UNINSTALL: SD's uninstaller never removes the OpenSSH server (the capability stays; see CurUninstallStepChanged), so
+  the server the marker describes is still the one SD installed.  HKLM64, writable by an administrator only, as ApiNoteKey. }
+procedure NoteSshInstalledBySd;
+begin
+  if SshWasAbsent and SshServerWanted and (not TrueUpgrade) and SshdInstalled then
+  begin
+    if RegWriteStringValue(HKLM64, 'SOFTWARE\SD', 'SshInstalledBySd', '1') then
+      Log('SD: OpenSSH Server installed by this installer; SshInstalledBySd=1 written.')
+    else
+      Log('SD: OpenSSH Server installed by this installer; SshInstalledBySd could NOT be written.');
+  end
+  else
+    Log('SD: SshInstalledBySd not written (server already here=' + IntToStr(Ord(not SshWasAbsent)) + ', box=' +
+        IntToStr(Ord(SshServerWanted)) + ', true upgrade=' + IntToStr(Ord(TrueUpgrade)) + ', sshd.exe now=' + IntToStr(Ord(SshdInstalled)) + ').');
+end;
+
 (* THERE IS NO "Before you install" PAGE, AND NO MODE PAGE.  Two removals, kept
    as one gravestone because a reader arriving here looks for both.
 
@@ -3111,6 +3133,56 @@ end;
 procedure ApiNoteClear;
 begin
   RegDeleteValue(HKLM64, ApiNoteKey, 'ApiAccess');
+  RegDeleteValue(HKLM64, ApiNoteKey, 'ApiProfiles');   { 03 Dec 26 - RELEASE_1.1 445: the network types go with the note, always }
+end;
+
+{ 03 Dec 26 - RELEASE_1.1 445 (owner, 3 Dec 2026: the administrator may narrow SD's rule with Windows Firewall and SD keeps that
+  choice through upgrade, reinstall, reload and repair; agreed with Linux, its S.333).  THE NOTE ALSO RECORDS THE NETWORK TYPES the
+  rule had (ApiProfiles, api-firewall.ps1 -ProfileFile's canonical answer), and the reload puts back exactly those.  Valid is 'Any' or
+  a comma list of Domain, Private and Public, exact case, no spaces - which is also what keeps the value fit to go on a command line.
+  Anything else reads as no value, and the reload is then plain -Open (every type), as before 445. }
+function ApiProfilesValid(S: String): Boolean;
+var
+  Rest, W: String;
+  P: Integer;
+begin
+  Result := False;
+  if S = '' then
+    Exit;
+  if S = 'Any' then
+  begin
+    Result := True;
+    Exit;
+  end;
+  Rest := S;
+  while Rest <> '' do
+  begin
+    P := Pos(',', Rest);
+    if P = 0 then
+    begin
+      W := Rest;
+      Rest := '';
+    end
+    else
+    begin
+      W := Copy(Rest, 1, P - 1);
+      Rest := Copy(Rest, P + 1, Length(Rest));
+      if Rest = '' then
+        Exit;   { a trailing comma }
+    end;
+    if (W <> 'Domain') and (W <> 'Private') and (W <> 'Public') then
+      Exit;
+  end;
+  Result := True;
+end;
+
+function ApiNoteProfiles: String;
+var
+  V: String;
+begin
+  Result := '';
+  if RegQueryStringValue(HKLM64, ApiNoteKey, 'ApiProfiles', V) and ApiProfilesValid(V) then
+    Result := V;
 end;
 
 { 21 Nov 26 - RELEASE_1.1 369(a), 368: WHAT AN UNINSTALL THAT KEEPS THE DATABASE TOOK AWAY AND A REINSTALL CANNOT PUT BACK, SAID AT THE END.
@@ -3364,23 +3436,36 @@ end;
 function KeepApiFirewallOpen: String;
 var
   Code: Integer;
-  Ps, Args: String;
+  Ps, Args, ProfArg, ProfNote: String;
 begin
   Result := '';
   Ps := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
   Args := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
           ExpandConstant('{app}\api-firewall.ps1') + '" -Open';
+  { 03 Dec 26 - RELEASE_1.1 445: on exactly the network types the rule had when the uninstall noted it (ApiNoteProfiles); no valid
+    note of them is every type, as before. }
+  ProfArg := '';
+  if ApiNoteProfiles <> '' then
+    ProfArg := ' -Profiles ' + ApiNoteProfiles;
+  Args := Args + ProfArg;
+  Log('SD: putting back the kept API rule: api-firewall.ps1 -Open' + ProfArg);
   if not Exec(Ps, Args, '', SW_HIDE, ewWaitUntilTerminated, Code) then
   begin
     Result := 'Putting back the rule that let other computers reach the SD Core API FAILED: the script did not run.' + #13#10#13#10;
     Exit;
   end;
   if Code = 0 then
-    Result := 'Other computers on your network can still reach the SD Core API (port 4247), as before the uninstall.' + #13#10#13#10
+  begin
+    Result := 'Other computers can still reach the SD Core API (port 4247), as before the uninstall.' + #13#10#13#10;
+    { 03 Dec 26 - RELEASE_1.1 445 (Fable's review, finding 5): the uninstall could not read the types, so this opened every type. }
+    if RegQueryStringValue(HKLM64, ApiNoteKey, 'ApiProfiles', ProfNote) and (ProfNote = 'unknown') then
+      Result := Result + 'The types of network it was open on before could not be read, so it is open on every type of network. ' +
+                'To close it on some, use Windows Defender Firewall.' + #13#10#13#10;
+  end
   else
     Result := 'Putting back the rule that let other computers reach the SD Core API FAILED. Run from an ELEVATED ' +
               'PowerShell prompt to see why:' + #13#10#13#10 +
-              '    powershell -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}') + '\api-firewall.ps1" -Open' + #13#10#13#10;
+              '    powershell -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}') + '\api-firewall.ps1" -Open' + ProfArg + #13#10#13#10;
 end;
 
 { 13 Nov 26 - RELEASE_1.1 213: the BeforeInstall of the service entry in [Run] - the same choice ssPostInstall made,
@@ -3475,6 +3560,44 @@ begin
         'open, restricted or none; the API firewall scope is unknown.');
 
   Log('SD: API firewall scope read as "' + Scope + '".');
+end;
+
+{ 03 Dec 26 - RELEASE_1.1 445: THE NETWORK TYPES SD's API RULE HAS NOW - api-firewall.ps1 -ProfileFile, read-only, as GetApiRuleScope.
+  Answers its canonical list ('Domain,Private,Public', 'Private', ...) or '' for anything else, including 'none' and every failure,
+  each logged.  Its one reader is SaveApiAccessNote, which then records no network types (the reload is every type, as before 445). }
+function GetApiRuleProfiles: String;
+var
+  Ps, ScriptPath, OutPath, Words: String;
+  Raw: AnsiString;
+  Code: Integer;
+begin
+  Result := '';
+  ScriptPath := ExpandConstant('{app}\api-firewall.ps1');
+  if not FileExists(ScriptPath) then
+  begin
+    Log('SD: api-firewall.ps1 is not installed; the API rule''s network types are unknown.');
+    Exit;
+  end;
+  Ps      := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  OutPath := ExpandConstant('{tmp}\api-firewall-profiles.txt');
+  if not Exec(Ps, '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptPath + '" -ProfileFile "' + OutPath + '"',
+              '', SW_HIDE, ewWaitUntilTerminated, Code) then
+  begin
+    Log('SD: api-firewall.ps1 -ProfileFile could not be started; the API rule''s network types are unknown.');
+    Exit;
+  end;
+  Raw := '';
+  if (Code <> 0) or (not LoadStringFromFile(OutPath, Raw)) then
+  begin
+    Log('SD: api-firewall.ps1 -ProfileFile exited ' + IntToStr(Code) + ' or wrote no file; the API rule''s network types are unknown.');
+    Exit;
+  end;
+  Words := Trim(String(Raw));
+  if (Words <> 'Any') and ApiProfilesValid(Words) then
+    Result := Words
+  else
+    Log('SD: api-firewall.ps1 -ProfileFile wrote "' + Words + '", not a list of network types; none is recorded.');
+  Log('SD: API rule network types read as "' + Words + '".');
 end;
 
 { 15 Nov 26 - RELEASE_1.1 317: the listener's address follows the scope just decided (called from ApiRuleBeforeService, before the
@@ -5558,6 +5681,8 @@ begin
       already happened depends on when they land. }
     DenyMsg := ApplyDenyLogon;
 
+    NoteSshInstalledBySd;   { 03 Dec 26 - RELEASE_1.1 439: after the [Run] install-ssh.ps1 entries, before anything reads it }
+
     { Before the silent-install exit below: the work happens either way, and it
       is only the message about it that a silent install skips.  The firewall
       goes first - it decides who can reach the server at all, and the two
@@ -6652,10 +6777,23 @@ end;
 { 14 Nov 26 - RELEASE_1.1 283.  Run at usUninstall BEFORE RemoveApiFirewall: the rule is read while it still exists.  An open one
   is noted (see ApiNoteKey); anything else, including a scope that could not be read, clears the note, so a stale 'open' can never
   survive a rule that was closed.  Whether sd.conf survives is asked later, at usPostUninstall, which clears the note when it did not. }
+{ 03 Dec 26 - RELEASE_1.1 445: AND THE NETWORK TYPES the open rule had (ApiProfiles), so a reload puts a narrowed rule back narrowed;
+  types that cannot be read leave no ApiProfiles value, and that reload is every type. }
 procedure SaveApiAccessNote;
+var
+  Profiles: String;
 begin
   if GetApiRuleScope = 'open' then
-    RegWriteStringValue(HKLM64, ApiNoteKey, 'ApiAccess', 'open')
+  begin
+    RegWriteStringValue(HKLM64, ApiNoteKey, 'ApiAccess', 'open');
+    Profiles := GetApiRuleProfiles;
+    { 03 Dec 26 - RELEASE_1.1 445 (Fable's review, finding 5): types that cannot be read are noted 'unknown', not left out, so the
+      reload can say it opened every type instead of widening a narrowed rule without a word. }
+    if Profiles <> '' then
+      RegWriteStringValue(HKLM64, ApiNoteKey, 'ApiProfiles', Profiles)
+    else
+      RegWriteStringValue(HKLM64, ApiNoteKey, 'ApiProfiles', 'unknown');
+  end
   else
     ApiNoteClear;
 end;

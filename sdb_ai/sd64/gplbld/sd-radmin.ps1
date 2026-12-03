@@ -9,6 +9,15 @@
 # also takes API (the report), API ON with one to 32 addresses or ranges or ANY alone, API OFF, SSH OFF and SSH (the report); SSH ON is
 # the console's, as ON is.  A word after API ON may hold ':' and '/' (hex digits, '.', ':', '/', at most 64); every other word keeps the
 # lower-case-word rule.  The broker stops after SSH OFF as after OFF.
+# 04 Dec 26 Windows port - RELEASE_1.1 443: the pipe refuses a client on another computer (wall 1a below).  .NET Framework's PipeOptions
+# has no PIPE_REJECT_REMOTE_CLIENTS, which every C pipe here sets, and a deny ACE for NETWORK (S-1-5-2) cannot be the fix: the one
+# legitimate caller, sd-radmin-client.ps1 under sshd's ForceCommand, IS a network logon (Win32-OpenSSH: LogonUser
+# LOGON32_LOGON_NETWORK_CLEARTEXT for a password, an S4U network logon for a key - deny-logon.ps1's header; wall 2 below requires
+# S-1-5-2), so such a deny would lock it out.  Instead every connection is asked GetNamedPipeClientComputerName before anything else.
+# Measured on this machine 3 Dec 2026 (a scratch pipe): a client opening \\.\pipe\<name> makes the call fail with ERROR_PIPE_LOCAL (229);
+# one opening \\localhost\pipe\<name> or \\<machine>\pipe\<name> (through SMB, as a second computer would) makes it SUCCEED with the
+# client's address ([::1], [fe80::...]).  So only 229 is admitted: a success (any SMB client, loopback included) or any other error is
+# refused and logged before the caller's token is read or a byte of the request.  The pipe's SDDL is logged when it is made.
 #
 #   sd-radmin.ps1 -Serve     the broker; run by the task \SD\sdcore-radmin that remote-admin.ps1 -On registers (SDSYS, S4U, highest run
 #                            level, at start-up) and nothing else
@@ -22,6 +31,9 @@
 #   1. The pipe \\.\pipe\sd-radmin admits two SIDs: SDSYS (full control) and SDRADMIN (read and write); nobody else can open it.  It is the
 #      only instance (maxNumberOfServerInstances 1, which .NET opens with FILE_FLAG_FIRST_PIPE_INSTANCE), so a pipe somebody made first
 #      stops the broker rather than being joined.
+#   1a. The client must be on THIS computer (RELEASE_1.1 443): GetNamedPipeClientComputerName must fail with ERROR_PIPE_LOCAL; a client
+#      that came through SMB (\\<machine>\pipe\sd-radmin, from another computer or by loopback) is refused, so the pipe is no way around
+#      sshd's ForceCommand for somebody who has SDRADMIN's password.
 #   2. The CALLER's token, read by impersonating it (identification level is enough): its user must be SDRADMIN's SID, and it must be a
 #      NETWORK logon (sshd's password sign-in) and not an interactive, batch or service one.
 #   3. Remote administration must be on (<ProgramData>\SD\remote-admin\state).
@@ -327,6 +339,31 @@ function Test-RadminTarget([string]$name) {
     return ''
 }
 
+# 04 Dec 26 (RELEASE_1.1 443): wall 1a.  Compiled at start (-Serve); a failure to compile stops the broker, so no pipe is made unguarded.
+$RadminPipeClientType = @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class SdRadminPipeClient {
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "GetNamedPipeClientComputerNameW")]
+    static extern bool GetNamedPipeClientComputerName(SafePipeHandle pipe, StringBuilder name, uint sizeBytes);
+    // "" when the client is on this computer (the call fails with ERROR_PIPE_LOCAL, 229); otherwise what came back, never "".
+    public static string Remote(SafePipeHandle pipe) {
+        StringBuilder sb = new StringBuilder(256);
+        if (GetNamedPipeClientComputerName(pipe, sb, (uint)(sb.Capacity * 2))) return "client " + sb.ToString();
+        int e = Marshal.GetLastWin32Error();
+        if (e == 229) return "";
+        return "error " + e;
+    }
+}
+'@
+
+function Test-RadminLocalClient($pipe) {
+    # '' when the connected client is on this computer; else what GetNamedPipeClientComputerName said (an address, or an error).
+    try { return [SdRadminPipeClient]::Remote($pipe.SafePipeHandle) } catch { return ('error ' + $_.Exception.Message) }
+}
+
 function Send-Answer($pipe, [string[]]$lines) {
     $b = $Latin1.GetBytes((($lines + 'end') -join "`n") + "`n")
     $pipe.Write($b, 0, $b.Length)
@@ -355,6 +392,13 @@ function Read-Request($pipe) {
 
 function Invoke-Request($pipe, [string]$radminSid) {
     # One connection: who, what, then the job.  Returns $true when the broker is to stop after it (REMOTE.SDSYS OFF ran and succeeded).
+    # 04 Dec 26 (RELEASE_1.1 443): first, where the client is - before its token is read or a byte of the request.
+    $remote = Test-RadminLocalClient $pipe
+    if ($remote -ne '') {
+        Write-Log "refused remote=$remote result=refused:not a client on this computer (the pipe takes local clients only)"
+        try { Send-Answer $pipe @('refused=remote administration takes a client on this computer only') } catch { }
+        return $false
+    }
     $script:Caller = @{ User = ''; Groups = @() }
     $pipe.RunAsClient([IO.Pipes.PipeStreamImpersonationWorker]{
         $id = [Security.Principal.WindowsIdentity]::GetCurrent($true)
@@ -485,10 +529,18 @@ try {
     $sf = Join-Path $StateDir 'state'
     if (-not (Test-Path -LiteralPath $sf) -or ([IO.File]::ReadAllText($sf)).Trim() -cne 'on') { Write-Log 'not started: remote administration is off'; exit 0 }
 
+    Add-Type -TypeDefinition $RadminPipeClientType   # 04 Dec 26 (RELEASE_1.1 443): wall 1a; a throw here stops the broker before any pipe
+
     Write-Log "started pid=$PID radmin=$radminSid"
     $pipe = $null
     while ($true) {
-        if ($null -eq $pipe) { $pipe = New-RadminPipe $sdsysSid $radminSid }
+        if ($null -eq $pipe) {
+            $pipe = New-RadminPipe $sdsysSid $radminSid
+            # 04 Dec 26 (RELEASE_1.1 443): what was made, read back from the pipe itself (the instrument shows what it did).
+            try { $sddl = $pipe.GetAccessControl().GetSecurityDescriptorSddlForm('Owner, Access') } catch { $sddl = 'unreadable: ' + $_.Exception.Message }
+            Write-Log "pipe made sddl=$sddl remote-clients=refused (wall 1a)"
+            [Console]::Out.WriteLine("${Prog}: pipe \\.\pipe\sd-radmin made, sddl=$sddl; a client on another computer is refused")
+        }
         $pipe.WaitForConnection()
         $stop = $false
         $clean = $false

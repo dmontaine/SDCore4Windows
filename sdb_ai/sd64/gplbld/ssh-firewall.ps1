@@ -81,15 +81,25 @@ function Write-Log {
     Write-Output $Message
 }
 
-# Returns the rule, or $null.
-function Get-SshRule {
-    $r = Get-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue
-    if ($null -ne $r) { return $r }
-    # Microsoft's name, not ours - match on what the user sees instead.
-    $r = Get-NetFirewallRule -ErrorAction SilentlyContinue |
-             Where-Object { $_.DisplayName -like 'OpenSSH SSH Server*' -and $_.Direction -eq 'Inbound' }
-    if ($r -is [array]) { return $r[0] }
-    return $r
+# 03 Dec 26 - RELEASE_1.1 441 (Fable's network audit, A7).  EVERY MATCHING RULE, NOT THE FIRST.  This returned $r[0]: with the
+# capability's rule (OpenSSH-Server-In-TCP) and the MSI's ("OpenSSH SSH Server Preview (sshd)") both present - this host has the
+# MSI's beside an administrator's own - only one moved, and the other could stay open to every address after "remote.ssh off".
+# Returns every inbound rule named OpenSSH-Server-In-TCP or displayed as 'OpenSSH SSH Server*', once each; possibly none.
+function Get-SshRules {
+    $all = @()
+    $byName = Get-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue
+    if ($null -ne $byName) { $all += $byName }
+    # Microsoft's name, not ours - match on what the user sees too.
+    $all += @(Get-NetFirewallRule -ErrorAction SilentlyContinue |
+                  Where-Object { $_.DisplayName -like 'OpenSSH SSH Server*' -and [string]$_.Direction -eq 'Inbound' })
+    $seen = @{}
+    $out = @()
+    foreach ($r in $all) {
+        if ($null -eq $r -or $seen.ContainsKey([string]$r.Name)) { continue }
+        $seen[[string]$r.Name] = $true
+        $out += $r
+    }
+    return $out
 }
 
 # 30 Aug 26 - ONE PLACE DECIDES OPEN OR SHUT, AND THAT IS DELIBERATE.
@@ -125,34 +135,156 @@ function Test-RuleAddrOpen($rule) {
     return (([string]$rule.Enabled -eq 'True') -and (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any'))
 }
 
+# 03 Dec 26 - RELEASE_1.1 441: a -Restrict read-back.  127.0.0.1 alone, in any of the forms Windows may give it back in; Enabled
+# too, since -Restrict sets it True.  "Not open to Any" would pass a rule left at LocalSubnet by a call that failed quietly.
+function Test-RuleLoopbackOnly($rule) {
+    if ($null -eq $rule) { return $false }
+    $addrs = @(($rule | Get-NetFirewallAddressFilter).RemoteAddress)
+    if ($addrs.Count -eq 0 -or [string]$rule.Enabled -ne 'True') { return $false }
+    foreach ($a in $addrs) { if (@('127.0.0.1', '127.0.0.1/32', '127.0.0.1/255.255.255.255') -notcontains [string]$a) { return $false } }
+    return $true
+}
+
+# 03 Dec 26 - RELEASE_1.1 442: and the DisplayName, so two rules can be told apart (441); Profile was already printed.
 function Write-State($rule) {
     $addr = ($rule | Get-NetFirewallAddressFilter).RemoteAddress -join ','
-    Write-Log ("ssh-firewall: " + $rule.Name + "  Enabled=" + $rule.Enabled +
+    Write-Log ("ssh-firewall: " + $rule.Name + "  (" + $rule.DisplayName + ")  Enabled=" + $rule.Enabled +
                   "  Profile=" + $rule.Profile + "  RemoteAddress=" + $addr)
 }
 
+# 03 Dec 26 - RELEASE_1.1 438 (Fable's network audit, A3).  WHETHER WINDOWS FIREWALL FILTERS AT ALL.  OFF, LOCAL and ON were read from
+# a rule's RemoteAddress alone; with a profile's firewall off, or its default inbound action Allow, the rule gates nothing there and
+# "OFF" is false.  Linux's ssh_show says "NOT GATED BY THIS MACHINE'S FIREWALL" for the same state (sd-elevate ssh_show).  The other
+# way round, "Block all incoming connections" (AllowInboundRules False) makes every allow rule, SD's too, admit nobody.
+# REPORT ONLY: no profile is ever changed and nothing is refused (Linux's refusal where no firewall runs is its S.332, a known
+# defect).  The ActiveStore is read - what is in force, Group Policy included - not the local store, whose "NotConfigured" says
+# nothing.  Returns the profiles, or one object with Error; prints nothing (memory ps-function-output-trap).
+function Get-FwProfiles {
+    try { return @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop) }
+    catch { return [pscustomobject]@{ Error = $_.Exception.Message } }
+}
+
+# $loopbackOnly: sshd was read listening on this computer only (439), so an unfiltered network still reaches nothing.
+function Write-ProfileReport([bool]$loopbackOnly) {
+    $ps = @(Get-FwProfiles)
+    if ($ps.Count -eq 1 -and $ps[0].PSObject.Properties['Error']) {
+        Write-Output ('ssh-firewall: whether Windows Firewall is on could not be read (' + $ps[0].Error + ')')
+        return
+    }
+    $unf = @($ps | Where-Object { [string]$_.Enabled -eq 'False' -or [string]$_.DefaultInboundAction -eq 'Allow' } | ForEach-Object { [string]$_.Name })
+    $blk = @($ps | Where-Object { [string]$_.Enabled -ne 'False' -and [string]$_.AllowInboundRules -eq 'False' } | ForEach-Object { [string]$_.Name })
+    foreach ($p in $ps) {
+        Write-Output ('ssh-firewall: Windows Firewall ' + $p.Name + ': Enabled=' + $p.Enabled + '  DefaultInboundAction=' +
+                      $p.DefaultInboundAction + '  AllowInboundRules=' + $p.AllowInboundRules)
+    }
+    if ($unf.Count -gt 0) {
+        if ($loopbackOnly) {
+            Write-Output ('ssh-firewall: on ' + ($unf -join ', ') + ' networks Windows Firewall does not filter; sshd listens on this computer only, so other computers cannot reach ssh there either')
+        } else {
+            Write-Output ('ssh-firewall: on ' + ($unf -join ', ') + ' networks Windows Firewall does not filter, so other computers can reach ssh whatever SD''s rule says')
+        }
+    }
+    if ($blk.Count -gt 0) {
+        Write-Output ('ssh-firewall: on ' + ($blk -join ', ') + ' networks Windows Firewall blocks all incoming connections, so SD''s rule lets nobody in there')
+    }
+}
+
+# 03 Dec 26 - RELEASE_1.1 442 (Fable's network audit, A8).  AN INBOUND BLOCK RULE WINS OVER SD'S ALLOW RULE.  api-firewall.ps1 has
+# reported one for the API since RELEASE_1.1 317 (Get-ApiBlockRules); ssh had nothing.  Enabled inbound Block rules for either
+# OpenSSH server's sshd.exe, or naming TCP port 22 (or the port SD's rule opens), are NAMED, NEVER REMOVED: one may be the
+# administrator's own, and loosening is theirs.  Only the enabled inbound Block rules are listed and then read one by one, as
+# api-firewall does, because listing every filter is refused unelevated and -Show is meant for an ordinary window too.
+# Returns the rules, possibly none, or one object with Error; prints nothing.
+function Get-SshBlockRules([string[]]$ports) {
+    $found = @()
+    $pf64 = $(if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles })
+    $exes = @((Join-Path $env:SystemRoot 'System32\OpenSSH\sshd.exe'), (Join-Path $pf64 'OpenSSH\sshd.exe'))
+    try {
+        foreach ($r in @(Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True -ErrorAction Stop)) {
+            $hit = $false
+            foreach ($af in @($r | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue)) {
+                if ($af.Program -and $af.Program -ne 'Any') {
+                    $prog = [Environment]::ExpandEnvironmentVariables([string]$af.Program)
+                    foreach ($e in $exes) { if ($prog -ieq $e) { $hit = $true } }
+                }
+            }
+            foreach ($pf in @($r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue)) {
+                if (($pf.Protocol -eq 'TCP' -or $pf.Protocol -eq 'Any')) {
+                    foreach ($p in $ports) { if (@($pf.LocalPort) -contains [string]$p) { $hit = $true } }
+                }
+            }
+            if ($hit) { $found += $r }
+        }
+    }
+    catch {
+        # As api-firewall measured: the filtered query THROWS when there is no Block rule at all.  That is "none".
+        if ($_.Exception.Message -match 'No (matching )?MSFT_NetFirewallRule objects found') { return }
+        return [pscustomobject]@{ Error = $_.Exception.Message }
+    }
+    return $found
+}
+
+function Write-SshBlockWarning([string[]]$ports) {
+    foreach ($b in @(Get-SshBlockRules $ports)) {
+        if ($b.PSObject.Properties['Error']) { Write-Output ('ssh-firewall: could not read the other firewall rules (' + $b.Error + ')'); continue }
+        Write-Output ('ssh-firewall: WARNING - the inbound Block rule "' + $b.DisplayName + '" (' + $b.Name +
+                      ') wins over SD''s allow rule, so other computers cannot reach ssh until it is disabled or removed')
+    }
+}
+
+# The TCP ports SD's ssh rules open (22 for both OpenSSH servers' rules); 22 if none can be read.  Prints nothing.
+function Get-SshPorts($rules) {
+    $ports = @()
+    foreach ($r in $rules) {
+        foreach ($pf in @($r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue)) {
+            foreach ($lp in @($pf.LocalPort)) { if ([string]$lp -match '^\d+$' -and $ports -notcontains [string]$lp) { $ports += [string]$lp } }
+        }
+    }
+    if ($ports.Count -eq 0) { $ports = @('22') }
+    return $ports
+}
+
+# 03 Dec 26 - RELEASE_1.1 439: the addresses something listens on for those ports now, read from the kernel's table (unelevated
+# too); prints nothing.  A loopback address is 127.x.x.x or ::1.
+function Get-SshListening([string[]]$ports) {
+    $out = @()
+    foreach ($c in @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)) {
+        if ($ports -contains [string]$c.LocalPort -and $out -notcontains [string]$c.LocalAddress) { $out += [string]$c.LocalAddress }
+    }
+    return $out
+}
+
+function Test-LoopbackAddr([string]$a) {
+    return (($a -match '^127\.') -or ($a -eq '::1'))
+}
+
 try {
-    $rule = Get-SshRule
+    # 03 Dec 26 - RELEASE_1.1 441: every matching rule (Get-SshRules); each step below acts on, or reads, all of them.
+    $rules = @(Get-SshRules)
 
     # -ScopeFile IS ANSWERED FIRST, BEFORE THE "no rule" EXIT BELOW, because it
     # has to answer even when there is no rule.  A missing rule is not an error
     # for this question: it means nothing is open, which is exactly what the
     # caller needs to know, and exiting 2 here would leave the installer with no
     # answer at all for a case that has a perfectly good one.
+    # 03 Dec 26 - RELEASE_1.1 441: 'open' if ANY rule is open to any address - one open rule is enough to reach ssh, and the installer
+    # defaults its checkbox from this, so it must never read an open machine as shut.
     if ($ScopeFile -ne '') {
-        if (Test-RuleAddrOpen $rule) { $verdict = 'open' } else { $verdict = 'restricted' }
+        $verdict = 'restricted'
+        foreach ($rule in $rules) { if (Test-RuleAddrOpen $rule) { $verdict = 'open' } }
         [System.IO.File]::WriteAllText($ScopeFile, $verdict, [System.Text.Encoding]::ASCII)
-        Write-Output ("ssh-firewall: current scope is " + $verdict)
+        Write-Output ("ssh-firewall: current scope is " + $verdict + " (" + $rules.Count + " OpenSSH rule(s) read)")
         exit 0
     }
 
-    if ($null -eq $rule) {
+    if ($rules.Count -eq 0) {
         Write-Log "ssh-firewall: no inbound OpenSSH rule found - the capability has probably not finished registering it, which a restart completes"
         exit 2
     }
+    $ports = @(Get-SshPorts $rules)
 
     if ($Show) {
-        Write-State $rule
+        foreach ($rule in $rules) { Write-State $rule }
         # 30 Aug 26 - AND SAY WHAT IT MEANS.  "remote.ssh" with no keyword runs
         # this, and until now an administrator asking who may reach ssh got a
         # firewall rule dumped at them rather than an answer.  api-listener.ps1
@@ -160,14 +292,33 @@ try {
         # Test-RuleOpen, the SAME function -ScopeFile uses, so the reported
         # state and the state the installer defaults its checkbox from cannot
         # disagree.
-        if (Test-RuleOpen $rule) {
+        # 03 Dec 26 - RELEASE_1.1 441: ON only when EVERY rule is open on every type of network; otherwise the rules that differ are
+        # named.  Allow rules add up, so the networks other computers reach ssh on are those of the rules open to any address.
+        $notOpen  = @($rules | Where-Object { -not (Test-RuleOpen $_) })
+        $addrOpen = @($rules | Where-Object { Test-RuleAddrOpen $_ })
+        $differ   = ($notOpen | ForEach-Object { '"' + $_.DisplayName + '"' }) -join ', '
+        # 03 Dec 26 - RELEASE_1.1 439: what sshd listens on.  A listener on this computer only admits nobody else whatever the rules say.
+        $listen = @(Get-SshListening $ports)
+        $loopOnly = ($listen.Count -gt 0) -and (@($listen | Where-Object { -not (Test-LoopbackAddr $_) }).Count -eq 0)
+        if ($listen.Count -gt 0) { Write-Output ('ssh-firewall: listening on port ' + ($ports -join ',') + ': ' + ($listen -join ', ')) }
+        else { Write-Output ('ssh-firewall: nothing is listening on port ' + ($ports -join ',')) }
+        if ($loopOnly) {
+            Write-Output 'ssh-firewall: state is OFF - sshd listens on this computer only, so only this computer may connect over ssh'
+        } elseif ($notOpen.Count -eq 0) {
             Write-Output 'ssh-firewall: state is ON - other computers may connect over ssh, on every type of network'
-        } elseif (Test-RuleAddrOpen $rule) {
+        } elseif (@($addrOpen | Where-Object { Test-RuleAllProfiles $_ }).Count -gt 0) {
+            Write-Output ('ssh-firewall: state is MIXED - another rule lets other computers connect over ssh on every type of network, but ' +
+                          $differ + ' differ(s); remote.ssh on or off sets every rule the same')
+        } elseif ($addrOpen.Count -gt 0) {
+            $nets = ($addrOpen | ForEach-Object { [string]$_.Profile }) -join ', '
             Write-Output ('ssh-firewall: state is OFF on some networks - other computers may connect only while Windows calls the network ' +
-                          [string]$rule.Profile + '; remote.ssh on opens it on every type of network')
+                          $nets + '; remote.ssh on opens it on every type of network')
+            if ($rules.Count -gt 1) { Write-Output ('ssh-firewall: the rule(s) not open on every type of network: ' + $differ) }
         } else {
             Write-Output 'ssh-firewall: state is OFF - only this computer may connect over ssh'
         }
+        Write-ProfileReport $loopOnly     # 03 Dec 26 - RELEASE_1.1 438
+        Write-SshBlockWarning $ports      # 03 Dec 26 - RELEASE_1.1 442
         exit 0
     }
 
@@ -184,6 +335,8 @@ try {
     # text and in the documentation as the command to re-run by hand, so
     # renaming it would silently invalidate instructions already given to users.
     # What 5.9 still forbids is untouched: nothing here edits sshd_config.
+    # 03 Dec 26 - RELEASE_1.1 439: nothing HERE does; allow-ssh-groups.ps1 -ListenLocal / -ListenAny (run below) edits it, and only
+    # for an ssh server SD installed (-ListenAny also takes out SD's own block wherever it finds it).  5.9 is kept there.
     if (-not $Installed) {
         Write-Log "ssh-firewall: -Installed not given - it is the deliberate-action gate, and this script will not change a firewall rule without it"
         exit 2
@@ -209,7 +362,11 @@ try {
         # than "do nothing", because a REINSTALL may be widening a rule this
         # script restricted last time.
         # 03 Dec 26 - RELEASE_1.1 437: and on every type of network (Profile Any), as Linux's "local and remote".
-        Set-NetFirewallRule -Name $rule.Name -RemoteAddress Any -Profile Any -Enabled True
+        # 03 Dec 26 - RELEASE_1.1 441: every matching rule.
+        foreach ($rule in $rules) {
+            Write-Log ("ssh-firewall: opening " + $rule.Name + " (" + $rule.DisplayName + ")")
+            Set-NetFirewallRule -Name $rule.Name -RemoteAddress Any -Profile Any -Enabled True
+        }
         Write-Log "ssh-firewall: other computers MAY reach this machine over ssh, on every type of network"
     }
     else {
@@ -246,7 +403,11 @@ try {
         # the discovered or specified addresses match the socket address family"
         # and reads exactly like "::1 is blocked".  That false reading was drawn
         # here first and nearly became the reason not to make this fix.
-        Set-NetFirewallRule -Name $rule.Name -RemoteAddress '127.0.0.1' -Enabled True
+        # 03 Dec 26 - RELEASE_1.1 441: every matching rule.
+        foreach ($rule in $rules) {
+            Write-Log ("ssh-firewall: restricting " + $rule.Name + " (" + $rule.DisplayName + ")")
+            Set-NetFirewallRule -Name $rule.Name -RemoteAddress '127.0.0.1' -Enabled True
+        }
         Write-Log "ssh-firewall: ssh is reachable FROM THIS MACHINE ONLY"
     }
 
@@ -263,18 +424,56 @@ try {
     # anyway: the two scripts do the same job and one of them was found lying
     # about it, so both now check the machine instead of assuming the call
     # worked.  Test-RuleOpen is the same function -Show and -ScopeFile use.
-    $applied = Get-NetFirewallRule -Name $rule.Name
+    # 03 Dec 26 - RELEASE_1.1 441: EVERY rule is read back and every one must read as asked: -Open open to any address on every
+    # type of network (Test-RuleOpen), -Restrict 127.0.0.1 alone (Test-RuleLoopbackOnly - "not open" alone would pass a rule at
+    # Any on Private, which still admits the network).
     $wantOpen = [bool]$Open
-    if ((Test-RuleOpen $applied) -ne $wantOpen) {
-        Write-Log ('ssh-firewall: FAILED - the rule was NOT changed.  Asked for ' +
-                      $(if ($wantOpen) { 'Any' } else { '127.0.0.1' }) +
-                      ', the rule still reads ' +
-                      ((($applied | Get-NetFirewallAddressFilter).RemoteAddress) -join ','))
+    $bad = 0
+    foreach ($rule in $rules) {
+        $applied = Get-NetFirewallRule -Name $rule.Name
+        if ($wantOpen) { $asked = Test-RuleOpen $applied } else { $asked = Test-RuleLoopbackOnly $applied }
+        if (-not $asked) {
+            $bad++
+            Write-Log ('ssh-firewall: FAILED - the rule ' + $applied.Name + ' was NOT changed.  Asked for ' +
+                          $(if ($wantOpen) { 'Any on every type of network' } else { '127.0.0.1' }) +
+                          ', the rule still reads ' +
+                          ((($applied | Get-NetFirewallAddressFilter).RemoteAddress) -join ',') + ' on ' + [string]$applied.Profile)
+        }
         Write-State $applied
+    }
+    if ($bad -gt 0) { exit 1 }
+
+    # 03 Dec 26 - RELEASE_1.1 439 (Fable's network audit, A4).  "LOCAL ssh ONLY" AT THE LISTENER TOO, AS LINUX AND WINDOWS SOLO DO IT.
+    # The rule scoped to 127.0.0.1 gates nothing where Windows Firewall does not filter (438), while sshd listens on every address;
+    # Linux Core writes ListenAddress 127.0.0.1 and ::1 (ssh-forcecommand.sh --local-only, checked with sshd -T) and Windows Solo
+    # binds its sshd to loopback (solo-sshd.ps1).  allow-ssh-groups.ps1 does the sshd_config edit, with its backup, sshd -T and
+    # put-back pattern: -ListenLocal writes SD's local-only block ONLY for an ssh server SD installed (HKLM\SOFTWARE\SD
+    # SshInstalledBySd = 1) and says so otherwise; -ListenAny takes SD's block out again.  Each restarts sshd and reads back what
+    # listens.  A CHILD powershell, so its 'exit' and Stop preference cannot reach this one; its own lines are its report.
+    $ags = Join-Path $PSScriptRoot 'allow-ssh-groups.ps1'
+    $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $listenArg = $(if ($wantOpen) { '-ListenAny' } else { '-ListenLocal' })
+    if (-not (Test-Path -LiteralPath $ags)) {
+        Write-Log ('ssh-firewall: FAILED - ' + $ags + ' is not there, so what sshd listens on was not set')
+        exit 1
+    }
+    Write-Log ('ssh-firewall: running ' + $ags + ' ' + $listenArg)
+    & $psExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $ags $listenArg
+    $listenRc = $LASTEXITCODE
+    if ($listenRc -eq 2) {
+        # No sshd_config yet: sshd has never started.  The same answer as "no rule yet" - a restart, then this again.
+        Write-Log ('ssh-firewall: what sshd listens on was NOT set yet (' + $listenArg + ' exited 2); the firewall rules above are set')
+        exit 2
+    }
+    if ($listenRc -ne 0) {
+        Write-Log ('ssh-firewall: FAILED - ' + $listenArg + ' exited ' + $listenRc + '; the firewall rules above are set, what sshd listens on is not')
         exit 1
     }
 
-    Write-State $applied
+    $listen = @(Get-SshListening $ports)
+    $loopOnly = ($listen.Count -gt 0) -and (@($listen | Where-Object { -not (Test-LoopbackAddr $_) }).Count -eq 0)
+    Write-ProfileReport $loopOnly                  # 03 Dec 26 - RELEASE_1.1 438
+    if ($wantOpen) { Write-SshBlockWarning $ports } # 03 Dec 26 - RELEASE_1.1 442
     exit 0
 }
 catch {

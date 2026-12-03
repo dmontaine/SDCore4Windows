@@ -5,6 +5,8 @@
 #   powershell -ExecutionPolicy Bypass -File allow-ssh-groups.ps1 -Check     print what it would write, touch nothing
 #   powershell -ExecutionPolicy Bypass -File allow-ssh-groups.ps1 -Remove    take SD's block back out
 #   powershell -ExecutionPolicy Bypass -File allow-ssh-groups.ps1 -RepairForceCommand   an upgrade's repair (below)
+#   powershell -ExecutionPolicy Bypass -File allow-ssh-groups.ps1 -ListenLocal  sshd on 127.0.0.1 and ::1 only (RELEASE_1.1 439)
+#   powershell -ExecutionPolicy Bypass -File allow-ssh-groups.ps1 -ListenAny    take that out again
 #
 # 30 Nov 26 - RELEASE_1.1 411 (owner: "Yes, both before 2.0-1"; "Yes, repair on upgrade").  sshd runs a forced command as ONE
 # line, "<DefaultShell> <option> <text>", so the quoted long path ForceCommand "C:\Program Files\SD\usr\bin\sd.exe" worked
@@ -174,6 +176,11 @@ param(
     [switch]$Check,
     [switch]$Remove,
     [switch]$RepairForceCommand,
+
+    # 03 Dec 26 - RELEASE_1.1 439: what sshd listens on - see "LOCAL ssh ONLY AT THE LISTENER" above Get-SdInstalledSsh.
+    # ssh-firewall.ps1 -Restrict runs -ListenLocal, -Open runs -ListenAny.
+    [switch]$ListenLocal,
+    [switch]$ListenAny,
 
     # Where sd.exe is, for the ForceCommand block below.  Set in the body if
     # not given - and NOT as a param default, because $PSScriptRoot comes out
@@ -422,7 +429,174 @@ function Add-OurBlock([string[]]$lines, [string[]]$patterns, [string]$sdexe = ''
     return @($lines[0..($at - 1)] + $block + $lines[$at..($lines.Count - 1)])
 }
 
+# 03 Dec 26 - RELEASE_1.1 439 (Fable's network audit, A4).  LOCAL ssh ONLY AT THE LISTENER.  "Local ssh only" scoped the firewall rule
+# to 127.0.0.1 and left sshd listening on every address, so wherever Windows Firewall does not filter (off, default-allow, or a
+# third-party firewall - RELEASE_1.1 438) other computers reached it.  Linux Core's local-only is the listener: ListenAddress
+# 127.0.0.1 and ::1 in SD's own drop-in, checked with sshd -T, sshd restarted, what listens read back (ssh-forcecommand.sh
+# --local-only); Windows Solo binds its sshd to loopback (solo-sshd.ps1).  Win32-OpenSSH reads no drop-in directory here, so the
+# two lines go in a fenced block of sshd_config, like the ssh-only model's.
+#
+# ONLY FOR AN ssh SERVER SD INSTALLED, the header's rule (PROJECT_STATUS.md 5.9): the installer writes SshInstalledBySd = 1 under
+# HKLM\SOFTWARE\SD (64-bit view) when it installs the server.  Without it -ListenLocal leaves sshd_config alone and says so.
+# -ListenAny takes SD's OWN block out wherever it finds it, marker or not: it is text SD wrote, and a server SD installed, then
+# kept through an uninstall and reinstall, has lost the marker but still carries the block - "remote.ssh on" must reach it.
+#
+# WHERE: before the first Match line AND before any of SD's fences ("# --- BEGIN SD "), because the ssh-only model's block ends in a
+# Match arm (Get-KeyArm) - written inside it, these lines would be that Match's, and Remove-OurBlock would take them with its own.
+# sshd keeps the FIRST value of most keywords but ListenAddress adds up, so sshd -T is read back: every listenaddress it reports
+# must be loopback, or another ListenAddress keeps sshd reachable and the original is put back (as Linux).
+$listenBegin = '# --- BEGIN SD local-only ssh (RELEASE_1.1 439) ---'
+$listenEnd   = '# --- END SD local-only ssh ---'
+
+# $true only when the installer recorded that SD installed this ssh server.  Prints nothing.
+function Get-SdInstalledSsh {
+    try {
+        $hk = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        $k = $hk.OpenSubKey('SOFTWARE\SD')
+        if ($null -eq $k) { return $false }
+        $v = [string]$k.GetValue('SshInstalledBySd', '')
+        $k.Close()
+        return ($v -eq '1')
+    } catch { return $false }
+}
+
+function Remove-ListenBlock([string[]]$lines) {
+    $out = New-Object System.Collections.ArrayList
+    $in = $false
+    foreach ($l in $lines) {
+        if ($l -ceq $listenBegin) { $in = $true; continue }
+        if ($l -ceq $listenEnd)   { $in = $false; continue }
+        if (-not $in) { $null = $out.Add($l) }
+    }
+    return $out.ToArray()
+}
+
+function Add-ListenBlock([string[]]$lines) {
+    $block = @($listenBegin, 'ListenAddress 127.0.0.1', 'ListenAddress ::1', $listenEnd)
+    $at = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*Match\b' -or $lines[$i].StartsWith('# --- BEGIN SD ')) { $at = $i; break }
+    }
+    if ($at -lt 0) { return @($lines + $block) }
+    if ($at -eq 0) { return @($block + $lines) }
+    return @($lines[0..($at - 1)] + $block + $lines[$at..($lines.Count - 1)])
+}
+
+# Runs sshd -T on the file as it is now.  Returns ExitCode, the listenaddress values and sshd's error text; prints nothing.
+function Get-SshdT {
+    $errFile = Join-Path $env:TEMP 'sd-sshd-t.err'
+    $outFile = Join-Path $env:TEMP 'sd-sshd-t.out'
+    $p = Start-Process -FilePath $sshd -ArgumentList '-T' -NoNewWindow -Wait -PassThru `
+             -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    $addrs = @()
+    if (Test-Path $outFile) {
+        foreach ($l in @(Get-Content $outFile)) { if ($l -match '^listenaddress\s+(\S+)') { $addrs += $Matches[1] } }
+    }
+    $err = @()
+    if (Test-Path $errFile) { $err = @(Get-Content $errFile) }
+    Remove-Item $outFile, $errFile -ErrorAction SilentlyContinue
+    return [pscustomobject]@{ ExitCode = $p.ExitCode; Addrs = $addrs; Err = $err }
+}
+
+# "127.0.0.1:22", "[::1]:22", "0.0.0.0:22", "[::]:22" -> the host part; loopback is 127.x.x.x or ::1.
+function Test-LoopbackListen([string]$a) {
+    $h = $a
+    if ($h -match '^\[(.*)\](:\d+)?$') { $h = $Matches[1] } elseif ($h -match '^([^:]+):\d+$') { $h = $Matches[1] }
+    return (($h -match '^127\.') -or ($h -eq '::1'))
+}
+
+# The addresses something listens on, on the ports sshd -T reported; waits up to 10 s for sshd to come back after a restart.
+function Get-ListenNow([string[]]$sshdAddrs) {
+    $ports = @()
+    foreach ($a in $sshdAddrs) { if ($a -match ':(\d+)$' -and $ports -notcontains $Matches[1]) { $ports += $Matches[1] } }
+    if ($ports.Count -eq 0) { $ports = @('22') }
+    $now = @()
+    for ($t = 0; $t -lt 20; $t++) {
+        $now = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
+                 Where-Object { $ports -contains [string]$_.LocalPort } | ForEach-Object { [string]$_.LocalAddress } | Select-Object -Unique)
+        if ($now.Count -gt 0) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    return $now
+}
+
 try {
+    # 03 Dec 26 - RELEASE_1.1 439: what sshd listens on, before Get-Patterns: it moves no group and needs none resolved.
+    if ($ListenLocal -or $ListenAny) {
+        if ($ListenLocal -and $ListenAny) { Write-Log "allow-ssh-groups: -ListenLocal and -ListenAny are contradictory"; exit 1 }
+        $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+        if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            Write-Log "allow-ssh-groups: not elevated - C:\ProgramData\ssh is not readable without it"
+            exit 1
+        }
+        # 03 Dec 26 - RELEASE_1.1 439 (Fable's review, finding 3): a step with nothing of SD's to do answers 0 BEFORE it reads or tests
+        # anything, so a server SD did not install, a missing sshd_config or another server's own sshd -T fault never fails the firewall
+        # change ssh-firewall.ps1 has already made and read back.
+        $byUs = Get-SdInstalledSsh
+        if ($ListenLocal -and -not $byUs) {
+            Write-Log "allow-ssh-groups: this ssh server was not installed by SD (no SshInstalledBySd under HKLM\SOFTWARE\SD), so sshd_config was not changed and sshd listens where it did"
+            exit 0
+        }
+        if (-not (Test-Path $cfg)) {
+            if ($ListenAny) { Write-Log ("allow-ssh-groups: no " + $cfg + " - SD has no local-only block to take out"); exit 0 }
+            Write-Log ("allow-ssh-groups: no " + $cfg + " - sshd has not started yet, nothing to edit"); exit 2
+        }
+        $lines = @(Get-Content -Path $cfg)
+        $had = ($lines -ccontains $listenBegin)
+        Write-Log ("allow-ssh-groups: listen: " + $cfg + "  sshd " + $sshd + "  SD installed this ssh server: " + $(if ($byUs) { 'yes' } else { 'no' }) +
+                   "  SD's local-only block (before): " + $(if ($had) { 'present' } else { 'absent' }))
+        if ($ListenAny -and -not $had) {
+            Write-Log "allow-ssh-groups: SD's local-only block is not in sshd_config, so nothing was changed and sshd listens as its own configuration says"
+            exit 0
+        }
+        if ($ListenLocal) { $new = @(Add-ListenBlock (Remove-ListenBlock $lines)) } else { $new = @(Remove-ListenBlock $lines) }
+        $changed = (($new -join "`n") -cne ($lines -join "`n"))
+        if ($changed) {
+            if (-not (Test-Path $backup)) { Copy-Item -Path $cfg -Destination $backup }
+            Set-Content -Path $cfg -Value $new -Encoding ascii
+        }
+        # sshd -T on the result, changed or not: a block already there is checked as if it had just been written.
+        $t = Get-SshdT
+        $bad = ''
+        if ($t.ExitCode -ne 0) { $bad = 'sshd -T rejected the result' }
+        elseif ($t.Addrs.Count -eq 0) { $bad = 'sshd -T named no address it would listen on' }
+        elseif ($ListenLocal -and @($t.Addrs | Where-Object { -not (Test-LoopbackListen $_) }).Count -gt 0) {
+            $bad = 'another ListenAddress in sshd_config keeps sshd reachable from other computers'
+        }
+        if ($bad -ne '') {
+            if ($changed) { Set-Content -Path $cfg -Value $lines -Encoding ascii; $bad += ', PUT THE ORIGINAL BACK' }
+            Write-Log ("allow-ssh-groups: FAILED - " + $bad + ".  sshd -T listens: " + ($t.Addrs -join ' ') + "  sshd said:")
+            foreach ($e in $t.Err) { Write-Log ("    " + $e) }
+            exit 1
+        }
+        Write-Log ("allow-ssh-groups: sshd -T listens: " + ($t.Addrs -join ' ') + "  (block " + $(if ($changed) { 'written' } else { 'unchanged' }) + ")")
+        $svc = Get-Service sshd -ErrorAction SilentlyContinue
+        if ($null -eq $svc -or $svc.Status -ne 'Running') {
+            Write-Log ("allow-ssh-groups: sshd is " + $(if ($svc) { [string]$svc.Status } else { 'not a service here' }) + "; the setting applies whenever it next starts (nothing listening to read back)")
+            exit 0
+        }
+        if ($changed) { Restart-Service sshd }
+        $now = @(Get-ListenNow $t.Addrs)
+        Write-Log ("allow-ssh-groups: listening now: " + $(if ($now.Count -gt 0) { $now -join ', ' } else { 'nothing' }))
+        if ($now.Count -eq 0) {
+            Write-Log "allow-ssh-groups: FAILED - sshd is running but nothing listens on its port, so what it listens on could not be read back"
+            exit 1
+        }
+        $wide = @($now | Where-Object { -not (($_ -match '^127\.') -or ($_ -eq '::1')) })
+        if ($ListenLocal) {
+            if ($wide.Count -gt 0) { Write-Log ("allow-ssh-groups: FAILED - sshd_config is local-only, but something listens for other computers: " + ($wide -join ', ')); exit 1 }
+            Write-Log "allow-ssh-groups: LOCAL ONLY - sshd listens on this computer only (127.0.0.1 and ::1)"
+        } else {
+            if ($wide.Count -eq 0) {
+                if ($changed -or $had) { Write-Log "allow-ssh-groups: FAILED - SD's local-only block is out, but sshd still listens on this computer only (another ListenAddress in sshd_config?)"; exit 1 }
+                Write-Log "allow-ssh-groups: NOTE - sshd listens on this computer only, by sshd_config's own ListenAddress (not SD's); other computers cannot reach it"
+                exit 0
+            }
+            Write-Log ("allow-ssh-groups: sshd listens for other computers (" + ($wide -join ', ') + ")" + $(if ($had) { "; SD's local-only block was taken out" } else { '' }))
+        }
+        exit 0
+    }
+
     # 30 Nov 26 - RELEASE_1.1 411: the upgrade's repair, before Get-Patterns: it moves no group and needs none resolved.
     if ($RepairForceCommand) {
         $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -491,7 +665,9 @@ try {
     $lines = @(Get-Content -Path $cfg)
 
     if ($Remove) {
-        $new = Remove-OurBlock $lines
+        # 03 Dec 26 - RELEASE_1.1 439 (Fable's review, finding 1): the uninstall takes SD's local-only ListenAddress block out too, or
+        # sshd stays on loopback after SD and the scripts that undo it are gone.
+        $new = @(Remove-OurBlock @(Remove-ListenBlock $lines))
         if ($new.Count -eq $lines.Count) {
             Write-Log "allow-ssh-groups: no SD block present, nothing removed"
             exit 0

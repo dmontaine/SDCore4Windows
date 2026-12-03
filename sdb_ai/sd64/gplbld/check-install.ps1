@@ -694,6 +694,23 @@ function Test-NetTypes ($rule, $what, $fix) {
     }
 }
 try { Test-NetTypes (Get-NetFirewallRule -Name 'SD-API-In-TCP' -ErrorAction SilentlyContinue) 'the SD API' 'remote.api on' } catch { }
+# 03 Dec 26 - RELEASE_1.1 438 (Fable's network audit, A3).  WHETHER WINDOWS FIREWALL FILTERS AT ALL, once for ssh and the API.  SD's
+# rules gate nothing on a network type whose firewall is off or allows incoming by default (Linux: "NOT GATED BY THIS MACHINE'S
+# FIREWALL"), and admit nobody where it blocks all incoming connections.  Report only (Info): a profile is the administrator's.  The
+# ActiveStore is what is in force, Group Policy included; it reads unelevated.
+function Show-FwProfiles ($what) {
+    try { $fps = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop) }
+    catch { Info 'Whether Windows Firewall is on could not be read.'; return }
+    $unf = @($fps | Where-Object { [string]$_.Enabled -eq 'False' -or [string]$_.DefaultInboundAction -eq 'Allow' } | ForEach-Object { [string]$_.Name })
+    $blk = @($fps | Where-Object { [string]$_.Enabled -ne 'False' -and [string]$_.AllowInboundRules -eq 'False' } | ForEach-Object { [string]$_.Name })
+    if ($unf.Count -gt 0) {
+        Info ('On ' + ($unf -join ', ') + ' networks Windows Firewall does not filter, so other computers can reach ' + $what + ' whatever SD''s rules say.')
+    }
+    if ($blk.Count -gt 0) {
+        Info ('On ' + ($blk -join ', ') + ' networks Windows Firewall blocks all incoming connections, so SD''s rules let nobody in there.')
+    }
+}
+Show-FwProfiles $(if ($null -ne $sshSvc) { 'ssh and the SD API' } else { 'the SD API' })
 if ($null -ne $sshSvc) {
     try {
         $dsh = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\OpenSSH' -Name 'DefaultShell' -ErrorAction Stop).DefaultShell
@@ -708,14 +725,21 @@ if ($null -ne $sshSvc) {
             $sdRule = @(Get-NetFirewallRule -ErrorAction SilentlyContinue |
                         Where-Object { $_.DisplayName -like 'OpenSSH SSH Server*' -and $_.Direction -eq 'Inbound' }) | Select-Object -First 1
         }
+        # 03 Dec 26 - RELEASE_1.1 441: ssh-firewall.ps1 now sets EVERY OpenSSH rule (the capability's and the MSI's), so each is SD's
+        # rule here too, not "another" one; $sdOthers are the ones beside $sdRule.
+        $sdOthers = @(Get-NetFirewallRule -ErrorAction SilentlyContinue |
+                      Where-Object { $_.DisplayName -like 'OpenSSH SSH Server*' -and [string]$_.Direction -eq 'Inbound' -and
+                                     (($null -eq $sdRule) -or ($_.Name -ne $sdRule.Name)) })
+        $sdNames = @($sdOthers | ForEach-Object { [string]$_.Name }) + $(if ($sdRule) { @([string]$sdRule.Name) } else { @() })
         $stray = @(Get-NetFirewallPortFilter -Protocol TCP -ErrorAction Stop | Where-Object { @($_.LocalPort) -contains '22' } |
                    Get-NetFirewallRule -ErrorAction SilentlyContinue |
                    Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and
-                                  (($null -eq $sdRule) -or ($_.Name -ne $sdRule.Name)) })
+                                  ($sdNames -notcontains [string]$_.Name) })
         # 03 Dec 26 - RELEASE_1.1 437 (owner: ssh and the API "need to be accessible remotely ... the same between linux and windows").
         # SD's rule open to any address but on fewer network types than Domain, Private and Public is reachable only while Windows calls
         # the network that type: the capability's rule is Private, and "remote" was found working on a Private network only.
         Test-NetTypes $sdRule 'ssh' 'remote.ssh on'
+        foreach ($r2 in $sdOthers) { Test-NetTypes $r2 'ssh' 'remote.ssh on' }   # 03 Dec 26 - RELEASE_1.1 441
         if ($stray.Count -gt 0) {
             Problem ('Another firewall rule also lets computers reach ssh (port 22): ' + (($stray | ForEach-Object { $_.DisplayName }) -join ', ') + '.')
             Info ('Who may reach ssh is decided by SD Core''s rule' + $(if ($sdRule) { ' "' + $sdRule.DisplayName + '"' } else { '' }) + '.')

@@ -2,6 +2,19 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   WHO CAN REACH SSH AND THE API IS REPORTED IN FULL, AND KEPT.
+
+             What        - remote.ssh, remote.api and the installation check say where Windows Firewall does not filter
+                           (off, or allowing all incoming) or blocks all incoming, and name any Block rule that wins
+                           over SD Core's own.
+                         - When SD Core installed the ssh server, "this computer only" also makes the server listen on
+                           this computer only, so it holds even where the firewall does not filter.
+                         - Every OpenSSH firewall rule is set, where both of Windows' ssh servers left one.
+                         - If you close the API on some types of network, an uninstall that keeps the database and the
+                           reinstall that follows keep it closed there.
+                         - Remote administration refuses a connection that does not come from this computer.
+             Why         - Each makes what SD Core reports and does match what other computers can actually reach.
+
 3 Dec 26   REMOTE SSH AND THE REMOTE API WORK ON EVERY TYPE OF NETWORK.
 
              What        - Letting other computers connect over ssh, or reach the SD API, now opens it whatever Windows
