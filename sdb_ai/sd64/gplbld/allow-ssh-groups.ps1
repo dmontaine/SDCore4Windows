@@ -665,9 +665,11 @@ try {
     $lines = @(Get-Content -Path $cfg)
 
     if ($Remove) {
-        # 03 Dec 26 - RELEASE_1.1 439 (Fable's review, finding 1): the uninstall takes SD's local-only ListenAddress block out too, or
-        # sshd stays on loopback after SD and the scripts that undo it are gone.
-        $new = @(Remove-OurBlock @(Remove-ListenBlock $lines))
+        # 03 Dec 26 - RELEASE_1.1 450 (agreed with Linux, mail T0720; CLAUDE.md: tight security is delivered): the uninstall KEEPS SD's
+        # local-only ListenAddress block.  Taking it out would open the ssh server SD installed to other computers on the way out, a
+        # wider setting nobody asked for.  The uninstaller's closing box says it was kept and names the lines to delete (sd.iss
+        # SshLocalOnlyKeptNote), as Linux's names its drop-in.  (Fable's finding 1 first had it removed; Linux decided 30 Nov to keep.)
+        $new = @(Remove-OurBlock $lines)
         if ($new.Count -eq $lines.Count) {
             Write-Log "allow-ssh-groups: no SD block present, nothing removed"
             exit 0

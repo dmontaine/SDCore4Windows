@@ -28,8 +28,9 @@ FILES = {
     "ssh": os.path.join(HERE, "ssh-firewall.ps1"),
     "ags": os.path.join(HERE, "allow-ssh-groups.ps1"),
     "chk": os.path.join(HERE, "check-install.ps1"),
+    "iss": os.path.join(HERE, "sd.iss"),
 }
-EXPECTED = 22
+EXPECTED = 23
 
 UNF_COND = "[string]$_.Enabled -eq 'False' -or [string]$_.DefaultInboundAction -eq 'Allow'"
 BLK_COND = "[string]$_.Enabled -ne 'False' -and [string]$_.AllowInboundRules -eq 'False'"
@@ -139,10 +140,17 @@ def checks(s):
        and "Remove-NetFirewallRule" not in sh and "Disable-NetFirewallRule" not in sh)
     ck("B3 442 Write-State prints each rule's display name and Profile",
        STATE in sh and "\"  (\" + $rule.DisplayName + \")  Enabled=\"" in sh)
+    # 03 Dec 26 - RELEASE_1.1 450 (agreed with Linux, T0720): the uninstall KEEPS the local-only block and the closing box says so
+    ck("U1 450 the uninstall (-Remove) keeps SD's local-only block, and the uninstaller's closing box names it and the lines to delete",
+       "$new = @(Remove-OurBlock $lines)" in ag and "Remove-ListenBlock $lines))" not in ag.split("if ($Remove) {", 1)[-1].split("if (-not $Installed)", 1)[0]
+       and "Body := Body + SshLocalOnlyKeptNote;" in s["iss"]
+       and "'Kept: the ssh server SD Core installed still listens on this computer only. '" in s["iss"])
     return rows
 
 
 MUTANTS = [
+    ("the uninstall opens the server on the way out", "ags", "$new = @(Remove-OurBlock $lines)", "$new = @(Remove-OurBlock @(Remove-ListenBlock $lines))"),
+    ("the closing box says nothing of the kept block", "iss", "  Body := Body + SshLocalOnlyKeptNote;", "  Body := Body;"),
     ("the local profile store is read", "ssh", "@(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)", "@(Get-NetFirewallProfile -ErrorAction Stop)"),
     ("default-inbound Allow is not seen", "ssh", UNF_COND, "[string]$_.Enabled -eq 'False'"),
     ("block-all is not seen", "ssh", BLK_COND, "$false"),

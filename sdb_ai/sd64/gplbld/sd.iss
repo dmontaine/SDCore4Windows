@@ -7137,6 +7137,23 @@ end;
   dialogs about one outcome is how a reader learns to click through them, and
   an uninstall is exactly where that habit costs a database.  So: TWO log
   lines, ONE dialog stating both. }
+{ 03 Dec 26 - RELEASE_1.1 450 (agreed with Linux, mail T0720): the uninstall keeps SD's local-only ListenAddress block (439), so the
+  ssh server SD installed is not opened to other computers on the way out.  Said in the closing box, with the lines to delete, as
+  Linux's uninstaller names its drop-in.  '' when sshd_config has no such block. }
+function SshLocalOnlyKeptNote: String;
+var
+  Cfg: String;
+  Text: AnsiString;
+begin
+  Result := '';
+  Cfg := ExpandConstant('{commonappdata}\ssh\sshd_config');
+  if FileExists(Cfg) and LoadStringFromFile(Cfg, Text) then
+    if Pos('# --- BEGIN SD local-only ssh (RELEASE_1.1 439) ---', String(Text)) > 0 then
+      Result := #13#10#13#10 + 'Kept: the ssh server SD Core installed still listens on this computer only. ' +
+                'To let other computers connect, delete the lines from "# --- BEGIN SD local-only ssh" to ' +
+                '"# --- END SD local-only ssh ---" in ' + Cfg + ' and restart the ssh server (Restart-Service sshd).';
+end;
+
 procedure RecordDatabaseChoice(const DataPath: String;
                                const Deleted, Failed, ConfDeleted, ConfFailed: Boolean);
 var
@@ -7185,6 +7202,7 @@ begin
     Body := Body + 'The database was kept. The configuration file was removed.'
   else
     Body := Body + 'The database and the configuration file were removed.';
+  Body := Body + SshLocalOnlyKeptNote;   { 03 Dec 26 - RELEASE_1.1 450 }
 
   if Failed or ConfFailed then
     MsgBox(Body + #13#10#13#10 +
