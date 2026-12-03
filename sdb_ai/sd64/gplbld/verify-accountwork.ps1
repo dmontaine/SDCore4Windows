@@ -20,7 +20,7 @@
 #       inherited from the account directory.
 #   T3  SDSYS LOGTOs into a: the program runs; BASIC and a VOC and a dictionary write are ALLOWED (a's gates).  Then into n:
 #       BASIC (12413) and a VOC write (12410) are REFUSED (n's gates) - the session is the entered account, not SDSYS.
-#   T5  ...then LOGTO SDSYS from there: back, the administrator again (MODIFY.ACCOUNT answers with the account's gates, 12414).
+#   T5  ...then LOGTO SDSYS from there: back, the administrator again (MODIFY.ACCOUNT a voc-on answers 10080, not 2001; 3 Dec 26).
 #   T4  a's own Windows user signs on over ssh: runs the program SDSYS made, overwrites its source, recompiles, runs it again.
 #   T6  n's own Windows user signs on over ssh: BASIC is refused in n (12413, the control), then LOGTO g: the program runs and
 #       BASIC compiles - the group's bp.edit, not n's.
@@ -167,14 +167,18 @@ try {
     $o3 = Invoke-SDInternal @("LOGTO $A", 'RUN BP ZT1', 'BASIC BP ZT1', 'COPY FROM VOC TO VOC WHO,ZTVOC3',
                               'CREATE.FILE ZTF3', 'COPY FROM DICT ZTF3 TO DICT ZTF3 @ID,ZTD3',
                               "LOGTO $N", 'BASIC BP ZT1', 'COPY FROM VOC TO VOC WHO,ZTVOC3N',
-                              'LOGTO SDSYS', "MODIFY.ACCOUNT $A")
+                              'LOGTO SDSYS', "MODIFY.ACCOUNT $A voc-on")   # 3 Dec 26: an action it already has - 10080 is the administrator's answer, 2001 anyone else's
     Show 'LOGTO a; LOGTO n; LOGTO SDSYS (T3, T5)' $o3
     Note "T3 the program SDSYS made runs in $A ('ZT1 RAN $A')" $true ($o3 -match ("ZT1 RAN " + [regex]::Escape($A) + '\b'))
+    # 3 Dec 26 (w1204): the LOGTO from a to n must itself be admitted, or the n rows below are read in a (they were: "got 5" for a)
+    Note "T3 LOGTO $N from $A is admitted (no 10003): the session came from SDSYS" 0 (Count-Of $o3 'User not allowed in requested account')
     Note "T3 in ${A}: BASIC compiles, the VOC and the dictionary take a write (its gates)" 3 ((Count-Of $o3 'Compiled 1 program(s) with no errors') + (Count-Of $o3 '1 record(s) copied.'))
     Note "T3 in ${N}: BASIC refused 12413 (its gates, not SDSYS's)" 1 (Count-Of $o3 'Programs can only be compiled or cataloged by an account that has bp.edit')
     Note "T3 in ${N}: a VOC write refused 12410" 1 (Count-Of $o3 'The VOC can only be changed by an account that has voc.edit')
     Step 'T5' 'LOGTO SDSYS from n: back, and the administrator again'
-    Note 'T5 MODIFY.ACCOUNT answers in SDSYS (12414 "Account ... has VOC.EDIT")' $true ($o3 -match ('Account ' + [regex]::Escape($A) + ' has VOC\.EDIT'))
+    # 3 Dec 26 (w1204): MODIFY.ACCOUNT with no action prints its usage to anyone; voc-on, which a already has, is answered 10080 only to the administrator
+    Note 'T5 MODIFY.ACCOUNT answers in SDSYS as the administrator (10080 "already had that access", no 2001)' $true `
+         (($o3 -match ([regex]::Escape($A) + ' already had that access')) -and ((Count-Of $o3 'Command requires administrator privileges') -eq 0))
     Note 'T5 no refusal of the way back (10002) and no "not in your VOC"' 0 ((Count-Of $o3 'SDSYS Account access is restricted') + (Count-Of $o3 'MODIFY.ACCOUNT is not in your VOC'))
 
     Step 'T4' "$A's own Windows user over ssh: runs what SDSYS made, overwrites its source, recompiles, runs again"

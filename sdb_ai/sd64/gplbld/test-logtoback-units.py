@@ -122,6 +122,13 @@ def checks(s):
     auth = lg.find("if into.sdsys then logto.ok = @true else gosub logto.authorised")
     ck("C3 ...the way back enters @sdsys itself after the register read, and only into.sdsys skips logto.authorised",
        reg < back < auth and lg.count("gosub logto.authorised") == 1 and lg.count("logto.ok = @true") == 1, "back %d auth %d" % (back, auth))
+    # 03 Dec 26 - RELEASE_1.1 420 (spec B1, as Linux S.319's "if not(logto.marked) and not(is_grp_member(...))"): a session that came from SDSYS
+    #   enters any registered account; everyone else needs the group.  verify-accountwork w1204 T3 found it missing (SDSYS's Windows user is in no sdu_ group).
+    la = between(cp, "\nlogto.authorised:", "\n* ======")
+    sus = la.find("if upcase(trim(acc.record<ACC$SUSPENDED>, ' ', 'B')) = 'SUSPENDED' then")
+    mark = la.find("if not(kernel(K$OS.SDSYS.USER, -1)) and not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then\n      display sysmsg(10003)")
+    ck("C4 logto.authorised: the mark (K$OS.SDSYS.USER) or the account's group admits, after the suspension refusal (as Linux S.319)",
+       0 < sus < mark and la.count("is_grp_member(") == 1, "suspended %d mark %d" % (sus, mark))
     return rows
 
 
@@ -129,6 +136,10 @@ MUTANTS = [
     ("cproc", "the gate is not asked", "if into.sdsys and not(kernel(K$OS.SDSYS.USER, -1)) then", "if into.sdsys and @false then"),
     ("cproc", "the way back takes the register's path", "      acc.rec = @sdsys\n      new.account = 'sdsys'", "      new.account = 'sdsys'"),
     ("cproc", "every account skips the group test", "if into.sdsys then logto.ok = @true else gosub logto.authorised", "logto.ok = @true"),
+    ("cproc", "SDSYS's session needs the group again", "   if not(kernel(K$OS.SDSYS.USER, -1)) and not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then",
+     "   if not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then"),
+    ("cproc", "the mark admits anyone", "   if not(kernel(K$OS.SDSYS.USER, -1)) and not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then",
+     "   if @false and not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then"),
     ("jm", "a network logon is let in", "    if (!inter || net) {", "    if (!inter) {"),
     ("jm", "an unelevated token is let in", "    if (!admins) {\n        snprintf(why, whylen, \"the process is not elevated\");\n        return 0;\n    }\n    return 1;\n}\n\nint win32_job_admin_path",
      "    return 1;\n}\n\nint win32_job_admin_path"),
@@ -168,8 +179,8 @@ def main():
     rows = checks(s)
     for name, ok, why in rows:
         print("  [%s] %s%s" % ("PASS" if ok else "FAIL", name, ("   <- " + why) if (not ok and why) else ""))
-    if len(rows) != 10:     # 02 Dec 26: C1b added (RELEASE_1.1 424), C1c (RELEASE_1.1 421)
-        print("CANNOT RUN: expected 10 checks, made %d" % len(rows))
+    if len(rows) != 11:     # 02 Dec 26: C1b added (RELEASE_1.1 424), C1c (RELEASE_1.1 421); 03 Dec 26: C4 (RELEASE_1.1 420)
+        print("CANNOT RUN: expected 11 checks, made %d" % len(rows))
         return 2
     failed = sum(1 for r in rows if not r[1])
     print("test-logtoback-units: %d checks, %d failed" % (len(rows), failed))

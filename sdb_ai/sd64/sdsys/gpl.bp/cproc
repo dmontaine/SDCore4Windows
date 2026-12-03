@@ -18,6 +18,8 @@
 * 
 * 
 * START-HISTORY:
+* 03 Dec 26 Windows port - RELEASE_1.1 420 (spec B1, as Linux S.319): logto.authorised admits a session that came from SDSYS (K$OS.SDSYS.USER)
+*           to any registered account; SDSYS's own signed-in session was refused at every user account (verify-accountwork w1204, T3).
 * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec P2/P3, as Linux d0d859c8 and 6e549956): run.in RUN, and DEBUG as before, run in a process of
 *           their own that the SD service starts as the account's own Windows user (a group account's as sdrunin with its group); this session
 *           only relays (!runin_run, !runin_debug), says 15198 when the program ends with a status, and the usage line is 15199.  The file and
@@ -5109,7 +5111,13 @@ logto.authorised:
       return
    end
 
-   if not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then
+* 03 Dec 26 Windows port - RELEASE_1.1 420 (spec B1, as Linux S.319: "the administrator's pass is the mark now (the flag is off once it has
+*   left SDSYS); no wider: only a session admitted to SDSYS holds it").  A SESSION THAT CAME FROM SDSYS (K$OS.SDSYS.USER) MAY ENTER ANY
+*   REGISTERED ACCOUNT, as on Linux; everyone else needs the account's group.  Without it SDSYS's own signed-in session was refused (10003)
+*   at every user account - the SDSYS Windows user is in no sdu_ group - and the owner's "the whole purpose of being able to logto another
+*   user is to be able to test programs as that user" could not be done; verify-accountwork w1204's T3 found it (a LOGTO from one account
+*   to the next).  A suspended account is still refused above, to the administrator too (P-4645).
+   if not(kernel(K$OS.SDSYS.USER, -1)) and not(is_grp_member(@logname,acc.record<ACC$GROUP>)) then
       display sysmsg(10003) ;* User not allowed in requested account
       return
    end
