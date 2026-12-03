@@ -94,6 +94,21 @@ function Write-Log {
     Append-Log $Message
 }
 
+# 03 Dec 26 - RELEASE_1.1 449 (docs review; Linux S.337 agreed "never mark a server SD may not have installed"): when THIS script
+# installs a server that was not here (the MSI or the capability; never "already installed", never an UninstallPending re-add), it
+# records that SD installed it, as the installer's NoteSshInstalledBySd does, so "ssh.server install" then "remote.ssh off" binds sshd
+# to this computer (allow-ssh-groups -ListenLocal, 439) as an install from the installer does.  Read back, and said.
+function Set-SdInstalledMarker {
+    try {
+        if (-not (Test-Path 'HKLM:\SOFTWARE\SD')) { New-Item -Path 'HKLM:\SOFTWARE\SD' -Force | Out-Null }
+        Set-ItemProperty -Path 'HKLM:\SOFTWARE\SD' -Name 'SshInstalledBySd' -Value '1' -Type String
+        $v = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\SD' -Name 'SshInstalledBySd' -ErrorAction Stop).SshInstalledBySd
+        Write-Log ('install-ssh: recorded that SD installed this ssh server (HKLM\SOFTWARE\SD SshInstalledBySd = ' + $v + ')')
+    } catch {
+        Write-Log ('install-ssh: could NOT record that SD installed this ssh server: ' + $_.Exception.Message)
+    }
+}
+
 $ErrorActionPreference = 'Stop'
 $CapName = 'OpenSSH.Server~~~~0.0.1.0'
 
@@ -157,6 +172,7 @@ try {
             Write-Log ('install-ssh: FAILED - the OpenSSH MSI reported success but left no ' + $msiSshd)
             exit 1
         }
+        Set-SdInstalledMarker       # 03 Dec 26 - RELEASE_1.1 449: installed here, from the MSI
         if ($p.ExitCode -eq 3010 -and $null -eq (Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
             Write-Log "install-ssh: installed, RESTART REQUIRED before the service can start"
             exit 2
@@ -185,6 +201,9 @@ try {
         $a = Invoke-Dism -DismArgs '/Add-Capability', ('/CapabilityName:' + $CapName), '/NoRestart'
         Append-Log ('install-ssh: ran ' + $a.Command + '  -> exit ' + $a.Code)
         foreach ($l in $a.Lines) { Append-Log ('    ' + $l) }
+        # 03 Dec 26 - RELEASE_1.1 449: installed here from the capability - but an UninstallPending re-add only cancels the removal of a
+        # server that was already here, so it is not marked.
+        if ((($a.Code -eq 0) -or ($a.Code -eq $DismRestartNeeded)) -and ($state -ne 'UninstallPending')) { Set-SdInstalledMarker }
         if ($a.Code -eq $DismRestartNeeded) {
             Write-Log "install-ssh: installed, RESTART REQUIRED before the service can start"
             exit 2

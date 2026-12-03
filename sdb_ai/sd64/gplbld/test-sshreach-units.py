@@ -29,8 +29,9 @@ FILES = {
     "ags": os.path.join(HERE, "allow-ssh-groups.ps1"),
     "chk": os.path.join(HERE, "check-install.ps1"),
     "iss": os.path.join(HERE, "sd.iss"),
+    "ins": os.path.join(HERE, "install-ssh.ps1"),
 }
-EXPECTED = 23
+EXPECTED = 24
 
 UNF_COND = "[string]$_.Enabled -eq 'False' -or [string]$_.DefaultInboundAction -eq 'Allow'"
 BLK_COND = "[string]$_.Enabled -ne 'False' -and [string]$_.AllowInboundRules -eq 'False'"
@@ -145,10 +146,17 @@ def checks(s):
        "$new = @(Remove-OurBlock $lines)" in ag and "Remove-ListenBlock $lines))" not in ag.split("if ($Remove) {", 1)[-1].split("if (-not $Installed)", 1)[0]
        and "Body := Body + SshLocalOnlyKeptNote;" in s["iss"]
        and "'Kept: the ssh server SD Core installed still listens on this computer only. '" in s["iss"])
+    # 03 Dec 26 - RELEASE_1.1 449: ssh.server install (install-ssh.ps1) marks only a server it installed itself
+    ins = code(s["ins"])
+    ck("M1 449 install-ssh.ps1 records SshInstalledBySd after its MSI install and its capability install, never for an UninstallPending re-add or a server already here",
+       "Set-SdInstalledMarker       # 03 Dec 26 - RELEASE_1.1 449: installed here, from the MSI" in s["ins"]
+       and "if ((($a.Code -eq 0) -or ($a.Code -eq $DismRestartNeeded)) -and ($state -ne 'UninstallPending')) { Set-SdInstalledMarker }" in ins
+       and ins.count("Set-SdInstalledMarker") == 3)
     return rows
 
 
 MUTANTS = [
+    ("an UninstallPending re-add is marked as SD's", "ins", " -and ($state -ne 'UninstallPending')) { Set-SdInstalledMarker }", ") { Set-SdInstalledMarker }"),
     ("the uninstall opens the server on the way out", "ags", "$new = @(Remove-OurBlock $lines)", "$new = @(Remove-OurBlock @(Remove-ListenBlock $lines))"),
     ("the closing box says nothing of the kept block", "iss", "  Body := Body + SshLocalOnlyKeptNote;", "  Body := Body;"),
     ("the local profile store is read", "ssh", "@(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)", "@(Get-NetFirewallProfile -ErrorAction Stop)"),
