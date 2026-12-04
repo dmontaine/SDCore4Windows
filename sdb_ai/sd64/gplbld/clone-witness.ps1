@@ -76,7 +76,12 @@ function Invoke-Pve([string] $Method, [string] $Path, [hashtable] $Form = @{}) {
     $lines = $raw.TrimEnd() -split "`n"
     $code = $lines[-1].Trim()
     $body = ($lines[0..([Math]::Max(0, $lines.Count - 2))] -join "`n")
-    if ($code -notmatch '^2') { Fail ($Method + ' ' + $Path + ' answered HTTP ' + $code + ': ' + $body.Substring(0, [Math]::Min(300, $body.Length))) }
+    if ($code -notmatch '^2') {
+        $why = $Method + ' ' + $Path + ' answered HTTP ' + $code + ': ' + $body.Substring(0, [Math]::Min(300, $body.Length))
+        # 4 Dec 26: while a clone reboots its guest agent answers 500 "not running"; a caller that waits retries on a throw
+        if ($script:PveSoft) { throw $why }
+        Fail $why
+    }
     try { return (ConvertFrom-Json $body).data } catch { return $body }
 }
 
@@ -123,7 +128,7 @@ function Invoke-AgentExec([string] $Cmd, [int] $WaitSec = 600) {
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Cmd))
     $r = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/exec') @{
              command = @('powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', $enc) }
-    if (-not $r.pid) { Fail ('agent exec gave no pid: ' + ($r | ConvertTo-Json -Compress)) }
+    if (-not $r.pid) { $why = 'agent exec gave no pid: ' + ($r | ConvertTo-Json -Compress); if ($script:PveSoft) { throw $why }; Fail $why }
     for ($i = 0; $i -lt ($WaitSec / 2); $i++) {
         Start-Sleep -Seconds 2
         $s = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/exec-status?pid=' + $r.pid)
@@ -291,13 +296,15 @@ switch ($Action) {
         $setupPs = @(
             "`$pw = '$testerPw'",
             "Set-LocalUser -Name tester -Password (ConvertTo-SecureString `$pw -AsPlainText -Force)",
+            # 4 Dec 26 - the HomeLab desk's fix (homelab-mail 20261204-082220, tested on its clone 190): the template's sysprep
+            # answer file signs tester in once at the clone's first boot and leaves AutoLogonCount behind; with it, Winlogon cut
+            # this sign-in short and cleared AutoAdminLogon (clone 201, 3 Dec).  Removed first, every clone of the current 9004.
+            "Remove-ItemProperty -Path '$wlKey' -Name AutoLogonCount -ErrorAction SilentlyContinue",
+            "Remove-ItemProperty -Path '$wlKey' -Name AutoLogonChecked -ErrorAction SilentlyContinue",
             "Set-ItemProperty -Path '$wlKey' -Name AutoAdminLogon -Value '1'",
             "Set-ItemProperty -Path '$wlKey' -Name DefaultUserName -Value 'tester'",
             "Set-ItemProperty -Path '$wlKey' -Name DefaultDomainName -Value `$env:COMPUTERNAME",
             "Set-ItemProperty -Path '$wlKey' -Name DefaultPassword -Value `$pw",
-            # ForceAutoLogon: measured on clone 201 (3 Dec 26), the first automatic sign-in was signed out 7 s in (4647, user
-            # initiated) and Windows then cleared AutoAdminLogon, so the task never ran.  Forced, Winlogon signs in again.
-            "Set-ItemProperty -Path '$wlKey' -Name ForceAutoLogon -Value '1'",
             "`$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File $dir\run-install.ps1'",
             # two minutes after the sign-in: at +7 s setup's first net.exe failed to start (0xc0000142, an "Application Error"
             # popup; clone 201, 3 Dec 26) while the new desktop session was still starting, and setup stopped there
@@ -325,13 +332,35 @@ switch ($Action) {
         Say 'rebooting the clone; tester signs in by itself and the task runs setup on that desktop'
         $null = Invoke-CloneSsh $ip 'Restart-Computer -Force'
         Start-Sleep -Seconds 60
+        # 4 Dec 26 - MEASURED ON CLONE 201: the first automatic sign-in after tester's password is changed is signed out by the
+        # session ~8 s in (4647) and Windows clears AutoAdminLogon/DefaultUserName (DefaultPassword stays); the next boot's
+        # sign-in holds.  So: if after 150 s of uptime setup has not started and nobody is signed in, the sign-in is re-armed
+        # (no password sent: the stored one survives) and the clone rebooted - at most twice.  Each re-arm is printed.
+        $script:PveSoft = $true
         $done = $false
-        for ($i = 0; $i -lt 60 -and -not $done; $i++) {
+        $rearms = 0
+        $rearm = "`$w='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; Remove-ItemProperty `$w -Name AutoLogonCount -ErrorAction SilentlyContinue; " +
+                 "Set-ItemProperty `$w -Name AutoAdminLogon -Value '1'; Set-ItemProperty `$w -Name DefaultUserName -Value 'tester'; " +
+                 "Set-ItemProperty `$w -Name DefaultDomainName -Value `$env:COMPUTERNAME; Restart-Computer -Force"
+        for ($i = 0; $i -lt 70 -and -not $done; $i++) {
             try {
-                $r = Invoke-AgentExec ('Get-Content -LiteralPath ''' + $dir + '\run-install.log'' -ErrorAction SilentlyContinue') 60
-                if ($r[1] -match '(?m)^done ') { $done = $true; Write-Output $r[1] } else { Start-Sleep -Seconds 20 }
+                $r = Invoke-AgentExec ("'up ' + [int]((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds; " +
+                                       "'desktop ' + [bool](Get-Process explorer -ErrorAction SilentlyContinue); " +
+                                       "Get-Content -LiteralPath '" + $dir + "\run-install.log' -ErrorAction SilentlyContinue") 60
+                if ($r[1] -match '(?m)^done ') { $done = $true; Write-Output $r[1]; break }
+                $up = 0; if ($r[1] -match '(?m)^up (\d+)') { $up = [int]$Matches[1] }
+                if (($r[1] -notmatch '(?m)^start ') -and ($r[1] -match 'desktop False') -and ($up -gt 150)) {
+                    if ($rearms -ge 2) { Fail 'nobody signed in after two re-armed reboots' }
+                    $rearms++
+                    Say ('nobody signed in ' + $up + ' s after boot and setup not started: re-arming the automatic sign-in, reboot ' + $rearms)
+                    try { $null = Invoke-AgentExec $rearm 30 } catch { }
+                    Start-Sleep -Seconds 60
+                    continue
+                }
+                Start-Sleep -Seconds 20
             } catch { Start-Sleep -Seconds 20 }
         }
+        $script:PveSoft = $false
         if (-not $done) { Fail 'run-install.log never said done in 20 minutes' }
         $r = Invoke-AgentExec ("'answer file still there: ' + (Test-Path '$dir\sd-setup.conf'); " +
                                "Select-String -LiteralPath '$dir\setup.log' -Pattern 'SD: silent install|refusing|exited [1-9]' | ForEach-Object { `$_.Line.Substring(24) }; " +
@@ -340,7 +369,13 @@ switch ($Action) {
         Write-Output $r[1]
         if ($r[1] -notmatch 'answer file still there: False') { Fail 'the answer file is still on the clone' }
         if ($r[1] -notmatch 'silent install done') { Fail 'finish-install did not finish (its log above)' }
-        Say 'install done'
+        # 4 Dec 26: "done" is not enough - clone 201 finished with both SD passwords unset; each password is required by its line
+        foreach ($want in @('SDSYS Windows password: set from the answer file', 'SDSYS SD Core password: set from the answer file',
+                            'tester SD Core password: set from the answer file')) {
+            if ($r[1] -notmatch [regex]::Escape($want)) { Fail ('finish-install''s log does not say: ' + $want) }
+        }
+        if ($r[1] -match 'a password step FAILED|ERROR:') { Fail 'finish-install reported a failed step (its log above)' }
+        Say 'install done: answer file deleted, three passwords set, the check ran'
     }
     'Remove' {
         Say ('stopping and destroying clone ' + $Id)

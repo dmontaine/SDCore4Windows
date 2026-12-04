@@ -55,8 +55,13 @@ function Get-Checks([string] $iss, [string] $fin, [System.Collections.ArrayList]
     Add 'F1 finish-install: no sdsys-password, or one that breaks the rule, exits 1 before anything is set' (
         $code.Contains("if (-not `$Answers.ContainsKey('sdsys-password') -or (`$Answers['sdsys-password'] -eq '')) {") -and
         $code.Contains("-not (Test-PasswordComplex -Password `$Answers[`$k])) {"))
-    Add 'F3 the SD passwords go on standard input from a temp file, deleted after; never in ArgumentList' (
-        $code.Contains('-RedirectStandardInput $tmp') -and $code.Contains('Remove-Item -LiteralPath $tmp -Force') -and
+    # F3 (measured on clone 201, 4 Dec 26): a redirected stdin file set nothing; CR LF lines gave an empty repeat; ONE piped item,
+    # the answers joined by a bare CR, no byte-order mark, set the password.  The output is printed with the password masked.
+    Add 'F3 the SD passwords go through a pipe as one CR-joined item (ASCII, masked output); never a file or an argument' (
+        $code.Contains('$out = (($Plain + "`r" + $Plain) | & $SdExe @SdArgs 2>&1') -and
+        $code.Contains('$OutputEncoding = New-Object System.Text.ASCIIEncoding') -and
+        $code.Contains("Write-Host (`$out.Replace(`$Plain, '<password>'))") -and
+        (-not $code.Contains('-RedirectStandardInput')) -and
         ($code -notmatch "ArgumentList[^\n]*Answers\[") -and ($code -notmatch "SdAnswered @\([^)]*Answers"))
     Add 'F4 the silent path runs check-install -Yes -NoPause' ($code.Contains('& $Check -Yes -NoPause'))
 }
@@ -112,6 +117,8 @@ if ($SelfTest) {
         @('the answer file is not deleted', 'fin', '    Remove-Item -LiteralPath $Path -Force' + "`r`n", "`r`n"),
         @('a password on the command line', 'fin', "@('-internal', '-QUIET', 'MODIFY.PASSWORD', `$AttachUser) `$Answers['account-password']", "@('-internal', '-QUIET', 'MODIFY.PASSWORD', `$AttachUser, `$Answers['account-password']) `$Answers['account-password']"),
         @('the check waits for a key', 'fin', '& $Check -Yes -NoPause', '& $Check -Yes'),
+        @('the answers joined by CR LF again (an empty repeat)', 'fin', '(($Plain + "`r" + $Plain) |', '(($Plain + "`r`n" + $Plain) |'),
+        @('the password left unmasked in the output', 'fin', "Write-Host (`$out.Replace(`$Plain, '<password>'))", 'Write-Host $out'),
         @('the silent exit skips the flag again', 'iss', "    begin`n      InstallReachedPostInstall := True;`n      Exit;", "    begin`n      Exit;")
     )
     $holes = 0

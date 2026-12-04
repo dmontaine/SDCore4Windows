@@ -569,26 +569,31 @@ function ConvertTo-SecurePassword([string] $Plain) {
     return $s
 }
 
-# An SD verb that asks for a password twice on its own hidden prompts (SDSYS_PW_SETUP, MODIFY.PASSWORD) is given the answer on
-# STANDARD INPUT, from a file in this elevated user's TEMP that lives only for the run and is overwritten and deleted after it -
-# never on a command line, which Win32_Process.CommandLine would show.  The same internal marker as the asking path.
+# An SD verb that asks for a password twice on its own hidden prompts (SDSYS_PW_SETUP, MODIFY.PASSWORD) is given the answer
+# through a PowerShell PIPE - never on a command line, which Win32_Process.CommandLine would show, and never in a file.
+# MEASURED on clone 201, 4 Dec 26: a redirected stdin FILE (Start-Process -RedirectStandardInput) set nothing, as "cmd < file"
+# ends sd.exe at its first prompt; a pipe of two CR LF lines gave "New password" the password and "Repeat" an EMPTY line (SD
+# reads a line at CR, so the LF is a second line); ONE piped item, the two answers joined by a bare CR, with no byte-order mark
+# ($OutputEncoding ASCII), gave "Password set for account SDSYS".  The verb's output is printed with the password masked.  The
+# same internal marker as the asking path.
 function Invoke-SdAnswered([string[]] $SdArgs, [string] $Plain) {
-    $tmp = Join-Path $env:TEMP ('sd-answer-' + [guid]::NewGuid().ToString('N') + '.txt')
     . (Join-Path $PSScriptRoot 'internal-marker.ps1')
     $marked = $false
+    $keepEnc = $OutputEncoding
+    $keepEap = $ErrorActionPreference
     try {
-        [IO.File]::WriteAllText($tmp, ($Plain + "`r`n" + $Plain + "`r`n"), [Text.Encoding]::ASCII)
         $marked = Set-SdInternalMarker -SdsysDir $SysDir -Writer 'finish-install'
-        $p = Start-Process -FilePath $SdExe -ArgumentList $SdArgs -NoNewWindow -Wait -PassThru `
-                           -RedirectStandardInput $tmp -ErrorAction Stop
-        return $p.ExitCode
+        $OutputEncoding = New-Object System.Text.ASCIIEncoding
+        $ErrorActionPreference = 'Continue'      # sd.exe's stderr must not become a terminating error
+        $out = (($Plain + "`r" + $Plain) | & $SdExe @SdArgs 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+        $code = $LASTEXITCODE
+        Write-Host ($out.Replace($Plain, '<password>'))
+        return $code
     }
     finally {
+        $OutputEncoding = $keepEnc
+        $ErrorActionPreference = $keepEap
         if ($marked) { $null = Remove-SdInternalMarker -SdsysDir $SysDir }
-        if (Test-Path -LiteralPath $tmp) {
-            try { [IO.File]::WriteAllBytes($tmp, (New-Object byte[] ([int](Get-Item -LiteralPath $tmp).Length))) } catch { }
-            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
-        }
     }
 }
 
@@ -873,9 +878,10 @@ if ($null -ne $Answers) {
         Write-Host ('ERROR: no SDSYS account to set a password on (install-sdsys.ps1 exit ' + $SdsysCode + '; install-sdsys.log says why).')
         $SilentFailed = $true
     }
-    $SdsysCode = -1      # the asking switch below has nothing to do
+    $SdsysCode = -2      # the asking switch below has nothing to do (-2: done by the silent path; says nothing)
 }
 switch ($SdsysCode) {
+    -2 { }
     0 {
         Set-SdsysPassword -LogFile $SdsysLog
     }
