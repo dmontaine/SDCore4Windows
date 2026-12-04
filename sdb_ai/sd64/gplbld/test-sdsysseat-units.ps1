@@ -414,7 +414,11 @@ while ((Get-Date) -lt $until) {
     Start-Sleep -Milliseconds 300
 }
 $reportWhileHung = Test-Path -LiteralPath $outH
-$null = & taskkill.exe /PID $pp.Id /T /F 2>&1
+# 4 Dec 26: under load a child of the tree may already be exiting, taskkill says "could not be terminated" on stderr, and
+# under 'Stop' that line ended this guard with no summary (free tier 20261204-091621, PARALLEL ONLY).  The kill is cleanup,
+# not a check: its words are printed, never fatal.
+try { $kill = & taskkill.exe /PID $pp.Id /T /F 2>&1 | ForEach-Object { [string]$_ } } catch { $kill = $_.Exception.Message }
+Write-Output ('  (cleanup) taskkill of the hung tree: ' + (@($kill) -join ' | '))
 Start-Sleep -Milliseconds 500
 Check 'WHILE sd is still running, the .part file holds the header and the line sd already printed' (($partText -match '^SEAT identity=') -and ($partText -match 'FIRSTLINE-BEFORE-THE-HANG')) $partText
 Check 'and the final report does NOT exist yet (the hang was real, not a finished run)' (-not $reportWhileHung) 'the report appeared while sd was still hanging'
