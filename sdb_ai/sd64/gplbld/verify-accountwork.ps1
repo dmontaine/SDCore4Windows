@@ -26,8 +26,14 @@
 #       BASIC (12413) and a VOC write (12410) are REFUSED (n's gates) - the session is the entered account, not SDSYS.
 #   T5  ...then LOGTO SDSYS from there: back, the administrator again (MODIFY.ACCOUNT a voc-on answers 10080, not 2001; 3 Dec 26).
 #   T4  a's own Windows user signs on over ssh: runs the program SDSYS made, overwrites its source, recompiles, runs it again.
-#   T6  n's own Windows user signs on over ssh: BASIC is refused in n (12413, the control), then LOGTO g: the program runs and
-#       BASIC compiles - the group's bp.edit, not n's.
+#   T9  (3 Dec 26, RELEASE_1.1 424, spec B6) SDSYS: OS-ON for a and g, then RUN.IN a RUN BP ZT9 and RUN.IN g RUN BP ZT9, ZT9 printing
+#       OS.EXECUTE whoami: a's own Windows user in a, sdrunin in g (P3), never SDSYS.
+#   T10 SDSYS LOGTO a, RUN BP ZT9: OS.EXECUTE refused (10054; P1, no shell after an administrator's LOGTO); ZT1, no shell, runs.
+#   T8  (3 Dec 26, RELEASE_1.1 429) SDSYS turns SH on for g: MODIFY.ACCOUNT g SH-ON answers 10102 "has SH yes", not the old 10105
+#       ("a group account ... has no shell to permit").
+#   T6  n's own Windows user signs on over ssh: BASIC and SH are refused in n (12413, 10053: the controls), then LOGTO g: the
+#       program runs, BASIC compiles, and SH whoami prints n's own Windows user - the group's bp.edit and SH, not n's, and what
+#       runs runs as the member who entered.
 #
 # NOT SHIPPED.  assert-current exempts every verify- script stage.py and sd.iss do not name.
 
@@ -237,12 +243,47 @@ try {
     Note "T4 $A's user wrote two copies (one over SDSYS's source) and recompiled over SDSYS's object" 3 ((Count-Of $r4.Out '1 record(s) copied.') + (Count-Of $r4.Out 'Compiled 1 program(s) with no errors'))
     Note 'T4 no access error' 0 ([regex]::Matches($r4.Out, '(?i)permission denied|access is denied|status 3035|status 3018')).Count
 
-    Step 'T6' "$N's own Windows user over ssh: BASIC refused in $N, then LOGTO ${G}: the group's program runs and BASIC compiles"
-    $r6 = Invoke-SdAsTestUser -Name $N -Password $pwN -Commands @('BASIC BP NOSUCH', "LOGTO $G", 'RUN BP ZG6', 'BASIC BP ZG6', 'RUN BP ZG6')
+    # 3 Dec 26 - RELEASE_1.1 424 (spec B6 T9, T10): what a program runs under RUN.IN is the account's identity, and after an
+    # administrator's LOGTO there is no OS access.  ZT9 prints whoami behind 'ZTOS ': only a real OS.EXECUTE prints "ZTOS <computer>\".
+    Step 'T9' "SDSYS: OS-ON for $A and $G; RUN.IN $A RUN BP ZT9 and RUN.IN $G RUN BP ZT9 - whoami is $A's user, then sdrunin"
+    [IO.File]::WriteAllText((Join-Path $sysBp 'zt9'), "os.execute `"whoami`" capturing w`ncrt `"ZTOS `" : trim(w<1>)`n")
+    $o9 = Invoke-SDSys @("COPY FROM BP TO $ptrA ZT9", "COPY FROM BP TO $ptrG ZT9", "RUN.IN $A BASIC BP ZT9", "RUN.IN $G BASIC BP ZT9",
+                         "MODIFY.ACCOUNT $A OS-ON", "MODIFY.ACCOUNT $G OS-ON", "RUN.IN $A RUN BP ZT9", "RUN.IN $G RUN BP ZT9")
+    Show 'COPY, RUN.IN BASIC, OS-ON, RUN.IN RUN (T9)' $o9
+    $comp = $env:COMPUTERNAME
+    Note 'T9 ZT9 copied into both accounts and compiled there by RUN.IN' 4 ((Count-Of $o9 '1 record(s) copied.') + (Count-Of $o9 'Compiled 1 program(s) with no errors'))
+    Note "T9 OS-ON answers 10102 for $A and for $G ('has SH ..., OS.EXECUTE yes')" 2 ([regex]::Matches($o9, '(?i)Account (' + [regex]::Escape($A) + '|' + [regex]::Escape($G) + ') has SH (yes|no), OS\.EXECUTE yes')).Count
+    Note "T9 RUN.IN $A RUN: whoami is $A's own Windows user ('ZTOS $comp\$A')" 1 ([regex]::Matches($o9, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count
+    Note "T9 RUN.IN $G RUN: whoami is sdrunin, the group accounts' user ('ZTOS $comp\sdrunin')" 1 ([regex]::Matches($o9, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + 'sdrunin') + '\b')).Count
+    Note 'T9 nothing ran as SDSYS (no "ZTOS ...\sdsys")' 0 ([regex]::Matches($o9, '(?i)ZTOS [^\s]*\\sdsys\b')).Count
+    Note 'T9 no OS.EXECUTE refusal (10054) under RUN.IN' 0 (Count-Of $o9 'is not permitted to use OS.EXECUTE')
+
+    Step 'T10' "SDSYS LOGTO $A, RUN BP ZT9: OS.EXECUTE refused (P1); RUN BP ZT1 (no shell) runs"
+    $o10 = Invoke-SDInternal @("LOGTO $A", 'RUN BP ZT9', 'RUN BP ZT1', 'LOGTO SDSYS')
+    Show "LOGTO $A; RUN BP ZT9; RUN BP ZT1 (T10)" $o10
+    Note "T10 after SDSYS's LOGTO into $A, OS.EXECUTE is refused (10054)" $true ((Count-Of $o10 'is not permitted to use OS.EXECUTE') -ge 1)
+    Note 'T10 and nothing ran (no "ZTOS <computer>\")' 0 ([regex]::Matches($o10, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92))).Count
+    Note "T10 a program without a shell runs ('ZT1 RAN $A')" $true ($o10 -match ('ZT1 RAN ' + [regex]::Escape($A) + '\b'))
+
+    # 3 Dec 26 - RELEASE_1.1 429 (owner, 2 Dec: "429 yes"): a GROUP account may have SH, off until the administrator turns it on.
+    Step 'T8' "SDSYS: MODIFY.ACCOUNT $G SH-ON - allowed on a group account now (10102), not refused (10105)"
+    $o8 = Invoke-SDSys @("MODIFY.ACCOUNT $G SH-ON")
+    Show "MODIFY.ACCOUNT $G SH-ON (T8)" $o8
+    # OS.EXECUTE is yes here: T9 turned it on for g first.
+    Note "T8 SH-ON on $G answers 10102 'Account $G has SH yes, OS.EXECUTE yes'" $true ($o8 -match ('(?i)Account ' + [regex]::Escape($G) + ' has SH yes, OS\.EXECUTE yes'))
+    Note "T8 no 10105 refusal ('is a group account and has no Windows user')" 0 (Count-Of $o8 'is a group account and has no Windows user')
+
+    Step 'T6' "$N's own Windows user over ssh: BASIC and SH refused in $N, then LOGTO ${G}: the group's program runs, BASIC compiles, SH runs as $N"
+    $r6 = Invoke-SdAsTestUser -Name $N -Password $pwN -Commands @('BASIC BP NOSUCH', 'SH whoami', "LOGTO $G", 'RUN BP ZG6', 'BASIC BP ZG6', 'RUN BP ZG6', 'SH whoami')
     Show "ssh $N (exit $($r6.ExitCode))" ((Strip $r6.Out) + "`n" + $r6.Err)
     Note "T6 control: in $N BASIC is refused 12413" 1 (Count-Of $r6.Out 'Programs can only be compiled or cataloged by an account that has bp.edit')
     Note "T6 in $G the program runs twice ('ZG6 RAN $G')" 2 ([regex]::Matches($r6.Out, ('ZG6 RAN ' + [regex]::Escape($G) + '\b'))).Count
     Note "T6 in $G BASIC compiles: the group's bp.edit, the same for every member" 1 (Count-Of $r6.Out 'Compiled 1 program(s) with no errors')
+    # SH whoami twice: refused in n (no SH; 10053 names n), then in g it prints n's OWN Windows user - only a real run prints
+    # "<computer>\<n>"; the command line says "whoami" and the refusal says "<n> is not permitted", neither with the backslash.
+    $whoN = $env:COMPUTERNAME + [char]92 + $N
+    Note "T6 control: in $N SH is refused (10053 '$N is not permitted to use the shell')" 1 ([regex]::Matches($r6.Out, ('(?i)' + [regex]::Escape($N) + ' is not permitted to use the shell'))).Count
+    Note "T6 in $G SH runs (the group's SH) as $N's own Windows user ('$whoN')" 1 ([regex]::Matches($r6.Out, ('(?i)' + [regex]::Escape($whoN) + '\b'))).Count
 }
 catch {
     if ("$_" -ne 'REFUSED') { Write-Host "verify-accountwork: THREW - $_"; Write-Host $_.ScriptStackTrace }
@@ -252,7 +293,7 @@ finally {
     Write-Host ''
     Write-Host '== removing what this run made'
     try { Show 'pointers' (Invoke-SDSys @("DELETE VOC $ptrA", "DELETE VOC $ptrG")) } catch { Write-Host "   DELETE VOC threw: $_" }
-    foreach ($d in @($sysBp, $sysObj)) { foreach ($p in @('zt1', 'zg6')) {
+    foreach ($d in @($sysBp, $sysObj)) { foreach ($p in @('zt1', 'zg6', 'zt9')) {
         @(Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $p }) |
             ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } } }
     foreach ($x in @($G, $A, $N)) {
