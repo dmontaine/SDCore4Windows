@@ -40,6 +40,9 @@
 #            (clone 201 kept between runs, owner 4 Dec "yes to both"); agent errors decoded from CLIXML.
 # 04 Dec 26  SignInTester and an Interactive RunStep (the admin caller); Python copied by PutTree; RunStep -Patch (Fable's
 #            condition 2: unshipped verify-*.ps1 only, SHA-256 read back, the run says PATCHED); per-repository trees recorded.
+# 04 Dec 26  InstallCore: setup-autologon and the reboot through the guest agent, not ssh; an ssh-server\ MSI beside -Installer is
+#            copied beside it on the clone (the release layout); -RemoveOpenSsh takes the template's server off before setup
+#            (RELEASE_1.1 439, 449: SD on a machine with no ssh server).
 # END-HISTORY
 
 param(
@@ -54,7 +57,8 @@ param(
     [string] $Local = '',
     [string] $Remote = '',
     [string] $Installer = '',
-    [string] $Tasks = ''
+    [string] $Tasks = '',
+    [switch] $RemoveOpenSsh
 )
 
 $ErrorActionPreference = 'Stop'
@@ -353,6 +357,12 @@ switch ($Action) {
             if ($LASTEXITCODE -ne 0) { Fail 'copying the installer failed' }
             & $PSCommandPath -Action Put -Id $Id -Local $ans -Remote ($dir + '\sd-setup.conf')
             if ($LASTEXITCODE -ne 0) { Fail 'copying the answer file failed' }
+            # 4 Dec 26 - THE RELEASE LAYOUT: an ssh-server\OpenSSH-Win64-*.msi beside the installer goes beside it on the clone too
+            # (sd.iss FindBeside), so "Install the OpenSSH server" installs offline as it does from the release folder.
+            foreach ($m in @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $Installer) 'ssh-server') -Filter 'OpenSSH-Win64-*.msi' -ErrorAction SilentlyContinue)) {
+                & $PSCommandPath -Action Put -Id $Id -Local $m.FullName -Remote ($dir + '\ssh-server\' + $m.Name)
+                if ($LASTEXITCODE -ne 0) { Fail ('copying ' + $m.Name + ' failed') }
+            }
         } finally {
             Remove-Item -LiteralPath $ans -Force -ErrorAction SilentlyContinue
             Say ('local answer file deleted: ' + (-not (Test-Path -LiteralPath $ans)))
@@ -414,11 +424,29 @@ switch ($Action) {
         } finally {
             Remove-Item -LiteralPath $runLocal, $setLocal -Force -ErrorAction SilentlyContinue
         }
-        $r = Invoke-CloneSsh $ip ('powershell -NoProfile -ExecutionPolicy Bypass -File ' + $dir + '\setup-autologon.ps1')
+        # 4 Dec 26 - -RemoveOpenSsh (RELEASE_1.1 439, 449): the template's OpenSSH server (the Windows capability) is taken off
+        # AFTER everything is copied (scp needs it) and BEFORE setup, so SD meets a machine with no ssh server.  Both sshd.exe
+        # paths sd.iss SshdInstalled reads are printed before and after; either still there fails the step.
+        if ($RemoveOpenSsh) {
+            $rm = "`$p = @('C:\Windows\System32\OpenSSH\sshd.exe', 'C:\Program Files\OpenSSH\sshd.exe'); " +
+                  "'before: ' + ((`$p | ForEach-Object { `$_ + '=' + (Test-Path -LiteralPath `$_) }) -join ', '); " +
+                  "'capabilities: ' + ((Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | ForEach-Object { `$_.Name + '=' + `$_.State }) -join ', '); " +
+                  "Stop-Service sshd -Force -ErrorAction SilentlyContinue; " +
+                  "Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Where-Object { `$_.State -eq 'Installed' } | ForEach-Object { `$r = Remove-WindowsCapability -Online -Name `$_.Name; 'removed ' + `$_.Name + ' restart needed=' + `$r.RestartNeeded }; " +
+                  "'after: ' + ((`$p | ForEach-Object { `$_ + '=' + (Test-Path -LiteralPath `$_) }) -join ', '); " +
+                  "'sshd service: ' + [bool](Get-Service sshd -ErrorAction SilentlyContinue)"
+            $r = Invoke-AgentExec $rm 900
+            Say ('remove OpenSSH (exit ' + $r[0] + '):')
+            Write-Output $r[1]
+            if ($r[1] -notmatch '(?m)^after: .*sshd\.exe=False, .*sshd\.exe=False\s*$') { Fail 'an sshd.exe is still on the clone after the removal' }
+        }
+        # 4 Dec 26 - THROUGH THE GUEST AGENT, NOT ssh (as the steps after the install): with -RemoveOpenSsh there is no ssh by now.
+        # As SYSTEM the script sets tester's password and Winlogon (HKLM) and registers tester's task exactly as before.
+        $r = Invoke-AgentExec ('powershell -NoProfile -ExecutionPolicy Bypass -File ' + $dir + '\setup-autologon.ps1') 120
         Say ('setup-autologon: ' + $r[1].Trim())
         if ($r[1] -notmatch 'this script deleted: True') { Fail 'the automatic sign-in was not set up' }
         Say 'rebooting the clone; tester signs in by itself and the task runs setup on that desktop'
-        $null = Invoke-CloneSsh $ip 'Restart-Computer -Force'
+        try { $null = Invoke-AgentExec 'Restart-Computer -Force' 30 } catch { Say ('restart request: ' + $_.Exception.Message + ' (expected while it goes down)') }
         Start-Sleep -Seconds 60
         # 4 Dec 26 - MEASURED ON CLONE 201: the first automatic sign-in after tester's password is changed is signed out by the
         # session ~8 s in (4647) and Windows clears AutoAdminLogon/DefaultUserName (DefaultPassword stays); the next boot's
