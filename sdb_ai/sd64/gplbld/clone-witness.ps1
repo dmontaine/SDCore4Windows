@@ -38,12 +38,15 @@
 # 03 Dec 26  New: the owner's two requests above.
 # 04 Dec 26  -Budget on test runs; free-pass before PutTree/InstallCore; Start, Stop, Snapshot, Rollback and the source manifest
 #            (clone 201 kept between runs, owner 4 Dec "yes to both"); agent errors decoded from CLIXML.
+# 04 Dec 26  SignInTester and an Interactive RunStep (the admin caller); Python copied by PutTree; RunStep -Patch (Fable's
+#            condition 2: unshipped verify-*.ps1 only, SHA-256 read back, the run says PATCHED); per-repository trees recorded.
 # END-HISTORY
 
 param(
     [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'PutTree', 'InstallCore', 'SignInSdsys', 'SignInTester', 'RunStep', 'Remove', 'List',
                  'Start', 'Stop', 'Snapshot', 'Rollback')] [string] $Action = 'List',
     [string] $Budget = '',
+    [switch] $Patch,
     [string] $Name = '',
     [string] $Step = '',
     [int]    $Id = 0,
@@ -77,7 +80,8 @@ foreach ($f in @($Curl, $Ssh, $Scp)) { if (-not (Test-Path -LiteralPath $f)) { R
 if (-not (Test-Path -LiteralPath $TokenFile)) { Refuse ('no token at ' + $TokenFile) }
 $Token = (Get-Content -LiteralPath $TokenFile -TotalCount 1).Trim()
 if ($Action -ne 'List' -and ($Id -lt 200 -or $Id -gt 299)) { Refuse ('-Id ' + $Id + ' is outside this agent''s range 200-299') }
-if (@('New', 'PutTree', 'InstallCore', 'SignInSdsys', 'SignInTester', 'RunStep') -contains $Action) {
+# 4 Dec 26 (Fable): Exec of a script file (-Local) is a test run too - run C escaped both gates - so it states a budget as well
+if ((@('New', 'PutTree', 'InstallCore', 'SignInSdsys', 'SignInTester', 'RunStep') -contains $Action) -or ($Action -eq 'Exec' -and $Local -ne '')) {
     if ($Budget.Trim() -eq '') { Refuse ('-Action ' + $Action + ' is a test run: give -Budget ''<the runs planned, and which one this is>'' (CLAUDE.md, a testing budget)') }
     Say ('budget: ' + $Budget.Trim())
 }
@@ -99,6 +103,26 @@ function Get-Manifest {
     }
     $t = Get-SdTreeState
     return @($t, ('tree ' + $t + ' (' + ($heads -join ', ') + ', plus uncommitted edits if any)'))
+}
+# One repository's would-commit tree id, as free-pass.ps1 makes it (a temporary index; the real one untouched).
+function Get-RepoTree([string] $Repo) {
+    $r = Join-Path $script:FpProjDir $Repo
+    $idx = Join-Path ([IO.Path]::GetTempPath()) ('cw-index-' + [guid]::NewGuid().ToString('N'))
+    $keep = $env:GIT_INDEX_FILE
+    try {
+        $env:GIT_INDEX_FILE = $idx
+        $null = & git -C $r read-tree HEAD 2>$null
+        $null = & git -C $r add -A 2>$null
+        return ((& git -C $r write-tree 2>$null | Select-Object -First 1).Trim())
+    } finally {
+        if ($null -eq $keep) { Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue } else { $env:GIT_INDEX_FILE = $keep }
+        Remove-Item -LiteralPath $idx -Force -ErrorAction SilentlyContinue
+    }
+}
+# Get-SdTreeState's hash for a given pair of trees (the same text, the same digest).
+function Get-StateOf([string] $CoreTree, [string] $SoloTree) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes(('SDCore4Windows ' + $CoreTree + "`n" + 'SDCore4WindowsSolo ' + $SoloTree))
+    return ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes))).Replace('-', '').Substring(0, 16)
 }
 function Assert-FreePass {
     $r = Test-SdFreePass 'SDCore4Windows'
@@ -266,8 +290,13 @@ switch ($Action) {
         # 03 Dec 26 - THROUGH THE GUEST AGENT, NOT ssh, AS SYSTEM.  SD's install restricts ssh sign-in (its route groups), and the
         # first silent install on clone 201 measured that: setup exit 0, then "Permission denied" for tester.  The agent does not
         # depend on sshd, so it reads a clone whatever SD did to ssh.  -Command is PowerShell, passed base64 (-EncodedCommand).
-        if ($Command -eq '') { Refuse 'no -Command' }
-        Say ('agent exec (SYSTEM): ' + $Command)
+        # 4 Dec 26: -Local <file> gives a script's text, which a -Command argument through a nested powershell would mangle
+        if ($Command -eq '' -and $Local -ne '') {
+            if (-not (Test-Path -LiteralPath $Local)) { Refuse ('no file ' + $Local) }
+            $Command = Get-Content -LiteralPath $Local -Raw
+            Say ('agent exec (SYSTEM) of ' + $Local + ' (' + $Command.Length + ' characters)')
+        } elseif ($Command -eq '') { Refuse 'no -Command (or -Local <script file>)' }
+        else { Say ('agent exec (SYSTEM): ' + $Command) }
         $r = Invoke-AgentExec $Command
         Write-Output $r[1]
         Say ('exit ' + $r[0])
@@ -483,7 +512,8 @@ switch ($Action) {
         Say ('python on the clone: ' + ($r[1].Trim() -replace "`r?`n", '; '))
         if ($r[1] -notmatch 'Python 3\.\d+' -or $r[1] -notmatch [regex]::Escape('machine PATH starts: ' + $pyDest)) { Fail 'Python is not on the clone''s machine PATH' }
         if ((Get-SdTreeState) -ne $man[0]) { Fail 'the tree here changed while it was being copied: PutTree again' }
-        $st = Read-State; Set-Field $st 'tree' $man[0]; Set-Field $st 'manifest' $man[1]; Save-State $st
+        $st = Read-State; Set-Field $st 'tree' $man[0]; Set-Field $st 'manifest' $man[1]
+        Set-Field $st 'coreTree' (Get-RepoTree 'SDCore4Windows'); Set-Field $st 'soloTree' (Get-RepoTree 'SDCore4WindowsSolo'); Save-State $st
         Say ('source on the clone: ' + $man[1])
     }
     'SignInSdsys' {
@@ -622,15 +652,57 @@ switch ($Action) {
         Say ('here now:          ' + $now[1])
         Say ('source on clone:   ' + $(if ($st.manifest) { $st.manifest } else { '(none: PutTree not run)' }))
         Say ('installed from:    ' + $(if ($st.installedManifest) { $st.installedManifest } else { '(none: InstallCore not run)' }))
-        if ($st.tree -ne $now[0] -or $st.installedTree -ne $now[0]) {
-            Refuse 'the clone''s source or install is not the tree here now: Rollback to a snapshot before the change, then PutTree and InstallCore'
+        if (($st.tree -ne $now[0] -or $st.installedTree -ne $now[0]) -and -not $Patch) {
+            Refuse 'the clone''s source or install is not the tree here now: Rollback to a snapshot before the change, then PutTree and InstallCore (or -Patch, verifier scripts only)'
+        }
+        if ($st.tree -ne $now[0]) {
+            # 4 Dec 26 - -Patch, FABLE'S CONDITION 2: a verifier script may be hot-patched onto an installed clone; nothing else.
+            # The installed tree must be the clone's source tree, the Solo tree unchanged, and every Core file that differs a
+            # verify-*.ps1 that stage.py and sd.iss do not name (so not shipped) - or this harness, which never goes to the clone.
+            # Each patched file is copied by the guest agent and its SHA-256 read back; the run says PATCHED.
+            if ($st.installedTree -ne $st.tree) { Refuse 'the clone was installed from another tree than its source: no patching' }
+            $soloNow = Get-RepoTree 'SDCore4WindowsSolo'
+            $coreNow = Get-RepoTree 'SDCore4Windows'
+            $oldCore = $st.coreTree
+            if (-not $oldCore) {
+                foreach ($c in @(& git -C (Join-Path $script:FpProjDir 'SDCore4Windows') rev-list -n 30 HEAD)) {
+                    $t = (& git -C (Join-Path $script:FpProjDir 'SDCore4Windows') rev-parse ($c + '^{tree}')).Trim()
+                    if ((Get-StateOf $t $soloNow) -eq $st.tree) { $oldCore = $t; Say ('the clone''s Core tree is commit ' + $c.Substring(0, 12) + '''s, Solo''s is unchanged'); break }
+                }
+            } elseif ((Get-StateOf $oldCore $soloNow) -ne $st.tree) { $oldCore = $null }
+            if (-not $oldCore) { Refuse 'cannot tell what differs from the clone''s tree (Solo changed, or its Core tree is not a recent commit): Rollback and reinstall' }
+            $core = Join-Path $script:FpProjDir 'SDCore4Windows'
+            $changed = @(& git -C $core diff-tree -r --name-only $oldCore $coreNow)
+            $shipText = (Get-Content -Raw (Join-Path $PSScriptRoot 'stage.py')) + (Get-Content -Raw (Join-Path $PSScriptRoot 'sd.iss'))
+            $send = @()
+            foreach ($f in $changed) {
+                if ($f -eq 'sdb_ai/sd64/gplbld/clone-witness.ps1') { Say ('differs, host only: ' + $f); continue }
+                $leaf = Split-Path -Leaf $f
+                if ($f -notmatch '^sdb_ai/sd64/gplbld/verify-[^/]+\.ps1$' -or $shipText.IndexOf($leaf, [StringComparison]::OrdinalIgnoreCase) -ge 0) { Refuse ('differs and may not be patched: ' + $f) }
+                $send += $f
+            }
+            if ($send.Count -eq 0) { Refuse '-Patch with nothing to patch' }
+            Assert-FreePass
+            foreach ($f in $send) {
+                $localF = Join-Path $core ($f -replace '/', '\')
+                $remoteF = 'C:\sdw\src\' + ($f -replace '/', '\')
+                $null = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-write') @{ file = $remoteF; 'content@' = $localF }
+                $want = (Get-FileHash -LiteralPath $localF -Algorithm SHA256).Hash
+                $r = Invoke-AgentExec ("(Get-FileHash -LiteralPath '" + $remoteF + "' -Algorithm SHA256).Hash") 60
+                if ($r[1].Trim() -ne $want) { Fail ('patched ' + $f + ' reads back ' + $r[1].Trim() + ', not ' + $want) }
+                Say ('PATCHED (verifier script, SHA-256 read back): ' + $f)
+            }
+            # 4 Dec 26 (Fable): recorded, so a Snapshot cannot label a patched clone with the unpatched tree; Rollback clears it
+            Set-Field $st 'patched' ($send -join ', '); Save-State $st
         }
         $run = 'c' + $Id + (Get-Date -Format 'HHmm')
         $log = 'C:\sdw\step-' + $Step + '.log'
         $runner = @(
             "`$id = [Security.Principal.WindowsIdentity]::GetCurrent()",
             "('CALLER ' + `$id.Name + ' elevated=' + (New-Object Security.Principal.WindowsPrincipal(`$id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) + ' interactive=' + [bool](`$id.Groups | Where-Object { `$_.Value -eq 'S-1-5-4' }) + ' session=' + (Get-Process -Id `$PID).SessionId) | Set-Content '$log'",
-            "& 'C:\sdw\src\sdb_ai\sd64\gplbld\VerifyInstall2.ps1' -Run $run -Only $Step *>> '$log'",
+            # 4 Dec 26 (Fable): one encoding for the whole log - "*>>" wrote UTF-16 between two ANSI lines, so the evidence printed
+            # NUL-interleaved and a host-side match on it would silently find nothing
+            "& 'C:\sdw\src\sdb_ai\sd64\gplbld\VerifyInstall2.ps1' -Run $run -Only $Step *>&1 | Out-File -LiteralPath '$log' -Append -Encoding ascii -Width 250",
             "Add-Content -LiteralPath '$log' -Value ('STEP EXIT ' + `$LASTEXITCODE)"
         ) -join "`r`n"
         $tmpRunner = Join-Path $StateDir ($Id.ToString() + '-run-step.ps1')
@@ -682,6 +754,7 @@ switch ($Action) {
         # WITH ITS MEMORY (vmstate): a rollback resumes the running machine, signed-in desktops included, in about a minute
         if ($Name -notmatch '^[a-z][a-z0-9]{0,30}$') { Refuse '-Name must be a lower-case letter then letters or digits (ready, installed)' }
         $st = Read-State
+        if ($st.patched) { Refuse ('the clone carries hot-patched files (' + $st.patched + '): Rollback first; a snapshot would mislabel them') }
         $have = @(Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/snapshot') | ForEach-Object { $_.name })
         if ($have -contains $Name) {
             Say ('replacing snapshot ' + $Name)
@@ -691,6 +764,7 @@ switch ($Action) {
         $up = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/snapshot') @{ snapname = $Name; vmstate = 1; description = $desc }
         Wait-Task $up ('snapshot ' + $Name)
         Set-Field $st ('snap-' + $Name) ([pscustomobject]@{ tree = $st.tree; manifest = $st.manifest; installedTree = $st.installedTree;
+                                                           coreTree = $st.coreTree; soloTree = $st.soloTree;
                                                            installedManifest = $st.installedManifest; time = (Get-Date -Format s) })
         Save-State $st
         $have = @(Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/snapshot') | ForEach-Object { $_.name })
@@ -741,7 +815,8 @@ switch ($Action) {
         Write-Output $clock[1]
         Say ('host now     ' + (Get-Date).ToUniversalTime().ToString('s'))
         # 4. the manifest goes back with the machine
-        foreach ($k in @('tree', 'manifest', 'installedTree', 'installedManifest')) { Set-Field $st $k $snap.$k }
+        foreach ($k in @('tree', 'manifest', 'installedTree', 'installedManifest', 'coreTree', 'soloTree')) { Set-Field $st $k $snap.$k }
+        Set-Field $st 'patched' ''
         Save-State $st
         Say ('clone ' + $Id + ' is back at ' + $Name + ' (' + $snap.time + '): source ' + $(if ($snap.manifest) { $snap.manifest } else { 'none' }) +
              '; installed ' + $(if ($snap.installedManifest) { $snap.installedManifest } else { 'none' }))

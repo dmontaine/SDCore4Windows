@@ -35,6 +35,9 @@
 #       program runs, BASIC compiles, and SH whoami prints n's own Windows user - the group's bp.edit and SH, not n's, and what
 #       runs runs as the member who entered.
 #
+# 04 Dec 26 - first run (clone 201, c2010541): T6's control matched the wrong words for 10053 (fixed); T9 printed no whoami
+#   under RUN.IN, so ZT9 now prints os.error() and the line count too.
+#
 # NOT SHIPPED.  assert-current exempts every verify- script stage.py and sd.iss do not name.
 
 param(
@@ -246,7 +249,9 @@ try {
     # 3 Dec 26 - RELEASE_1.1 424 (spec B6 T9, T10): what a program runs under RUN.IN is the account's identity, and after an
     # administrator's LOGTO there is no OS access.  ZT9 prints whoami behind 'ZTOS ': only a real OS.EXECUTE prints "ZTOS <computer>\".
     Step 'T9' "SDSYS: OS-ON for $A and $G; RUN.IN $A RUN BP ZT9 and RUN.IN $G RUN BP ZT9 - whoami is $A's user, then sdrunin"
-    [IO.File]::WriteAllText((Join-Path $sysBp 'zt9'), "os.execute `"whoami`" capturing w`ncrt `"ZTOS `" : trim(w<1>)`n")
+    # 4 Dec 26: and its exit status.  The first run (clone 201, c2010541) printed "ZTOS " with nothing after it under RUN.IN, and
+    # op_sh.c's child exits 127 without a word when it cannot start PowerShell; ZTERR says which it was.
+    [IO.File]::WriteAllText((Join-Path $sysBp 'zt9'), "os.execute `"whoami`" capturing w`ncrt `"ZTOS `" : trim(w<1>)`ncrt `"ZTERR `" : os.error() : `" lines `" : dcount(w, @fm)`n")
     $o9 = Invoke-SDSys @("COPY FROM BP TO $ptrA ZT9", "COPY FROM BP TO $ptrG ZT9", "RUN.IN $A BASIC BP ZT9", "RUN.IN $G BASIC BP ZT9",
                          "MODIFY.ACCOUNT $A OS-ON", "MODIFY.ACCOUNT $G OS-ON", "RUN.IN $A RUN BP ZT9", "RUN.IN $G RUN BP ZT9")
     Show 'COPY, RUN.IN BASIC, OS-ON, RUN.IN RUN (T9)' $o9
@@ -282,7 +287,9 @@ try {
     # SH whoami twice: refused in n (no SH; 10053 names n), then in g it prints n's OWN Windows user - only a real run prints
     # "<computer>\<n>"; the command line says "whoami" and the refusal says "<n> is not permitted", neither with the backslash.
     $whoN = $env:COMPUTERNAME + [char]92 + $N
-    Note "T6 control: in $N SH is refused (10053 '$N is not permitted to use the shell')" 1 ([regex]::Matches($r6.Out, ('(?i)' + [regex]::Escape($N) + ' is not permitted to use the shell'))).Count
+    # 4 Dec 26: message 10053's own words are "%1 is not permitted to use the operating system shell" (sdsys/messages/10053);
+    # this matched "use the shell" and so failed on a correct refusal (clone 201, c2010541).
+    Note "T6 control: in $N SH is refused (10053 '$N is not permitted to use the operating system shell')" 1 ([regex]::Matches($r6.Out, ('(?i)' + [regex]::Escape($N) + ' is not permitted to use the operating system shell'))).Count
     Note "T6 in $G SH runs (the group's SH) as $N's own Windows user ('$whoN')" 1 ([regex]::Matches($r6.Out, ('(?i)' + [regex]::Escape($whoN) + '\b'))).Count
 }
 catch {
