@@ -1226,6 +1226,9 @@ if ($Run) {
     # only evidence, so it is printed whether the create worked or not.
     if (Test-Path -LiteralPath $tuLog) {
         Get-Content -LiteralPath $tuLog | ForEach-Object { Write-Output ('  ' + $_) }
+    } else {
+        # 4 Dec 26 - RELEASE_1.1 419: no log is itself a finding, said out loud.
+        Write-Output ('  (no log at ' + $tuLog + ': the elevated child wrote nothing to it)')
     }
 
     # DID NOT RUN and RAN AND FAILED ARE DIFFERENT ANSWERS, and they used to
@@ -1239,6 +1242,11 @@ if ($Run) {
     }
     if ($tuRes.ExitCode -ne 0) {
         Write-Output ("VerifyInstall1: sdtestuser-admin Create exited {0} - stopping." -f $tuRes.ExitCode)
+        # 4 Dec 26 - RELEASE_1.1 419: exit 2 is "could not run"; the usual cause is named.
+        if ($tuRes.ExitCode -eq 2) {
+            Write-Output '  Exit 2 is "could not run". The usual cause is SDSYS not signed in:'
+            Write-Output '  sign in as SDSYS once (switch user), sign back in here, and rerun.'
+        }
         Write-Output '  The five steps that need it would each fail with their own wording for'
         Write-Output '  one cause, which is worse than one refusal here.'
         exit 2

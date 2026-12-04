@@ -447,6 +447,13 @@ NoteTrue 'the admin half runs SD through the seat, bounded (Invoke-SdSeatText -T
          ($adminSrc -match 'Invoke-SdSeatText\s+-Commands\s+\$SdLines\s+-TimeoutSec\s+\d+')
 NoteTrue 'the admin half proves the seat before it sweeps or makes anything' `
          ($adminSrc -match '(?m)^Assert-SdSeat\b')
+# 4 Dec 26 - RELEASE_1.1 419: through the helper the child is hidden, so the seat's
+# reason reaches the runner only through Say's -LogFile; and the runner says when no log came.
+NoteTrue 'the admin half sends the seat check''s words through Say, into -LogFile (419)' `
+         ($adminSrc -match "(?m)^Assert-SdSeat -Label 'sdtestuser-admin' \| ForEach-Object \{ Say \(\[string\]\`$_\) \}")
+$vi1Src = [IO.File]::ReadAllText((Join-Path $here 'VerifyInstall1.ps1'))
+NoteTrue 'VerifyInstall1 says out loud when the create wrote no log, and names SDSYS on exit 2 (419)' `
+         (($vi1Src -match 'the elevated child wrote nothing to it') -and ($vi1Src -match 'sign in as SDSYS once'))
 # THE NEGATIVE, WITH ITS CONTROL.  Comment lines are skipped so the history in the
 # file's own notes cannot fail it; the control proves the same scan DOES see a live
 # 'LOGTO SDSYS' where one must remain - verify-elevdoor.ps1, whose refusal of it

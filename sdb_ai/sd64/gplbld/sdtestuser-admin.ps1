@@ -168,7 +168,11 @@ if (-not (Test-Path -LiteralPath $sdExe)) {
 # "could not run", exit 2, and Assert-SdSeat prints why and exits; otherwise it
 # would surface as a Create that fails its artefact check and reads as SD saying
 # no.  VerifyInstall1 then stops at "sdtestuser-admin Create exited 2".
-Assert-SdSeat -Label 'sdtestuser-admin'
+# 4 Dec 26 - RELEASE_1.1 419: ITS WORDS GO THROUGH Say, INTO -LogFile.  Through the
+# helper this child is hidden, so what Assert-SdSeat printed ("Sign in as SDSYS
+# once ...") reached no one and the runner saw only "exited 2" with no log.  The
+# pipeline streams each line to Say before Assert-SdSeat's exit 2 ends the script.
+Assert-SdSeat -Label 'sdtestuser-admin' | ForEach-Object { Say ([string]$_) }
 
 # ---------------------------------------------------------------- the sweep
 #
