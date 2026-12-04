@@ -49,6 +49,7 @@
 #            the agent's file-read fails.
 # 04 Dec 26  -RemoveOpenSsh also sets aside the leftover C:\ProgramData\ssh and OpenSSH firewall rules: a machine that never had
 #            a server (Tier 1 found ssh-preflight refusing the removed-server machine, RELEASE_1.1 466).
+# 04 Dec 26  -KeepLeftover with -RemoveOpenSsh: the folder and rules stay, as a real removal leaves them (466's witness).
 # END-HISTORY
 
 param(
@@ -65,8 +66,10 @@ param(
     [string] $Installer = '',
     [string] $Tasks = '',
     [switch] $RemoveOpenSsh,
-    [switch] $KeptReinstall
+    [switch] $KeptReinstall,
+    [switch] $KeepLeftover
 )
+if ($KeepLeftover -and -not $RemoveOpenSsh) { Write-Host 'clone-witness: REFUSED - -KeepLeftover only means something with -RemoveOpenSsh'; exit 2 }
 
 $ErrorActionPreference = 'Stop'
 $Api      = 'https://192.168.0.3:8006/api2/json'
@@ -443,11 +446,15 @@ switch ($Action) {
                   "Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Where-Object { `$_.State -eq 'Installed' } | ForEach-Object { `$r = Remove-WindowsCapability -Online -Name `$_.Name; 'removed ' + `$_.Name + ' restart needed=' + `$r.RestartNeeded }; " +
                   "'after (files may go only at the reboot): ' + ((`$p | ForEach-Object { `$_ + '=' + (Test-Path -LiteralPath `$_) }) -join ', '); " +
                   "'capabilities after: ' + ((Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | ForEach-Object { `$_.Name + '=' + `$_.State }) -join ', '); " +
-                  "'sshd service: ' + [bool](Get-Service sshd -ErrorAction SilentlyContinue); " +
+                  "'sshd service: ' + [bool](Get-Service sshd -ErrorAction SilentlyContinue)"
+            # -KeepLeftover (RELEASE_1.1 466's witness): the removed server's folder and rules stay, as a real removal leaves them
+            if ($KeepLeftover) {
+                $rm += "; 'leftover kept: C:\ProgramData\ssh\sshd_config=' + (Test-Path -LiteralPath 'C:\ProgramData\ssh\sshd_config')"
+            } else { $rm += "; " +
                   "if (Test-Path -LiteralPath 'C:\ProgramData\ssh') { Rename-Item -LiteralPath 'C:\ProgramData\ssh' -NewName 'ssh.left-by-removal' -Force }; " +
                   "'leftover C:\ProgramData\ssh set aside: ' + (-not (Test-Path -LiteralPath 'C:\ProgramData\ssh')) + ' (now at C:\ProgramData\ssh.left-by-removal: ' + (Test-Path -LiteralPath 'C:\ProgramData\ssh.left-by-removal') + ')'; " +
                   "Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { `$_.Name -like 'OpenSSH*' } | ForEach-Object { Remove-NetFirewallRule -Name `$_.Name; 'leftover rule removed: ' + `$_.Name }; " +
-                  "'OpenSSH rules left: ' + @(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { `$_.Name -like 'OpenSSH*' }).Count"
+                  "'OpenSSH rules left: ' + @(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { `$_.Name -like 'OpenSSH*' }).Count" }
             $r = Invoke-AgentExec $rm 900
             Say ('remove OpenSSH (exit ' + $r[0] + '):')
             Write-Output $r[1]
@@ -458,8 +465,12 @@ switch ($Action) {
             # 4 Dec 26 - Tier 1: a removal leaves C:\ProgramData\ssh\sshd_config (and possibly the capability's firewall rule)
             # behind, and ssh-preflight refuses that machine (RELEASE_1.1 466).  -RemoveOpenSsh models a machine that NEVER
             # had a server, so both are set aside; the leftover config is kept beside it, the snapshot restores everything.
-            if ($r[1] -notmatch '(?m)^leftover C:\\ProgramData\\ssh set aside: True') { Fail 'C:\ProgramData\ssh is still on the clone' }
-            if ($r[1] -notmatch '(?m)^OpenSSH rules left: 0\s*$') { Fail 'an OpenSSH firewall rule is still on the clone' }
+            if ($KeepLeftover) {
+                if ($r[1] -notmatch '(?m)^leftover kept: C:\\ProgramData\\ssh\\sshd_config=True') { Fail '-KeepLeftover: no sshd_config was left to keep' }
+            } else {
+                if ($r[1] -notmatch '(?m)^leftover C:\\ProgramData\\ssh set aside: True') { Fail 'C:\ProgramData\ssh is still on the clone' }
+                if ($r[1] -notmatch '(?m)^OpenSSH rules left: 0\s*$') { Fail 'an OpenSSH firewall rule is still on the clone' }
+            }
         }
         # Fable 4 Dec 26: run-install.ps1 runs setup only when its log is absent, so a reinstall on the same clone would find the
         # last install's log and skip setup; both logs of the last install are deleted first and their absence printed.

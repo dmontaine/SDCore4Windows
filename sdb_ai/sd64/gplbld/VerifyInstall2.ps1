@@ -653,6 +653,10 @@ $steps = @(
     # 03 Dec 26 - RELEASE_1.1 456, 457: deleting a program takes its compiled code and catalog entries (the global one SDSYS's only),
     # and a second VOC name for BP cannot be deleted.  No Windows account is made, so the -Run token names the throwaway program.
     @{ Name = 'verify-delprogram.ps1'; P = @{ Token = $Run } },
+    # 04 Dec 26 - RELEASE_1.1 431, 453: remote.api moves the running SD's listener with no restart and no session ended;
+    # remote.ssh on says NOT on (12758) while sshd listens on loopback by its own ListenAddress.  A CLONE ONLY: it rewrites
+    # sshd_config and restarts sshd, puts both back and reads them back, and refuses where C:\sdw is not.
+    @{ Name = 'verify-netlive.ps1'; P = @{} },
     # 20 Aug 26 - section 8's per-account ACLs.  It is the only step that
     # deliberately breaks an ACL (icacls /reset) before putting it back.
     #
