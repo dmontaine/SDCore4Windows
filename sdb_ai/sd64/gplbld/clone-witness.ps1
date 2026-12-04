@@ -661,22 +661,36 @@ switch ($Action) {
             # verify-*.ps1 that stage.py and sd.iss do not name (so not shipped) - or this harness, which never goes to the clone.
             # Each patched file is copied by the guest agent and its SHA-256 read back; the run says PATCHED.
             if ($st.installedTree -ne $st.tree) { Refuse 'the clone was installed from another tree than its source: no patching' }
+            # 4 Dec 26 (round 2 was refused here): HOST-ONLY TOOLS may differ in either tree - they run on this computer, never on
+            # the clone - and are reported, not sent.  A named list, not a pattern: anything else that differs is refused.  It holds
+            # only while no free guard (six name these files) is ever run on a clone (Fable, 4 Dec: VerifyInstall2 and verify-* never do).
+            $hostOnly = @('sdb_ai/sd64/gplbld/clone-witness.ps1', 'sdb_ai/sd64/gplbld/check-free-tier.ps1', 'sdb_ai/sd64/gplbld/free-pass.ps1')
             $soloNow = Get-RepoTree 'SDCore4WindowsSolo'
             $coreNow = Get-RepoTree 'SDCore4Windows'
-            $oldCore = $st.coreTree
-            if (-not $oldCore) {
-                foreach ($c in @(& git -C (Join-Path $script:FpProjDir 'SDCore4Windows') rev-list -n 30 HEAD)) {
-                    $t = (& git -C (Join-Path $script:FpProjDir 'SDCore4Windows') rev-parse ($c + '^{tree}')).Trim()
-                    if ((Get-StateOf $t $soloNow) -eq $st.tree) { $oldCore = $t; Say ('the clone''s Core tree is commit ' + $c.Substring(0, 12) + '''s, Solo''s is unchanged'); break }
+            $coreDir = Join-Path $script:FpProjDir 'SDCore4Windows'
+            $soloDir = Join-Path $script:FpProjDir 'SDCore4WindowsSolo'
+            $oldCore = $null; $oldSolo = $null
+            if ($st.coreTree -and $st.soloTree -and (Get-StateOf $st.coreTree $st.soloTree) -eq $st.tree) { $oldCore = $st.coreTree; $oldSolo = $st.soloTree }
+            else {
+                # the clone's trees from its state hash: Solo's tree now or one of its last 30 commits', against Core's last 30
+                $soloTrees = @($soloNow) + @(@(& git -C $soloDir rev-list -n 30 HEAD) | ForEach-Object { (& git -C $soloDir rev-parse ($_ + '^{tree}')).Trim() })
+                $coreTrees = @(@(& git -C $coreDir rev-list -n 30 HEAD) | ForEach-Object { (& git -C $coreDir rev-parse ($_ + '^{tree}')).Trim() })
+                foreach ($s in $soloTrees) {
+                    foreach ($t in $coreTrees) { if ((Get-StateOf $t $s) -eq $st.tree) { $oldCore = $t; $oldSolo = $s; break } }
+                    if ($oldCore) { break }
                 }
-            } elseif ((Get-StateOf $oldCore $soloNow) -ne $st.tree) { $oldCore = $null }
-            if (-not $oldCore) { Refuse 'cannot tell what differs from the clone''s tree (Solo changed, or its Core tree is not a recent commit): Rollback and reinstall' }
-            $core = Join-Path $script:FpProjDir 'SDCore4Windows'
+            }
+            if (-not $oldCore) { Refuse 'cannot tell what differs from the clone''s tree (neither tree is a recent commit''s): Rollback and reinstall' }
+            Say ('the clone''s trees: Core ' + $oldCore.Substring(0, 12) + ', Solo ' + $oldSolo.Substring(0, 12))
+            foreach ($f in @(& git -C $soloDir diff-tree -r --name-only $oldSolo $soloNow)) {
+                if ($hostOnly -contains $f) { Say ('differs in Solo, host only: ' + $f) } else { Refuse ('differs in Solo and may not be patched: ' + $f) }
+            }
+            $core = $coreDir
             $changed = @(& git -C $core diff-tree -r --name-only $oldCore $coreNow)
             $shipText = (Get-Content -Raw (Join-Path $PSScriptRoot 'stage.py')) + (Get-Content -Raw (Join-Path $PSScriptRoot 'sd.iss'))
             $send = @()
             foreach ($f in $changed) {
-                if ($f -eq 'sdb_ai/sd64/gplbld/clone-witness.ps1') { Say ('differs, host only: ' + $f); continue }
+                if ($hostOnly -contains $f) { Say ('differs, host only: ' + $f); continue }
                 $leaf = Split-Path -Leaf $f
                 if ($f -notmatch '^sdb_ai/sd64/gplbld/verify-[^/]+\.ps1$' -or $shipText.IndexOf($leaf, [StringComparison]::OrdinalIgnoreCase) -ge 0) { Refuse ('differs and may not be patched: ' + $f) }
                 $send += $f
