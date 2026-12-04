@@ -34,7 +34,7 @@ SD64 = os.path.normpath(os.path.join(HERE, ".."))
 SDSYS = os.path.join(SD64, "sdsys")
 GPL = os.path.join(SDSYS, "gpl.bp")
 DOCS = os.path.join(os.environ.get("SD_DOCS_ADMIN") or os.path.normpath(os.path.join(SD64, "..", "..", "..", "SDCore4WindowsDocs", "Administrator", "markdown")),
-                    "05-remote-access-and-the-machine.md")
+                    "05a-remote-access-networks-and-tool-remote.md")   # 4 Dec 26, RELEASE_1.1 451: tool.remote's section moved to 05a
 FILES = {
     "page": os.path.join(GPL, "tool_remote"),
     "voc": os.path.join(SDSYS, "voc_template", "tool.remote"),
@@ -185,7 +185,7 @@ def checks(raw):
        "screen key returning nm" in pg and "timeout" not in pg and pg.count("gosub read.all") == 4, "read.all x%d" % pg.count("gosub read.all"))
     ck("RM14", "the page has a [?] and F1, ? and a click show tool.remote.page, whose record exists with a title, the remote access page of the administrator guide (which has a section on tool.remote) and a body",
        pg.count("'tool.remote.page'") == 2 and "call $tk_help('mark', mk.x, mk.y, 0, 0)" in pg and "call $tk_help('hit', mev, mk.x, mk.y, hit.m)" in pg and raw["help"].split("\n")[0].strip() != ""
-       and raw["help"].split("\n")[1].strip() == "administrator-05-remote-access-and-the-machine" and raw["help"].split("\n")[2].strip() != "" and "## Everything that reaches SD from outside, on one screen: `tool.remote`" in raw["doc"], "")
+       and raw["help"].split("\n")[1].strip() == "administrator-05a-remote-access-networks-and-tool-remote" and raw["help"].split("\n")[2].strip() != "" and "## Everything that reaches SD from outside, on one screen: `tool.remote`" in raw["doc"], "")
     dl = block(pg, "draw.all")
     dsl = block(pg, "draw.list")
     dd = block(pg, "draw.detail")
@@ -290,7 +290,7 @@ MUTANTS = [
     ("the page reads a secret", "RM16", sub("page", "   sd.out = rep\n", "   sd.out = rep\n   if index(rep, 'secret=', 1) then msg = 'x'\n")),
     ("the page reads on a timer", "RM13", sub("page", "      screen key returning nm\n", "      screen key timeout 3 returning nm\n")),
     ("the help key names a record that does not exist", "RM14", sub("page", "call $tk_help('box', 'tool.remote.page', hm, 0, 0)\n         if hm # '' then msg = hm\n      case nm = 'f6'", "call $tk_help('box', 'tool.remote.nopage', hm, 0, 0)\n         if hm # '' then msg = hm\n      case nm = 'f6'")),     # 1 Nov 26: F6 (the AI line) is the case after help
-    ("the help record names no page", "RM14", sub("help", "05-remote-access-and-the-machine", "")),
+    ("the help record names no page", "RM14", sub("help", "05a-remote-access-networks-and-tool-remote", "")),
     ("the list box overruns the detail", "RM15", sub("page", "d<2> = 'list' : @vm : 2 : @vm : 1 : @vm : 20 :", "d<2> = 'list' : @vm : 2 : @vm : 1 : @vm : 21 :")),
     ("the page draws a box at a literal place again", "RM15", sub("page", "screen box at lst.x,lst.y size lst.w,lst.h title t.list", "screen box at 1,7 size 138,20 title t.list")),
     ("the terminal comes back and the panes are not declared again", "RM15", sub("page", "   gosub lay.declare                                           ;* the new context holds no panes; the window may be another size\n", "")),
