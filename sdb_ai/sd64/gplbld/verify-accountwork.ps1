@@ -41,6 +41,9 @@
 #   the System 26 and Application 1000/1005 events written while it ran, to tell a missing desktop from a missing environment.
 # 04 Dec 26 - the cause was the desktop (0xc0000142, process audit c2010640); sdrunin.c now gives the child its own logon's
 #   station.  T9W prints each child's window station (Service-0x0-...$, two different); T9L runs ZT9 60 times (Fable's measurement).
+# 04 Dec 26 - run424 (c2010715): PowerShell starts now, but whoami.exe fails under RUN.IN (error 122; works over ssh).  T9 decides
+#   identity on the token (ZTID, WindowsIdentity) and keeps whoami as its own check; T9D/T9C run Fable's diagnosis under RUN.IN and
+#   over ssh; ZTW puts TEMP in the account directory (sdrunin cannot write C:\WINDOWS\TEMP).
 #
 # NOT SHIPPED.  assert-current exempts every verify- script stage.py and sd.iss do not name.
 
@@ -259,7 +262,19 @@ try {
     # first prints the child's environment as SD sees it (ENV(), op_misc.c op_env: getenv), and after the step the Windows event logs
     # are read for anything since it began: a PowerShell that could not start for want of the desktop writes System event 26
     # ("Application Popup", 0xc0000142) or Application event 1000.  Reported, not decisive: they say why, T9's notes say whether.
-    [IO.File]::WriteAllText((Join-Path $sysBp 'zt9'), "crt `"ZTENV SystemRoot=`" : env(`"SystemRoot`") : `" USERNAME=`" : env(`"USERNAME`") : `" USERPROFILE=`" : env(`"USERPROFILE`") : `" TEMP=`" : env(`"TEMP`") : `" PATH=`" : env(`"PATH`")[1,40]`nos.execute `"whoami`" capturing w`ncrt `"ZTOS `" : trim(w<1>)`ncrt `"ZTERR `" : os.error() : `" lines `" : dcount(w, @fm)`n")
+    # 4 Dec 26 (run424, c2010715): with the desktop fixed PowerShell starts, but whoami.exe fails under RUN.IN ("The data area passed
+    # to a system call is too small", exit 1; over ssh it works).  Fable: the identity is the TOKEN's user, so ZTID prints
+    # [WindowsIdentity]::GetCurrent().Name and ZTERR is that OS.EXECUTE's status; whoami is kept as ZTOS/ZTWHOERR, its own check.
+    $zt9 = @'
+crt "ZTENV SystemRoot=" : env("SystemRoot") : " USERNAME=" : env("USERNAME") : " USERPROFILE=" : env("USERPROFILE") : " TEMP=" : env("TEMP") : " PATH=" : env("PATH")[1,40]
+os.execute "[Security.Principal.WindowsIdentity]::GetCurrent().Name" capturing w
+crt "ZTID " : trim(w<1>)
+crt "ZTERR " : os.error() : " lines " : dcount(w, @fm)
+os.execute "whoami" capturing w
+crt "ZTOS " : trim(w<1>)
+crt "ZTWHOERR " : os.error()
+'@
+    [IO.File]::WriteAllText((Join-Path $sysBp 'zt9'), (($zt9 -replace "`r", '') + "`n"))
     $t9start = (Get-Date).AddSeconds(-5)
     $o9 = Invoke-SDSys @("COPY FROM BP TO $ptrA ZT9", "COPY FROM BP TO $ptrG ZT9", "RUN.IN $A BASIC BP ZT9", "RUN.IN $G BASIC BP ZT9",
                          "MODIFY.ACCOUNT $A OS-ON", "MODIFY.ACCOUNT $G OS-ON", "RUN.IN $A RUN BP ZT9", "RUN.IN $G RUN BP ZT9")
@@ -274,9 +289,11 @@ try {
     $comp = $env:COMPUTERNAME
     Note 'T9 ZT9 copied into both accounts and compiled there by RUN.IN' 4 ((Count-Of $o9 '1 record(s) copied.') + (Count-Of $o9 'Compiled 1 program(s) with no errors'))
     Note "T9 OS-ON answers 10102 for $A and for $G ('has SH ..., OS.EXECUTE yes')" 2 ([regex]::Matches($o9, '(?i)Account (' + [regex]::Escape($A) + '|' + [regex]::Escape($G) + ') has SH (yes|no), OS\.EXECUTE yes')).Count
-    Note "T9 RUN.IN $A RUN: whoami is $A's own Windows user ('ZTOS $comp\$A')" 1 ([regex]::Matches($o9, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count
-    Note "T9 RUN.IN $G RUN: whoami is sdrunin, the group accounts' user ('ZTOS $comp\sdrunin')" 1 ([regex]::Matches($o9, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + 'sdrunin') + '\b')).Count
-    Note 'T9 nothing ran as SDSYS (no "ZTOS ...\sdsys")' 0 ([regex]::Matches($o9, '(?i)ZTOS [^\s]*\\sdsys\b')).Count
+    Note "T9 RUN.IN $A RUN: the child's token is $A's own Windows user ('ZTID $comp\$A')" 1 ([regex]::Matches($o9, '(?i)ZTID ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count
+    Note "T9 RUN.IN $G RUN: the child's token is sdrunin, the group accounts' user ('ZTID $comp\sdrunin')" 1 ([regex]::Matches($o9, '(?i)ZTID ' + [regex]::Escape($comp + [char]92 + 'sdrunin') + '\b')).Count
+    Note 'T9 nothing ran as SDSYS (no "ZTID ...\sdsys", no "ZTOS ...\sdsys")' 0 ([regex]::Matches($o9, '(?i)ZT(ID|OS) [^\s]*\\sdsys\b')).Count
+    Note "T9 whoami.exe under RUN.IN names $A ('ZTOS $comp\$A'; red while RELEASE_1.1 424's whoami fault stands)" 1 ([regex]::Matches($o9, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count
+    Note "T9 whoami.exe under RUN.IN names sdrunin ('ZTOS $comp\sdrunin')" 1 ([regex]::Matches($o9, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + 'sdrunin') + '\b')).Count
     Note 'T9 no OS.EXECUTE refusal (10054) under RUN.IN' 0 (Count-Of $o9 'is not permitted to use OS.EXECUTE')
 
     # 4 Dec 26 - RELEASE_1.1 424: the child now starts with an EMPTY desktop name (sdsvc/sdrunin.c), so Windows gives it the window
@@ -285,7 +302,7 @@ try {
     # Wanted: "Service-0x0-<luid>$" for each account, never WinSta0, and a different one for a and g (two logons, two stations).
     Step 'T9W' "RUN.IN $A RUN BP ZTW and RUN.IN $G RUN BP ZTW - each child's window station is its own logon's (Service-0x0-...), two different"
     $ztw = @'
-c = "try { $q = [char]34; Add-Type -Namespace ZT -Name WS -MemberDefinition ("
+c = "try { $t = (Get-Location).Path; $env:TEMP = $t; $env:TMP = $t; $q = [char]34; Add-Type -Namespace ZT -Name WS -MemberDefinition ("
 c = c : "'[DllImport(' + $q + 'user32.dll' + $q + ')] public static extern IntPtr GetProcessWindowStation(); ' + "
 c = c : "'[DllImport(' + $q + 'user32.dll' + $q + ', CharSet = CharSet.Unicode)] public static extern bool GetUserObjectInformationW(IntPtr h, int i, System.Text.StringBuilder b, int n, out int need);'); "
 c = c : "$b = New-Object System.Text.StringBuilder 256; $n = 0; "
@@ -311,21 +328,46 @@ crt "ZTWERR " : os.error()
 
     # 4 Dec 26 - RELEASE_1.1 424: and nothing runs out after many.  Every RUN.IN is a new logon with a new station; 60 in a row
     # (30 each, alternating) must all start PowerShell (ZTERR 0, one line) and print the right user.
-    Step 'T9L' "60 x RUN.IN RUN BP ZT9 (30 $A, 30 $G alternating): every one ZTERR 0 and the right whoami"
+    Step 'T9L' "60 x RUN.IN RUN BP ZT9 (30 $A, 30 $G alternating): every one ZTERR 0 and the right token user"
     $loop = @(); for ($k = 0; $k -lt 30; $k++) { $loop += "RUN.IN $A RUN BP ZT9"; $loop += "RUN.IN $G RUN BP ZT9" }
     Write-Host ("   commands: " + $loop.Count + " (first '" + $loop[0] + "', second '" + $loop[1] + "')")
     $o9l = Strip (Invoke-SdSeatText -Commands $loop -TimeoutSec 900)
     Show 'RUN.IN RUN BP ZT9 x 60 (T9L)' $o9l
     Note 'T9L all 60 started PowerShell ("ZTERR 0 lines 1")' 60 (Count-Of $o9l 'ZTERR 0 lines 1')
-    Note "T9L 30 printed $A's own user ('ZTOS $comp\$A')" 30 ([regex]::Matches($o9l, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count
-    Note "T9L 30 printed sdrunin ('ZTOS $comp\sdrunin')" 30 ([regex]::Matches($o9l, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + 'sdrunin') + '\b')).Count
-    Note 'T9L no exit 127' 0 ([regex]::Matches($o9l, 'ZTERR 127\b')).Count
+    Note "T9L 30 printed $A's own user ('ZTID $comp\$A')" 30 ([regex]::Matches($o9l, '(?i)ZTID ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count
+    Note "T9L 30 printed sdrunin ('ZTID $comp\sdrunin')" 30 ([regex]::Matches($o9l, '(?i)ZTID ' + [regex]::Escape($comp + [char]92 + 'sdrunin') + '\b')).Count
+    Note 'T9L no exit 127' 0 ([regex]::Matches($o9l, 'ZT(ERR|WHOERR) 127\b')).Count
+
+    # 4 Dec 26 - RELEASE_1.1 424: why whoami.exe fails under RUN.IN (Fable's probe, verbatim).  Reported, not decisive: D5 at size
+    # 1024 failing means every program asking Windows for the user name fails (a product defect); D4 shows whether the S4U logon
+    # session is sound; D3 /groups counts logon SIDs.  ZTD runs under RUN.IN for both accounts here, and over ssh as the control (T9C).
+    Step 'T9D' "RUN.IN $A RUN BP ZTD and RUN.IN $G RUN BP ZTD - the whoami diagnosis (reported)"
+    $ztd = @'
+c = "$t=(Get-Location).Path; $env:TEMP=$t; $env:TMP=$t; 'D0 cwd=' + $t + ' sysroot=' + [Environment]::GetEnvironmentVariable('SystemRoot'); "
+c = c : "$i=[Security.Principal.WindowsIdentity]::GetCurrent(); 'D1 ' + $i.Name + ' auth=' + $i.AuthenticationType + ' imp=' + $i.ImpersonationLevel + ' groups=' + $i.Groups.Count; "
+c = c : "'D2 user=[' + [Environment]::UserName + ']'; "
+c = c : "foreach ($a in '', '/user', '/logonid', '/groups /fo csv /nh') { $o = cmd /c ('whoami ' + $a + ' 2>&1'); 'D3 [' + $a + '] exit=' + $LASTEXITCODE + ' lines=' + @($o).Count + ' logonsids=' + @(@($o) -match 'S-1-5-5-').Count + ' first=' + @($o)[0] }; "
+c = c : "$o = klist sessions 2>&1; 'D4 exit=' + $LASTEXITCODE; $o | % { 'D4 ' + $_ }; "
+c = c : "try { $q=[char]34; Add-Type -Namespace ZT -Name GU -MemberDefinition ('[DllImport(' + $q + 'secur32.dll' + $q + ', CharSet=CharSet.Unicode, SetLastError=true)] public static extern byte GetUserNameExW(int f, System.Text.StringBuilder b, ref uint n);'); "
+c = c : "foreach ($s in 0, 1, 1024) { $b = New-Object System.Text.StringBuilder 1100; $n=[uint32]$s; $r=[ZT.GU]::GetUserNameExW(2, $b, [ref]$n); $e=[Runtime.InteropServices.Marshal]::GetLastWin32Error(); 'D5 size=' + $s + ' ret=' + $r + ' err=' + $e + ' need=' + $n + ' name=' + $b.ToString() } } catch { 'D5ERR ' + $_.Exception.Message }"
+os.execute c capturing w
+for i = 1 to dcount(w, @fm)
+   crt "ZTDL " : w<i>
+next i
+crt "ZTDERR " : os.error()
+'@
+    [IO.File]::WriteAllText((Join-Path $sysBp 'ztd'), ($ztd -replace "`r", ''))
+    $o9d = Invoke-SDSys @("COPY FROM BP TO $ptrA ZTD", "COPY FROM BP TO $ptrG ZTD", "RUN.IN $A BASIC BP ZTD", "RUN.IN $G BASIC BP ZTD",
+                          "RUN.IN $A RUN BP ZTD", "RUN.IN $G RUN BP ZTD")
+    Show 'COPY, RUN.IN BASIC, RUN.IN RUN ZTD (T9D)' $o9d
+    Note 'T9D ZTD copied into both accounts and compiled there by RUN.IN' 4 ((Count-Of $o9d '1 record(s) copied.') + (Count-Of $o9d 'Compiled 1 program(s) with no errors'))
+    Note 'T9D the probe ran in both (two "ZTDL D1 " lines)' 2 ([regex]::Matches($o9d, 'ZTDL D1 ')).Count $false
 
     Step 'T10' "SDSYS LOGTO $A, RUN BP ZT9: OS.EXECUTE refused (P1); RUN BP ZT1 (no shell) runs"
     $o10 = Invoke-SDInternal @("LOGTO $A", 'RUN BP ZT9', 'RUN BP ZT1', 'LOGTO SDSYS')
     Show "LOGTO $A; RUN BP ZT9; RUN BP ZT1 (T10)" $o10
     Note "T10 after SDSYS's LOGTO into $A, OS.EXECUTE is refused (10054)" $true ((Count-Of $o10 'is not permitted to use OS.EXECUTE') -ge 1)
-    Note 'T10 and nothing ran (no "ZTOS <computer>\")' 0 ([regex]::Matches($o10, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92))).Count
+    Note 'T10 and nothing ran (no "ZTID <computer>\", no "ZTOS <computer>\")' 0 ([regex]::Matches($o10, '(?i)ZT(ID|OS) ' + [regex]::Escape($comp + [char]92))).Count
     Note "T10 a program without a shell runs ('ZT1 RAN $A')" $true ($o10 -match ('ZT1 RAN ' + [regex]::Escape($A) + '\b'))
 
     # 3 Dec 26 - RELEASE_1.1 429 (owner, 2 Dec: "429 yes"): a GROUP account may have SH, off until the administrator turns it on.
@@ -349,6 +391,12 @@ crt "ZTWERR " : os.error()
     # this matched "use the shell" and so failed on a correct refusal (clone 201, c2010541).
     Note "T6 control: in $N SH is refused (10053 '$N is not permitted to use the operating system shell')" 1 ([regex]::Matches($r6.Out, ('(?i)' + [regex]::Escape($N) + ' is not permitted to use the operating system shell'))).Count
     Note "T6 in $G SH runs (the group's SH) as $N's own Windows user ('$whoN')" 1 ([regex]::Matches($r6.Out, ('(?i)' + [regex]::Escape($whoN) + '\b'))).Count
+
+    # 4 Dec 26 - RELEASE_1.1 424: T9D's control, the same probe over ssh (sshd's logon), where whoami works.  Reported, not decisive.
+    Step 'T9C' "$N over ssh, LOGTO $G, RUN BP ZTD - the whoami diagnosis's control (reported)"
+    $r9c = Invoke-SdAsTestUser -Name $N -Password $pwN -Commands @("LOGTO $G", 'RUN BP ZTD')
+    Show "ssh $N (exit $($r9c.ExitCode)) (T9C)" ((Strip $r9c.Out) + "`n" + $r9c.Err)
+    Note 'T9C the probe ran over ssh (one "ZTDL D1 " line)' 1 ([regex]::Matches($r9c.Out, 'ZTDL D1 ')).Count $false
 }
 catch {
     if ("$_" -ne 'REFUSED') { Write-Host "verify-accountwork: THREW - $_"; Write-Host $_.ScriptStackTrace }
@@ -358,7 +406,7 @@ finally {
     Write-Host ''
     Write-Host '== removing what this run made'
     try { Show 'pointers' (Invoke-SDSys @("DELETE VOC $ptrA", "DELETE VOC $ptrG")) } catch { Write-Host "   DELETE VOC threw: $_" }
-    foreach ($d in @($sysBp, $sysObj)) { foreach ($p in @('zt1', 'zg6', 'zt9', 'ztw')) {
+    foreach ($d in @($sysBp, $sysObj)) { foreach ($p in @('zt1', 'zg6', 'zt9', 'ztw', 'ztd')) {
         @(Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $p }) |
             ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } } }
     foreach ($x in @($G, $A, $N)) {
