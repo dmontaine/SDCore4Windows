@@ -26,6 +26,7 @@
  *           handles and no console at all (CREATE_NO_WINDOW), as run.in's debugged child does (sdrunin.c), and runs as a CN_PORT
  *           session (sd.c); LINES and COLUMNS carry the asker's size, as sdrunin.c's do.  A size frame after the start is checked and
  *           dropped: a session on a pipe has no tty to be told of a resize (as run.in's).
+ * 04 Dec 26 RELEASE_1.1 463: comment only - the child's desktop stays winsta0\default (Fable's ruling; sdrunin.c no longer uses it).
  * END-HISTORY
  *
  * START-DESCRIPTION:
@@ -621,7 +622,10 @@ static int sl_start(SL_SESSION* s, int cols, int rows, const char* term, const c
   six.StartupInfo.hStdInput = inh[0];
   six.StartupInfo.hStdOutput = inh[1];
   six.StartupInfo.hStdError = inh[2];
-  six.StartupInfo.lpDesktop = (WCHAR*)L"winsta0\\default"; /* as sdrunin.c, whose S4U child was measured to start with it */
+  /* 4 Dec 26 (RELEASE_1.1 463, Fable): KEPT.  The token is minted in session 0 (no TokenSessionId), so this is session 0's
+     station, not the signed-in user's; elevated SDSYS is admitted there and "" would buy no isolation.  sdrunin.c now uses ""
+     for its ordinary-user tokens (424), which this station refuses. */
+  six.StartupInfo.lpDesktop = (WCHAR*)L"winsta0\\default";
 
   /* SDSYS's own environment, less what the ssh login or another session set, plus TERM, LINES and COLUMNS. */
   if (!CreateEnvironmentBlock(&env, prim, FALSE))

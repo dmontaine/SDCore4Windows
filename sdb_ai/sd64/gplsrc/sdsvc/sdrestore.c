@@ -15,6 +15,7 @@
  * START-HISTORY:
  * 21 Nov 26 Windows port - RELEASE_1.1 370 (owner, 21 Nov 2026: "put back exactly as it was ... or warn with the exact steps", and "Yes, build it"
  *           to an installer helper that does it as SDSYS).
+ * 04 Dec 26 RELEASE_1.1 463: comment only - the child's desktop stays winsta0\default (Fable's ruling).
  * END-HISTORY
  *
  * WHY.  Windows registers a Task Scheduler task that runs as SDSYS (S4U, highest run level: the administrator's scheduled jobs, remote
@@ -235,7 +236,7 @@ int sdrestore_main(void) {
   si.hStdInput = nul;
   si.hStdOutput = out;
   si.hStdError = out;
-  si.lpDesktop = (WCHAR*)L"winsta0\\default"; /* as the SDSYS door, and the probe: an S4U child starts with it */
+  si.lpDesktop = (WCHAR*)L"winsta0\\default"; /* KEPT (463, Fable): session 0's station, elevated SDSYS admitted; NULL below if refused */
   if (!CreateProcessAsUserW(prim, ps, cmd, NULL, NULL, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, env, appdir, &si, &pi)) {
     si.lpDesktop = NULL;
     if (!CreateProcessAsUserW(prim, ps, cmd, NULL, NULL, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, env, appdir, &si, &pi)) {
