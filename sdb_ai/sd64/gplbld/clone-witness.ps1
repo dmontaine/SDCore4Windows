@@ -41,7 +41,7 @@
 # END-HISTORY
 
 param(
-    [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'PutTree', 'InstallCore', 'SignInSdsys', 'RunStep', 'Remove', 'List',
+    [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'PutTree', 'InstallCore', 'SignInSdsys', 'SignInTester', 'RunStep', 'Remove', 'List',
                  'Start', 'Stop', 'Snapshot', 'Rollback')] [string] $Action = 'List',
     [string] $Budget = '',
     [string] $Name = '',
@@ -77,7 +77,7 @@ foreach ($f in @($Curl, $Ssh, $Scp)) { if (-not (Test-Path -LiteralPath $f)) { R
 if (-not (Test-Path -LiteralPath $TokenFile)) { Refuse ('no token at ' + $TokenFile) }
 $Token = (Get-Content -LiteralPath $TokenFile -TotalCount 1).Trim()
 if ($Action -ne 'List' -and ($Id -lt 200 -or $Id -gt 299)) { Refuse ('-Id ' + $Id + ' is outside this agent''s range 200-299') }
-if (@('New', 'PutTree', 'InstallCore', 'SignInSdsys', 'RunStep') -contains $Action) {
+if (@('New', 'PutTree', 'InstallCore', 'SignInSdsys', 'SignInTester', 'RunStep') -contains $Action) {
     if ($Budget.Trim() -eq '') { Refuse ('-Action ' + $Action + ' is a test run: give -Budget ''<the runs planned, and which one this is>'' (CLAUDE.md, a testing budget)') }
     Say ('budget: ' + $Budget.Trim())
 }
@@ -459,6 +459,29 @@ switch ($Action) {
                                   "'files ' + @(Get-ChildItem -Recurse -File C:\sdw\src\sdb_ai\sd64).Count + '; assert-current there: ' + (Test-Path C:\sdw\src\sdb_ai\sd64\gplbld\assert-current.ps1)")
         Say ('unpacked: ' + $r[1].Trim())
         if ($r[1] -notmatch 'assert-current there: True') { Fail 'the tree is not on the clone' }
+        # 4 Dec 26 - PYTHON ON THE CLONE: assert-current asks stage.py for the install's names; the template has only the Store
+        # stub, which exits 9009, and every step then refused STALE (clone 201, run c2010230).  This machine's own Python is
+        # copied (no download), zipped once and cached, unpacked under Program Files and put FIRST on the machine PATH.
+        $pyHome = (& python -c "import sys; print(sys.base_prefix)" | Select-Object -First 1).Trim()
+        $pyLeaf = Split-Path -Leaf $pyHome
+        $pyDest = 'C:\Program Files\' + $pyLeaf
+        $r = Invoke-CloneSsh $ip ("Test-Path '" + $pyDest + "\python.exe'")
+        if ($r[1].Trim() -ne 'True') {
+            $pyZip = Join-Path $StateDir ('python-' + $pyLeaf + '.zip')
+            if (-not (Test-Path -LiteralPath $pyZip)) {
+                [IO.Compression.ZipFile]::CreateFromDirectory($pyHome, $pyZip, [IO.Compression.CompressionLevel]::Fastest, $true)
+            }
+            Say ('copying this machine''s ' + $pyHome + ' (' + (Get-Item -LiteralPath $pyZip).Length + ' bytes zipped) to the clone')
+            & $PSCommandPath -Action Put -Id $Id -Local $pyZip -Remote 'C:\sdw\python.zip'
+            if ($LASTEXITCODE -ne 0) { Fail 'copying Python failed' }
+        }
+        $r = Invoke-CloneSsh $ip ("if (-not (Test-Path '" + $pyDest + "\python.exe')) { Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
+                                  "[IO.Compression.ZipFile]::ExtractToDirectory('C:\sdw\python.zip', 'C:\Program Files'); Remove-Item C:\sdw\python.zip }; " +
+                                  "`$m = [Environment]::GetEnvironmentVariable('Path', 'Machine'); if (-not `$m.StartsWith('" + $pyDest + ";')) { " +
+                                  "[Environment]::SetEnvironmentVariable('Path', ('" + $pyDest + ";" + $pyDest + "\Scripts;' + `$m), 'Machine') }; " +
+                                  "& '" + $pyDest + "\python.exe' --version; 'machine PATH starts: ' + ([Environment]::GetEnvironmentVariable('Path', 'Machine')).Substring(0, 60)")
+        Say ('python on the clone: ' + ($r[1].Trim() -replace "`r?`n", '; '))
+        if ($r[1] -notmatch 'Python 3\.\d+' -or $r[1] -notmatch [regex]::Escape('machine PATH starts: ' + $pyDest)) { Fail 'Python is not on the clone''s machine PATH' }
         if ((Get-SdTreeState) -ne $man[0]) { Fail 'the tree here changed while it was being copied: PutTree again' }
         $st = Read-State; Set-Field $st 'tree' $man[0]; Set-Field $st 'manifest' $man[1]; Save-State $st
         Say ('source on the clone: ' + $man[1])
@@ -522,10 +545,77 @@ switch ($Action) {
         $script:PveSoft = $false
         if (-not $ok) { Fail 'SDSYS was not seen signed in' }
     }
+    'SignInTester' {
+        # 4 Dec 26 - TESTER SIGNED IN BESIDE SDSYS, as the owner's host has Don beside SDSYS.  The verifiers' caller must be an
+        # elevated INTERACTIVE administrator (kernel.c 345-393): ssh, an S4U task and SYSTEM are not.  A task "Interactive" runs
+        # only in a session the account already has (sdsys-seat.ps1), so tester needs a real one.  As a person would: SDSYS's
+        # console session (SignInSdsys) is disconnected, and tester's name and password are TYPED at the sign-in screen through
+        # Proxmox's sendkey, one key per call, each key name sent from a file (never on a command line).  The sign-in screen is
+        # first made plain (name and password fields, no tiles, no lock screen, no Ctrl+Alt+Del) so the typing is not blind to
+        # layout.  The outcome is read back: both accounts own an explorer.exe, tester's session Active.
+        $sec = Join-Path $StateDir ($Id.ToString() + '.secrets')
+        $pwLine = @(Get-Content -LiteralPath $sec | Where-Object { $_ -like 'tester-password=*' })
+        if ($pwLine.Count -ne 1) { Refuse ('no tester-password for clone ' + $Id + ' in ' + $sec) }
+        $chars = $pwLine[0].Substring('tester-password='.Length).ToCharArray()
+        $pwLine = $null
+        $shifted = @{ '!' = 'shift-1'; '@' = 'shift-2'; '#' = 'shift-3'; '%' = 'shift-5'; '^' = 'shift-6'; '_' = 'shift-minus'; '+' = 'shift-equal'; '?' = 'shift-slash' }
+        $plain = @{ '-' = 'minus'; '=' = 'equal' }
+        function Get-KeyName([char] $c) {
+            $s = [string]$c
+            if ($s -cmatch '^[a-z0-9]$') { return $s }
+            if ($s -cmatch '^[A-Z]$') { return ('shift-' + $s.ToLower()) }
+            if ($shifted.ContainsKey($s)) { return $shifted[$s] }
+            if ($plain.ContainsKey($s)) { return $plain[$s] }
+            Refuse 'the test password holds a character with no key mapping'
+        }
+        $keys = @('t', 'e', 's', 't', 'e', 'r', 'tab') + @($chars | ForEach-Object { Get-KeyName $_ }) + @('ret')
+        $chars = $null
+        $owners = "'owners ' + ((Get-CimInstance Win32_Process -Filter `"Name='explorer.exe'`" | ForEach-Object { (Invoke-CimMethod -InputObject `$_ -MethodName GetOwner).User } | Sort-Object -Unique) -join ',')"
+        $r = Invoke-AgentExec ($owners + "; quser 2>&1 | Out-String") 60
+        Write-Output $r[1]
+        if ($r[1] -notmatch '(?m)^owners .*\bSDSYS\b') { Refuse 'SDSYS is not signed in: SignInSdsys first' }
+        if ($r[1] -match '(?m)^owners .*\btester\b') { Say 'tester is already signed in'; exit 0 }
+        $pol = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+        $per = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Personalization'
+        $r = Invoke-AgentExec ("Set-ItemProperty '$pol' -Name DontDisplayLastUserName -Value 1 -Type DWord; Set-ItemProperty '$pol' -Name DisableCAD -Value 1 -Type DWord; " +
+                               "New-Item -Force '$per' | Out-Null; Set-ItemProperty '$per' -Name NoLockScreen -Value 1 -Type DWord; " +
+                               "'sign-in screen: DontDisplayLastUserName=' + (Get-ItemProperty '$pol').DontDisplayLastUserName + ' DisableCAD=' + (Get-ItemProperty '$pol').DisableCAD + ' NoLockScreen=' + (Get-ItemProperty '$per').NoLockScreen; " +
+                               "`$sid = ((quser 2>`$null) | Where-Object { `$_ -match '^\s*>?sdsys\s' } | ForEach-Object { (`$_ -split '\s+' | Where-Object { `$_ -match '^\d+$' })[0] }); " +
+                               "'SDSYS session ' + `$sid; tsdiscon `$sid; Start-Sleep -Seconds 3; quser 2>&1 | Out-String") 60
+        Write-Output $r[1]
+        if ($r[1] -notmatch 'NoLockScreen=1') { Fail 'the sign-in screen was not made plain' }
+        for ($try = 1; $try -le 2; $try++) {
+            Start-Sleep -Seconds 10
+            Say ('typing tester''s name and password at the console (' + $keys.Count + ' keys, attempt ' + $try + ')')
+            foreach ($k in @('esc') + $keys) {
+                $kf = Join-Path $StateDir ('key-' + [guid]::NewGuid().ToString('N') + '.txt')
+                try {
+                    [IO.File]::WriteAllText($kf, $k)
+                    $null = Invoke-Pve 'PUT' ('/nodes/' + $Node + '/qemu/' + $Id + '/sendkey') @{ 'key@' = $kf }
+                } finally { Remove-Item -LiteralPath $kf -Force -ErrorAction SilentlyContinue }
+                Start-Sleep -Milliseconds 150
+            }
+            $seen = $false
+            for ($i = 0; $i -lt 12 -and -not $seen; $i++) {
+                Start-Sleep -Seconds 10
+                $r = Invoke-AgentExec ($owners + "; quser 2>&1 | Out-String") 60
+                if ($r[1] -match '(?m)^owners .*\btester\b' -and $r[1] -match '(?m)^owners .*\bSDSYS\b') { $seen = $true }
+            }
+            Write-Output $r[1]
+            if ($seen) { break }
+            Say ('tester not signed in after attempt ' + $try)
+        }
+        $keys = $null
+        if (-not $seen) { Fail 'tester did not sign in beside SDSYS' }
+        Say 'tester and SDSYS are both signed in (read back above)'
+    }
     'RunStep' {
         # 4 Dec 26 - ONE VERIFIER STEP, ELEVATED, ON THE CLONE: VerifyInstall2.ps1 -Run c<id><n> -Only <step> from the tree PutTree
-        # unpacked, started by a task as tester with LogonType S4U and RunLevel Highest (elevated, no desktop needed; SDSYS holds
-        # the console).  Its whole output goes to a log, which is printed here, and its exit code is this action's.
+        # unpacked, started by a task as tester with LogonType INTERACTIVE and RunLevel Highest, so it runs inside tester's own
+        # signed-in session (SignInTester) with an elevated interactive token, as the owner's elevated shell does.  S4U was tried
+        # first and refused ("Access is denied"); it would have had no INTERACTIVE SID anyway.  The step's first lines print the
+        # identity, elevation and S-1-5-4 it ran with; a step that ran as anyone else, or not elevated and interactive, fails.
+        # Its whole output goes to a log, which is printed here, and its exit code is this action's.
         if ($Step -eq '') { Refuse 'RunStep needs -Step <verifier name>' }
         $st = Read-State
         $now = Get-Manifest
@@ -538,7 +628,9 @@ switch ($Action) {
         $run = 'c' + $Id + (Get-Date -Format 'HHmm')
         $log = 'C:\sdw\step-' + $Step + '.log'
         $runner = @(
-            "& 'C:\sdw\src\sdb_ai\sd64\gplbld\VerifyInstall2.ps1' -Run $run -Only $Step *> '$log'",
+            "`$id = [Security.Principal.WindowsIdentity]::GetCurrent()",
+            "('CALLER ' + `$id.Name + ' elevated=' + (New-Object Security.Principal.WindowsPrincipal(`$id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) + ' interactive=' + [bool](`$id.Groups | Where-Object { `$_.Value -eq 'S-1-5-4' }) + ' session=' + (Get-Process -Id `$PID).SessionId) | Set-Content '$log'",
+            "& 'C:\sdw\src\sdb_ai\sd64\gplbld\VerifyInstall2.ps1' -Run $run -Only $Step *>> '$log'",
             "Add-Content -LiteralPath '$log' -Value ('STEP EXIT ' + `$LASTEXITCODE)"
         ) -join "`r`n"
         $tmpRunner = Join-Path $StateDir ($Id.ToString() + '-run-step.ps1')
@@ -548,7 +640,7 @@ switch ($Action) {
         } finally { Remove-Item -LiteralPath $tmpRunner -Force -ErrorAction SilentlyContinue }
         $cmd = "Remove-Item '$log' -ErrorAction SilentlyContinue; " +
                "`$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\sdw\run-step.ps1'; " +
-               "`$pr = New-ScheduledTaskPrincipal -UserId (`$env:COMPUTERNAME + '\tester') -LogonType S4U -RunLevel Highest; " +
+               "`$pr = New-ScheduledTaskPrincipal -UserId (`$env:COMPUTERNAME + '\tester') -LogonType Interactive -RunLevel Highest; " +
                "Register-ScheduledTask -TaskName 'sdw-step' -Action `$a -Principal `$pr -Force | Out-Null; Start-ScheduledTask -TaskName 'sdw-step'; 'started run $run'"
         Say ('running ' + $Step + ' as run ' + $run)
         $r = Invoke-AgentExec $cmd 60
@@ -566,6 +658,7 @@ switch ($Action) {
         if (-not $doneStep) { Fail ($Step + ' did not finish in 30 minutes') }
         $r = Invoke-AgentExec ("Get-Content -LiteralPath '$log'; Unregister-ScheduledTask -TaskName 'sdw-step' -Confirm:`$false") 120
         Write-Output $r[1]
+        if ($r[1] -notmatch '(?m)^CALLER \S+\\tester elevated=True interactive=True session=[1-9]') { Fail 'the step did not run as tester, elevated and interactive, in a desktop session (its CALLER line above)' }
         $code = 1; if ($r[1] -match 'STEP EXIT (-?\d+)') { $code = [int]$Matches[1] }
         Say ($Step + ' exit ' + $code)
         exit $code
@@ -613,13 +706,21 @@ switch ($Action) {
         if ($s.status -eq 'running') {
             $keepDir = Join-Path $StateDir ($Id.ToString() + '-logs-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
             $null = New-Item -ItemType Directory -Force -Path $keepDir
-            $r = Invoke-AgentExec "Get-ChildItem -LiteralPath C:\sdw -Filter *.log -File -ErrorAction SilentlyContinue | ForEach-Object { `$_.FullName }" 60
-            $names = @(($r[1] -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^C:\\sdw\\[^\\]+\.log$' })
+            # 4 Dec 26: only logs written AFTER the snapshot - an older one is in the snapshot and survives the rollback, and
+            # setup.log (written at install) timed the agent's file-read out.  The guest clock is reset at every rollback, so its
+            # file times compare with this machine's; a minute's margin.  A log that cannot be read stops the rollback.
+            $since = ([datetime]::Parse([string]$snap.time)).ToUniversalTime().AddMinutes(-1).ToString('o')
+            $r = Invoke-AgentExec ("Get-ChildItem -LiteralPath C:\sdw -Filter *.log -File -ErrorAction SilentlyContinue | " +
+                                   "ForEach-Object { `$_.FullName + '|' + `$(if (`$_.LastWriteTimeUtc -gt [datetime]::Parse('$since').ToUniversalTime()) { 'new' } else { 'old' }) }") 60
+            $all = @(($r[1] -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^C:\\sdw\\[^\\|]+\.log\|(new|old)$' })
+            $names = @($all | Where-Object { $_.EndsWith('|new') } | ForEach-Object { $_.Split('|')[0] })
+            foreach ($o in @($all | Where-Object { $_.EndsWith('|old') })) { Say ('not fetched, older than the snapshot so kept by it: ' + $o.Split('|')[0]) }
             foreach ($f in $names) {
                 $c = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-read?file=' + [uri]::EscapeDataString($f))
                 [IO.File]::WriteAllText((Join-Path $keepDir (Split-Path -Leaf $f)), [string]$c.content)
+                Say ('kept ' + $f + ' (' + ([string]$c.content).Length + ' characters)')
             }
-            Say ('kept ' + $names.Count + ' log(s) from C:\sdw in ' + $keepDir)
+            Say ('kept ' + $names.Count + ' log(s) written since the snapshot, in ' + $keepDir)
         } else { Say ('clone is ' + $s.status + ': no logs to keep') }
         # 2. the rollback
         $up = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/snapshot/' + $Name + '/rollback'); Wait-Task $up ('rollback to ' + $Name)
