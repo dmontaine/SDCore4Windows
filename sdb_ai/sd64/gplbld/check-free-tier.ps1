@@ -36,11 +36,20 @@
     -List   print the resolved guard list and exit 0.
     -Only   run just the named guards (names may omit the extension).
     -Jobs   how many guards at once (1 to 16; default 8).
+    -Changed  (4 Dec 26, owner: shorten testing; Fable's conditions) only the guards a change can affect, for work in
+            progress.  The changed files are both repositories' (SDCore4Windows and SDCore4WindowsSolo, which read each
+            other): staged, unstaged and untracked.  A guard ALWAYS runs if it lists a directory (it may read a file it
+            does not name), if it names no resolvable subject, or if it is itself changed; otherwise it runs when its text
+            names a changed file's name as a whole word.  Prints SELECTED n of N with the reason for each; a selection of
+            zero is refused (exit 2).  NOT A SUBSTITUTE FOR THE FULL TIER: only a full run (no -Only, no -Changed) writes
+            the pass marker %LOCALAPPDATA%\SD-verify\free-pass-<repository>.json (HEAD, a hash of the uncommitted change,
+            the failed guards), which the push hook and clone-witness's install require for the exact tree state.
 #>
 param(
     [switch]$List,
     [string[]]$Only = @(),
-    [ValidateRange(1, 16)][int]$Jobs = 8
+    [ValidateRange(1, 16)][int]$Jobs = 8,
+    [switch]$Changed
 )
 # 'Continue', NOT 'Stop': in Windows PowerShell 5.1 a native command's stderr line
 # becomes a terminating error under Stop once its output is redirected, so one
@@ -68,11 +77,56 @@ if ($Only.Count -gt 0) {
     }
     $tests = @($tests | Where-Object { $want -contains $_.BaseName })
 }
+
+# 04 Dec 26 - -Changed (see the header).  Both repositories, because sixteen guards read the other tree (Fable's review).
+$repoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $G))          # ...\SDCore4Windows or ...\SDCore4WindowsSolo
+$projDir  = Split-Path -Parent $repoRoot
+$repos    = @((Join-Path $projDir 'SDCore4Windows'), (Join-Path $projDir 'SDCore4WindowsSolo')) | Where-Object { Test-Path -LiteralPath (Join-Path $_ '.git') }
+function Get-ChangedFiles {
+    $files = New-Object System.Collections.ArrayList
+    foreach ($r in $repos) {
+        $names = @(& git -C $r diff --name-only HEAD 2>$null) + @(& git -C $r ls-files --others --exclude-standard 2>$null)
+        foreach ($n in $names) { if ($n) { [void]$files.Add((Join-Path $r ($n -replace '/', '\'))) } }
+    }
+    return ,$files.ToArray()
+}
+if ($Changed) {
+    if ($Only.Count -gt 0) { Write-Host 'REFUSED: -Changed and -Only do not combine'; exit 2 }
+    $changedFiles = Get-ChangedFiles      # NOT @(...): the function returns ,array, and @() would nest it as ONE item
+    if ($null -eq $changedFiles) { $changedFiles = @() }
+    Write-Host ('changed files (both repositories): ' + $changedFiles.Count)
+    foreach ($c in $changedFiles) { Write-Host ('  ' + $c) }
+    if ($changedFiles.Count -eq 0) { Write-Host 'REFUSED: nothing is changed in either repository - nothing to select'; exit 2 }
+    $enumRe = '(?i)Get-ChildItem|\bgci\b|os\.listdir|os\.walk|os\.scandir|\.glob\(|\bglob\.|\.rglob\(|\.iterdir\(|EnumerateFiles|GetFiles\(|\bdir\s+[/-]'
+    $pathRe = '(?i)\.(ps1|py|iss|c|h|sh|md|psd1|txt|json)\b|gpl\.bp|sdsys|syscom|newvoc|voc_template|messages'
+    $sel = New-Object System.Collections.ArrayList
+    $why = @{}
+    foreach ($t in $tests) {
+        $txt = [IO.File]::ReadAllText($t.FullName)
+        if (@($changedFiles | Where-Object { $_ -ieq $t.FullName }).Count -gt 0) { $why[$t.Name] = 'itself changed' }
+        elseif ($txt -match $enumRe) { $why[$t.Name] = 'lists a directory (always)' }
+        elseif ($txt -notmatch $pathRe) { $why[$t.Name] = 'no resolvable subject (always)' }
+        else {
+            $hit = @($changedFiles | Where-Object { $txt -match ('(?i)(?<![A-Za-z0-9_.$-])' + [regex]::Escape((Split-Path -Leaf $_)) + '(?![A-Za-z0-9_$-])') })
+            if ($hit.Count -gt 0) { $why[$t.Name] = 'names ' + (Split-Path -Leaf $hit[0]) }
+        }
+        if ($why.ContainsKey($t.Name)) { [void]$sel.Add($t) }
+    }
+    $nAlways = @($why.Values | Where-Object { $_ -like '*(always)' }).Count
+    Write-Host ('SELECTED {0} of {1}  ({2} always run, {3} by the change)' -f $sel.Count, $tests.Count, $nAlways, ($sel.Count - $nAlways))
+    foreach ($t in $sel) { if ($why[$t.Name] -notlike '*(always)') { Write-Host ('  ' + $t.Name + ': ' + $why[$t.Name]) } }
+    if ($sel.Count -eq 0) { Write-Host 'REFUSED: SELECTED 0 - run the full tier'; exit 2 }
+    $tests = @($sel.ToArray())
+}
 Write-Host ("free guards: {0}   (excluded by declaration: {1})   at once: {2}" -f $tests.Count, (($NeedsBuild.Keys) -join ', '), $Jobs)
 if ($List) { $tests | ForEach-Object { $_.Name }; exit 0 }
 
+# 04 Dec 26 - THE PRODUCT IS IN THE FOLDER NAME (owner, 4 Dec: shorten testing; Fable's review: no objection given separate folders).
+# Both trees carry this script and both used free-<time>, so the two could never run at once; free-<repository>-<time> lets Core and
+# Solo run side by side.  The repository is the folder three levels above gplbld (SDCore4Windows, SDCore4WindowsSolo).
+$product = Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
 $stamp  = Get-Date -Format 'yyyyMMdd-HHmmss'
-$logDir = Join-Path $env:LOCALAPPDATA ('SD-verify\free-' + $stamp)
+$logDir = Join-Path $env:LOCALAPPDATA ('SD-verify\free-' + $product + '-' + $stamp)
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 Write-Host ("logs: {0}" -f $logDir)
 
@@ -144,5 +198,13 @@ if ($null -eq $treeBefore) { Write-Host '  tree check: not a git tree, not compa
 elseif ($treeChanged)      { Write-Host '  TREE CHANGED DURING THE RUN: a guard left the working tree different (or changed it while another read it). Run again with -Jobs 1.' }
 else                       { Write-Host '  tree check: the working tree is the same after the run as before' }
 if ($fail.Count -gt 0)   { Write-Host ('  FAILED: ' + ($fail -join ', ')) }
+# 04 Dec 26 - THE PASS MARKER (free-pass.ps1), written by a FULL run only (no -Only, no -Changed) whose tree did not change during
+# it: the state of BOTH working trees as they would be committed, and the guards that failed.  The push hook and clone-witness
+# require it for exactly the tree they push or install.
+if (($Only.Count -eq 0) -and (-not $Changed) -and (-not $treeChanged) -and ($null -ne $treeBefore)) {
+    . (Join-Path $G 'free-pass.ps1')
+    $w = Write-SdFreePass $fail $logDir
+    Write-Host ('  pass marker: ' + $w[0] + '  state ' + $w[1] + '  failed ' + $fail.Count)
+}
 if ($fail.Count -gt 0 -or $treeChanged) { exit 1 }
 exit 0

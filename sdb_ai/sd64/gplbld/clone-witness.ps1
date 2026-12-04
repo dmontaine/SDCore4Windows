@@ -7,6 +7,17 @@
 #   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action InstallCore -Id 201 -Installer <sd-setup.exe> [-Tasks '...']
 #   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action Remove      -Id 201
 #   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action List
+#   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action Snapshot    -Id 201 -Name installed
+#   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action Rollback    -Id 201 -Name installed
+#   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action Stop|Start  -Id 201
+#
+# A TEST RUN STATES ITS BUDGET (owner, 4 Dec 26: "even with the clones are you following the testing rule"): New, PutTree,
+# InstallCore, SignInSdsys and RunStep refuse without -Budget '<the runs planned, and which one this is>', and print it.
+# PutTree and InstallCore also refuse unless the full free tier passed on this tree (free-pass.ps1; Fable's condition, 4 Dec).
+#
+# THE SOURCE MANIFEST (Fable's condition on kept clones, 4 Dec 26): the clone's state file records the tree PutTree copied and the
+# tree InstallCore installed from (free-pass.ps1's Get-SdTreeState, plus both HEADs); a snapshot keeps them and a rollback restores
+# them; RunStep refuses unless both equal the tree here now.  A rollback first fetches C:\sdw\*.log, then resets the guest clock.
 #
 # WHY.  The owner, 3 Dec 2026: "this witnessing thing is painful on windows, can windows be modified in any way to make witnessing
 # more of an automated procedure as on linux" and "anything you can do to make the testing and witness as easy as linux, do so".
@@ -25,10 +36,16 @@
 #
 # START-HISTORY:
 # 03 Dec 26  New: the owner's two requests above.
+# 04 Dec 26  -Budget on test runs; free-pass before PutTree/InstallCore; Start, Stop, Snapshot, Rollback and the source manifest
+#            (clone 201 kept between runs, owner 4 Dec "yes to both"); agent errors decoded from CLIXML.
 # END-HISTORY
 
 param(
-    [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'InstallCore', 'Remove', 'List')] [string] $Action = 'List',
+    [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'PutTree', 'InstallCore', 'SignInSdsys', 'RunStep', 'Remove', 'List',
+                 'Start', 'Stop', 'Snapshot', 'Rollback')] [string] $Action = 'List',
+    [string] $Budget = '',
+    [string] $Name = '',
+    [string] $Step = '',
     [int]    $Id = 0,
     [string] $Command = '',
     [string] $Local = '',
@@ -60,6 +77,34 @@ foreach ($f in @($Curl, $Ssh, $Scp)) { if (-not (Test-Path -LiteralPath $f)) { R
 if (-not (Test-Path -LiteralPath $TokenFile)) { Refuse ('no token at ' + $TokenFile) }
 $Token = (Get-Content -LiteralPath $TokenFile -TotalCount 1).Trim()
 if ($Action -ne 'List' -and ($Id -lt 200 -or $Id -gt 299)) { Refuse ('-Id ' + $Id + ' is outside this agent''s range 200-299') }
+if (@('New', 'PutTree', 'InstallCore', 'SignInSdsys', 'RunStep') -contains $Action) {
+    if ($Budget.Trim() -eq '') { Refuse ('-Action ' + $Action + ' is a test run: give -Budget ''<the runs planned, and which one this is>'' (CLAUDE.md, a testing budget)') }
+    Say ('budget: ' + $Budget.Trim())
+}
+. (Join-Path $PSScriptRoot 'free-pass.ps1')
+
+# The clone's state file (Get-StatePath): ip, the source manifest (tree, manifest, installedTree, installedManifest), and per snapshot
+# snap-<name> holding the manifest it was taken with.
+function Read-State {
+    $p = Get-StatePath
+    if (-not (Test-Path -LiteralPath $p)) { Refuse ('no clone ' + $Id + ' made by this script (no ' + $p + ')') }
+    return (Get-Content -LiteralPath $p -Raw | ConvertFrom-Json)
+}
+function Save-State($S) { $S | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Get-StatePath) -Encoding ASCII }
+function Set-Field($S, [string] $K, $V) { $S | Add-Member -NotePropertyName $K -NotePropertyValue $V -Force }
+function Get-Manifest {
+    $heads = foreach ($n in @('SDCore4Windows', 'SDCore4WindowsSolo')) {
+        $r = Join-Path $script:FpProjDir $n
+        $n + ' ' + (& git -C $r rev-parse --short=12 HEAD 2>$null | Select-Object -First 1)
+    }
+    $t = Get-SdTreeState
+    return @($t, ('tree ' + $t + ' (' + ($heads -join ', ') + ', plus uncommitted edits if any)'))
+}
+function Assert-FreePass {
+    $r = Test-SdFreePass 'SDCore4Windows'
+    Say $r[1]
+    if (-not $r[0]) { Refuse ('-Action ' + $Action + ' needs the full free tier passed on this tree first: check-free-tier.ps1 in Core (Fable''s condition, 4 Dec 26)') }
+}
 
 # One API call.  $Form: a hashtable sent as form fields (url-encoded); the answer's "data" is returned.  The token goes in a header
 # file, not on the command line, so the process list never shows it.
@@ -68,8 +113,14 @@ function Invoke-Pve([string] $Method, [string] $Path, [hashtable] $Form = @{}) {
     try {
         [IO.File]::WriteAllText($hdr, ('Authorization: PVEAPIToken=' + $Token))
         $a = @('-sk', '-X', $Method, '-H', ('@' + $hdr), '-w', '\n%{http_code}')
-        # a list value is sent as the same field repeated (agent/exec's command array)
-        foreach ($k in $Form.Keys) { foreach ($v in @($Form[$k])) { $a += @('--data-urlencode', ($k + '=' + $v)) } }
+        # a list value is sent as the same field repeated (agent/exec's command array); a key ending "@" names a FILE whose
+        # content is the field's value (curl's name@file), so a secret is never on curl's command line
+        foreach ($k in $Form.Keys) {
+            foreach ($v in @($Form[$k])) {
+                if ($k.EndsWith('@')) { $a += @('--data-urlencode', ($k.TrimEnd('@') + '@' + $v)) }
+                else { $a += @('--data-urlencode', ($k + '=' + $v)) }
+            }
+        }
         $a += ($Api + $Path)
         $raw = (Invoke-Native $Curl $a)[1]
     } finally { Remove-Item -LiteralPath $hdr -Force -ErrorAction SilentlyContinue }
@@ -133,8 +184,13 @@ function Invoke-AgentExec([string] $Cmd, [int] $WaitSec = 600) {
         Start-Sleep -Seconds 2
         $s = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/exec-status?pid=' + $r.pid)
         if ($s.exited) {
-            # stderr carries PowerShell's CLIXML progress records; only a real error line is kept
-            $err = (([string]$s.'err-data') -split "`n" | Where-Object { $_ -notmatch 'CLIXML|<Objs|^\s*$' }) -join "`n"
+            # stderr carries PowerShell's CLIXML: progress records are dropped, its <S S="Error"> records decoded and kept (4 Dec 26:
+            # dropping the whole CLIXML hid RunStep's "Access is denied"), and any plain line kept as it is
+            $errRaw = [string]$s.'err-data'
+            $errXml = @([regex]::Matches($errRaw, '<S S="Error">(.*?)</S>') | ForEach-Object {
+                [Net.WebUtility]::HtmlDecode($_.Groups[1].Value) -replace '_x000D_', '' -replace '_x000A_', "`n" })
+            $errPlain = @($errRaw -split "`n" | Where-Object { $_ -notmatch 'CLIXML|<Objs|</Objs>|^\s*$' })
+            $err = ((($errXml -join '').TrimEnd()) + $(if ($errPlain.Count) { "`n" + ($errPlain -join "`n") } else { '' })).Trim()
             return @([int]$s.exitcode, (([string]$s.'out-data').TrimEnd() + $(if ($err) { "`nstderr: " + $err } else { '' })))
         }
     }
@@ -240,6 +296,9 @@ switch ($Action) {
     }
     'InstallCore' {
         if ($Installer -eq '' -or -not (Test-Path -LiteralPath $Installer)) { Refuse ('-Installer not found: ' + $Installer) }
+        Assert-FreePass
+        $man = Get-Manifest
+        Say ('installing ' + $Installer + ' (' + (Get-Item -LiteralPath $Installer).LastWriteTime.ToString('s') + '), source ' + $man[1])
         $ip = Get-Ip
         # three test passwords for THIS clone, kept beside its state (never printed), and an answer file made from them
         function New-TestPassword {
@@ -375,7 +434,216 @@ switch ($Action) {
             if ($r[1] -notmatch [regex]::Escape($want)) { Fail ('finish-install''s log does not say: ' + $want) }
         }
         if ($r[1] -match 'a password step FAILED|ERROR:') { Fail 'finish-install reported a failed step (its log above)' }
-        Say 'install done: answer file deleted, three passwords set, the check ran'
+        $st = Read-State; Set-Field $st 'installedTree' $man[0]; Set-Field $st 'installedManifest' $man[1]; Save-State $st
+        Say ('install done: answer file deleted, three passwords set, the check ran; installed from ' + $man[1])
+    }
+    'PutTree' {
+        # 4 Dec 26 - THE SOURCE TREE ON THE CLONE, for the verifiers: every step calls assert-current, which compares the
+        # installed tree with the sdb_ai\sd64 beside it (sources, bin\, sdsys\) by content and modification time.  So this tree,
+        # zipped with its file times, is unpacked at C:\sdw\src\sdb_ai\sd64.  Before the install: ssh is open then.
+        Assert-FreePass
+        $man = Get-Manifest
+        $sd64 = Split-Path -Parent $PSScriptRoot
+        $zip = Join-Path $StateDir ($Id.ToString() + '-sd64.zip')
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::CreateFromDirectory($sd64, $zip, [IO.Compression.CompressionLevel]::Fastest, $true)
+        Say ('zipped ' + $sd64 + ' (' + (Get-Item -LiteralPath $zip).Length + ' bytes)')
+        try {
+            & $PSCommandPath -Action Put -Id $Id -Local $zip -Remote 'C:\sdw\sd64.zip'
+            if ($LASTEXITCODE -ne 0) { Fail 'copying the tree failed' }
+        } finally { Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue }
+        $ip = Get-Ip
+        $r = Invoke-CloneSsh $ip ("Add-Type -AssemblyName System.IO.Compression.FileSystem; New-Item -ItemType Directory -Force C:\sdw\src\sdb_ai | Out-Null; " +
+                                  "[IO.Compression.ZipFile]::ExtractToDirectory('C:\sdw\sd64.zip', 'C:\sdw\src\sdb_ai'); Remove-Item C:\sdw\sd64.zip; " +
+                                  "'files ' + @(Get-ChildItem -Recurse -File C:\sdw\src\sdb_ai\sd64).Count + '; assert-current there: ' + (Test-Path C:\sdw\src\sdb_ai\sd64\gplbld\assert-current.ps1)")
+        Say ('unpacked: ' + $r[1].Trim())
+        if ($r[1] -notmatch 'assert-current there: True') { Fail 'the tree is not on the clone' }
+        if ((Get-SdTreeState) -ne $man[0]) { Fail 'the tree here changed while it was being copied: PutTree again' }
+        $st = Read-State; Set-Field $st 'tree' $man[0]; Set-Field $st 'manifest' $man[1]; Save-State $st
+        Say ('source on the clone: ' + $man[1])
+    }
+    'SignInSdsys' {
+        # 4 Dec 26 - SDSYS SIGNED IN AT THE CONSOLE, as the verifiers' SDSYS seat needs (sdsys-seat.ps1).  Its test password is
+        # this clone's sdsys-password (the answer file's).  It reaches the clone in a script written through the guest agent,
+        # which deletes itself; it is never on a command line.  Then a reboot, and a dropped first sign-in re-armed (InstallCore).
+        $sec = Join-Path $StateDir ($Id.ToString() + '.secrets')
+        $pwLine = @(Get-Content -LiteralPath $sec | Where-Object { $_ -like 'sdsys-password=*' })
+        if ($pwLine.Count -ne 1) { Refuse ('no sdsys-password for clone ' + $Id + ' in ' + $sec) }
+        $pw = $pwLine[0].Substring('sdsys-password='.Length)
+        $wl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+        $script = @(
+            "`$w = '$wl'",
+            "Remove-ItemProperty `$w -Name AutoLogonCount -ErrorAction SilentlyContinue",
+            "Set-ItemProperty `$w -Name AutoAdminLogon -Value '1'",
+            "Set-ItemProperty `$w -Name DefaultUserName -Value 'SDSYS'",
+            "Set-ItemProperty `$w -Name DefaultDomainName -Value `$env:COMPUTERNAME",
+            "Set-ItemProperty `$w -Name DefaultPassword -Value '$pw'",
+            "Remove-Item -LiteralPath `$PSCommandPath -Force"
+        ) -join "`r`n"
+        $pw = $null
+        $tmpScript = Join-Path $StateDir ($Id.ToString() + '-signin-sdsys.ps1')
+        try {
+            [IO.File]::WriteAllText($tmpScript, $script, [Text.Encoding]::ASCII)
+            $null = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-write') @{ file = 'C:\sdw\signin-sdsys.ps1'; 'content@' = $tmpScript }
+        } finally { Remove-Item -LiteralPath $tmpScript -Force -ErrorAction SilentlyContinue }
+        $script = $null
+        $script:PveSoft = $true       # the command reboots the clone, so its status read may find the agent gone
+        $r = Invoke-AgentExec "powershell -NoProfile -ExecutionPolicy Bypass -File C:\sdw\signin-sdsys.ps1; 'script deleted: ' + (-not (Test-Path C:\sdw\signin-sdsys.ps1))" 60
+        Say ('sign-in set for SDSYS; ' + ($r[1] -split "`n" | Select-Object -Last 1))
+        if ($r[1] -notmatch 'script deleted: True') { Fail 'the SDSYS sign-in script did not run and delete itself' }
+        try { $null = Invoke-AgentExec 'Restart-Computer -Force' 20 } catch { }
+        $script:PveSoft = $false
+        Start-Sleep -Seconds 60
+        $script:PveSoft = $true
+        $rearm = "`$w='$wl'; Remove-ItemProperty `$w -Name AutoLogonCount -ErrorAction SilentlyContinue; Set-ItemProperty `$w -Name AutoAdminLogon -Value '1'; " +
+                 "Set-ItemProperty `$w -Name DefaultUserName -Value 'SDSYS'; Set-ItemProperty `$w -Name DefaultDomainName -Value `$env:COMPUTERNAME; Restart-Computer -Force"
+        $ok = $false; $rearms = 0
+        for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
+            try {
+                $r = Invoke-AgentExec ("'up ' + [int]((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds; " +
+                                       "'owners ' + ((Get-CimInstance Win32_Process -Filter `"Name='explorer.exe'`" | ForEach-Object { (Invoke-CimMethod -InputObject `$_ -MethodName GetOwner).User }) -join ',')") 60
+                $up = 0; if ($r[1] -match '(?m)^up (\d+)') { $up = [int]$Matches[1] }
+                if ($r[1] -match '(?m)^owners .*\bSDSYS\b') {
+                    if ($up -gt 90) { $ok = $true; Say ('SDSYS is signed in and stayed (' + $up + ' s since boot)') } else { Start-Sleep -Seconds 20 }
+                    continue
+                }
+                if ($up -gt 150) {
+                    if ($rearms -ge 2) { Fail 'SDSYS not signed in after two re-armed reboots' }
+                    $rearms++
+                    Say ('SDSYS not signed in ' + $up + ' s after boot: re-arming, reboot ' + $rearms)
+                    try { $null = Invoke-AgentExec $rearm 30 } catch { }
+                    Start-Sleep -Seconds 60
+                    continue
+                }
+                Start-Sleep -Seconds 20
+            } catch { Start-Sleep -Seconds 20 }
+        }
+        $script:PveSoft = $false
+        if (-not $ok) { Fail 'SDSYS was not seen signed in' }
+    }
+    'RunStep' {
+        # 4 Dec 26 - ONE VERIFIER STEP, ELEVATED, ON THE CLONE: VerifyInstall2.ps1 -Run c<id><n> -Only <step> from the tree PutTree
+        # unpacked, started by a task as tester with LogonType S4U and RunLevel Highest (elevated, no desktop needed; SDSYS holds
+        # the console).  Its whole output goes to a log, which is printed here, and its exit code is this action's.
+        if ($Step -eq '') { Refuse 'RunStep needs -Step <verifier name>' }
+        $st = Read-State
+        $now = Get-Manifest
+        Say ('here now:          ' + $now[1])
+        Say ('source on clone:   ' + $(if ($st.manifest) { $st.manifest } else { '(none: PutTree not run)' }))
+        Say ('installed from:    ' + $(if ($st.installedManifest) { $st.installedManifest } else { '(none: InstallCore not run)' }))
+        if ($st.tree -ne $now[0] -or $st.installedTree -ne $now[0]) {
+            Refuse 'the clone''s source or install is not the tree here now: Rollback to a snapshot before the change, then PutTree and InstallCore'
+        }
+        $run = 'c' + $Id + (Get-Date -Format 'HHmm')
+        $log = 'C:\sdw\step-' + $Step + '.log'
+        $runner = @(
+            "& 'C:\sdw\src\sdb_ai\sd64\gplbld\VerifyInstall2.ps1' -Run $run -Only $Step *> '$log'",
+            "Add-Content -LiteralPath '$log' -Value ('STEP EXIT ' + `$LASTEXITCODE)"
+        ) -join "`r`n"
+        $tmpRunner = Join-Path $StateDir ($Id.ToString() + '-run-step.ps1')
+        try {
+            [IO.File]::WriteAllText($tmpRunner, $runner, [Text.Encoding]::ASCII)
+            $null = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-write') @{ file = 'C:\sdw\run-step.ps1'; 'content@' = $tmpRunner }
+        } finally { Remove-Item -LiteralPath $tmpRunner -Force -ErrorAction SilentlyContinue }
+        $cmd = "Remove-Item '$log' -ErrorAction SilentlyContinue; " +
+               "`$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\sdw\run-step.ps1'; " +
+               "`$pr = New-ScheduledTaskPrincipal -UserId (`$env:COMPUTERNAME + '\tester') -LogonType S4U -RunLevel Highest; " +
+               "Register-ScheduledTask -TaskName 'sdw-step' -Action `$a -Principal `$pr -Force | Out-Null; Start-ScheduledTask -TaskName 'sdw-step'; 'started run $run'"
+        Say ('running ' + $Step + ' as run ' + $run)
+        $r = Invoke-AgentExec $cmd 60
+        Write-Output $r[1]
+        $script:PveSoft = $true
+        $doneStep = $false
+        for ($i = 0; $i -lt 120 -and -not $doneStep; $i++) {
+            Start-Sleep -Seconds 15
+            try {
+                $r = Invoke-AgentExec ("Get-Content -LiteralPath '$log' -Tail 3 -ErrorAction SilentlyContinue") 60
+                if ($r[1] -match 'STEP EXIT') { $doneStep = $true }
+            } catch { }
+        }
+        $script:PveSoft = $false
+        if (-not $doneStep) { Fail ($Step + ' did not finish in 30 minutes') }
+        $r = Invoke-AgentExec ("Get-Content -LiteralPath '$log'; Unregister-ScheduledTask -TaskName 'sdw-step' -Confirm:`$false") 120
+        Write-Output $r[1]
+        $code = 1; if ($r[1] -match 'STEP EXIT (-?\d+)') { $code = [int]$Matches[1] }
+        Say ($Step + ' exit ' + $code)
+        exit $code
+    }
+    'Start' {
+        $null = Read-State
+        $up = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/status/start'); Wait-Task $up 'start'
+        & $PSCommandPath -Action Ready -Id $Id
+        exit $LASTEXITCODE
+    }
+    'Stop' {
+        # a kept clone (201) is stopped between runs (the desk, 4 Dec 26): a clean shutdown, then a hard stop if it does not end
+        $null = Read-State
+        $up = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/status/shutdown') @{ timeout = 180; forceStop = 1 }
+        Wait-Task $up 'shutdown (forced after 180 s)'
+        $s = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/status/current')
+        Say ('clone ' + $Id + ' is ' + $s.status)
+        if ($s.status -ne 'stopped') { Fail 'the clone is not stopped' }
+    }
+    'Snapshot' {
+        # WITH ITS MEMORY (vmstate): a rollback resumes the running machine, signed-in desktops included, in about a minute
+        if ($Name -notmatch '^[a-z][a-z0-9]{0,30}$') { Refuse '-Name must be a lower-case letter then letters or digits (ready, installed)' }
+        $st = Read-State
+        $have = @(Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/snapshot') | ForEach-Object { $_.name })
+        if ($have -contains $Name) {
+            Say ('replacing snapshot ' + $Name)
+            $up = Invoke-Pve 'DELETE' ('/nodes/' + $Node + '/qemu/' + $Id + '/snapshot/' + $Name); Wait-Task $up 'delete snapshot'
+        }
+        $desc = 'source ' + $(if ($st.manifest) { $st.manifest } else { 'none' }) + '; installed ' + $(if ($st.installedManifest) { $st.installedManifest } else { 'none' })
+        $up = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/snapshot') @{ snapname = $Name; vmstate = 1; description = $desc }
+        Wait-Task $up ('snapshot ' + $Name)
+        Set-Field $st ('snap-' + $Name) ([pscustomobject]@{ tree = $st.tree; manifest = $st.manifest; installedTree = $st.installedTree;
+                                                           installedManifest = $st.installedManifest; time = (Get-Date -Format s) })
+        Save-State $st
+        $have = @(Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/snapshot') | ForEach-Object { $_.name })
+        Say ('snapshots now: ' + ($have -join ', ') + '; ' + $Name + ' holds ' + $desc)
+        if ($have -notcontains $Name) { Fail ('snapshot ' + $Name + ' is not listed') }
+    }
+    'Rollback' {
+        $st = Read-State
+        $snap = $st.('snap-' + $Name)
+        if (-not $snap) { Refuse ('no snapshot ' + $Name + ' recorded for clone ' + $Id + ' in ' + (Get-StatePath)) }
+        # 1. the logs first (Fable's condition): a rollback destroys them
+        $s = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/status/current')
+        if ($s.status -eq 'running') {
+            $keepDir = Join-Path $StateDir ($Id.ToString() + '-logs-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            $null = New-Item -ItemType Directory -Force -Path $keepDir
+            $r = Invoke-AgentExec "Get-ChildItem -LiteralPath C:\sdw -Filter *.log -File -ErrorAction SilentlyContinue | ForEach-Object { `$_.FullName }" 60
+            $names = @(($r[1] -split "`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^C:\\sdw\\[^\\]+\.log$' })
+            foreach ($f in $names) {
+                $c = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-read?file=' + [uri]::EscapeDataString($f))
+                [IO.File]::WriteAllText((Join-Path $keepDir (Split-Path -Leaf $f)), [string]$c.content)
+            }
+            Say ('kept ' + $names.Count + ' log(s) from C:\sdw in ' + $keepDir)
+        } else { Say ('clone is ' + $s.status + ': no logs to keep') }
+        # 2. the rollback
+        $up = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/snapshot/' + $Name + '/rollback'); Wait-Task $up ('rollback to ' + $Name)
+        $s = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/status/current')
+        if ($s.status -ne 'running') { $up = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/status/start'); Wait-Task $up 'start' }
+        # 3. the guest clock: a memory snapshot resumes at the time it was taken
+        $script:PveSoft = $true
+        $clock = $null
+        for ($i = 0; $i -lt 20 -and -not $clock; $i++) {
+            try {
+                $utc = (Get-Date).ToUniversalTime().ToString('o')
+                $clock = Invoke-AgentExec ("'guest before ' + (Get-Date).ToUniversalTime().ToString('s'); Set-Date -Date ([datetime]::Parse('$utc').ToLocalTime()) | Out-Null; " +
+                                           "'guest after  ' + (Get-Date).ToUniversalTime().ToString('s')") 60
+            } catch { Start-Sleep -Seconds 5 }
+        }
+        $script:PveSoft = $false
+        if (-not $clock) { Fail 'the guest agent did not answer after the rollback' }
+        Write-Output $clock[1]
+        Say ('host now     ' + (Get-Date).ToUniversalTime().ToString('s'))
+        # 4. the manifest goes back with the machine
+        foreach ($k in @('tree', 'manifest', 'installedTree', 'installedManifest')) { Set-Field $st $k $snap.$k }
+        Save-State $st
+        Say ('clone ' + $Id + ' is back at ' + $Name + ' (' + $snap.time + '): source ' + $(if ($snap.manifest) { $snap.manifest } else { 'none' }) +
+             '; installed ' + $(if ($snap.installedManifest) { $snap.installedManifest } else { 'none' }))
     }
     'Remove' {
         Say ('stopping and destroying clone ' + $Id)

@@ -70,12 +70,27 @@ def git_tag_files(d):
     r = subprocess.run(["git", "-C", REPO, "ls-tree", "--name-only", TAG + ":" + base], capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         return None
-    out = {}
-    for n in r.stdout.split("\n"):
-        if not n:
+    # 04 Dec 26 - ONE git process for the whole directory (owner, 4 Dec: shorten testing).  This guard was the free tier's slowest
+    # (~90 s): it started a "git show" per file.  "git cat-file --batch" returns every blob in one process.  Each blob is decoded
+    # exactly as the old text=True / errors="replace" call decoded it - UTF-8 with replacement, then universal newlines (CR LF and
+    # CR to LF) - so the checks read the same text as before.
+    names = [n for n in r.stdout.split("\n") if n]
+    if not names:
+        return {}
+    req = "".join("%s:%s/%s\n" % (TAG, base, n) for n in names).encode("utf-8")
+    b = subprocess.run(["git", "-C", REPO, "cat-file", "--batch"], input=req, capture_output=True)
+    data, pos, out = b.stdout, 0, {}
+    for n in names:
+        eol = data.index(b"\n", pos)
+        head = data[pos:eol].split(b" ")
+        if len(head) < 3 or head[1] != b"blob":                   # "<name> missing": as git show's empty stdout
+            out[n] = ""
+            pos = eol + 1
             continue
-        s = subprocess.run(["git", "-C", REPO, "show", "%s:%s/%s" % (TAG, base, n)], capture_output=True, text=True, errors="replace")
-        out[n] = s.stdout
+        size = int(head[2])
+        body = data[eol + 1:eol + 1 + size]
+        pos = eol + 1 + size + 1                                  # the content, then its terminating LF
+        out[n] = body.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     return out
 
 
