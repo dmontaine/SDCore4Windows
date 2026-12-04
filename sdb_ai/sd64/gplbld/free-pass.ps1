@@ -18,7 +18,7 @@
 param([switch]$Check)
 
 $script:FpKnownRed = @{
-    'test-sysdirlock-units.ps1' = 'RELEASE_1.1 396 (L7 reads the locked installed tree)'
+    # 04 Dec 26: empty - RELEASE_1.1 396 closed (test-sysdirlock skips an unreadable tree out loud).
 }
 $script:FpGplbld   = $PSScriptRoot
 $script:FpRepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))

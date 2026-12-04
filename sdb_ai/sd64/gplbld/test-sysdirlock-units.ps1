@@ -23,7 +23,8 @@
 #       $ipc, prt, errlog and dumps (not $hold) their own Modify first (18 Nov 26,
 #       Linux S.268: a new child of sdsys is read-only to sdusers)
 #   L7  if an installed tree exists, every entry in it is in one class below;
-#       a name in none of them is a new entry nobody decided about
+#       a name in none of them is a new entry nobody decided about.  A tree this
+#       user may not read is SKIP, said out loud (4 Dec 26, RELEASE_1.1 396)
 #   L9  stacks (SDSYS's command history, made at runtime by CPROC) is created
 #       BEFORE LockSysdirNames, which refuses a missing path (RELEASE_1.1 301)
 #   L10 (17 Nov 26, P-2914) docs\admin, the administrator's documentation for the
@@ -58,6 +59,10 @@ $Fixed  = @('accounts','$map','messages','newvoc','bp','cat','voc',
 $Elsewhere = @('audit','dumps','pstmp','batch.jobs','batch.jobs.dic','gcat','gpl.bp.out','bin','$cred','$aikey',
                '&entries.undo&','&entries.undo&.dic','&bulk.undo&','&bulk.undo&.dic')
 $Open   = @('$ipc','errlog','prt')   # 14 Nov 26: $hold and $hold.dic locked too (Linux 755, mail 17:35)
+# 04 Dec 26 - RELEASE_1.1 396: Inherited, files SDSYS writes into sdsys after the lock, which take the folder's own ACL (L6: a new
+# child is read-only to sdusers): upgrade_gates:43 and upgrade_editgates:51's markers.  Only SDSYS can write the folder, so only it
+# can make or remove one; removing one only makes the idempotent walk run again.
+$Inherited = @('$gates.done','$editgates.done')
 
 $iss    = Join-Path $PSScriptRoot 'sd.iss'
 $script = Join-Path $PSScriptRoot 'secure-sysdirs.ps1'
@@ -159,10 +164,18 @@ foreach ($k in $live.Keys) {
 }
 
 # L7: the installed tree, when there is one.
+# 04 Dec 26 - RELEASE_1.1 396: an installed tree locked against this reader (SDSYS-only sdsys, read unelevated) made Test-Path throw
+# "Access is denied" and the guard exit 1.  That is the lock working, not a check failing: L7 is skipped, said out loud, and the
+# reason printed.  Run elevated (or as SDSYS), L7 reads the tree as before.
 $tree = 'C:/ProgramData/SD/sdsys'
-if (Test-Path -LiteralPath $tree) {
+$there = $false; $denied = ''
+try { $there = Test-Path -LiteralPath $tree -ErrorAction Stop } catch [System.UnauthorizedAccessException] { $denied = $_.Exception.Message }
+catch { if ($_.FullyQualifiedErrorId -like 'ItemExistsUnauthorizedAccessError*') { $denied = $_.Exception.Message } else { throw } }
+if ($denied) {
+    Write-Output "  [SKIP] L7 : the installed tree $tree is not readable by this user ($denied); run elevated to check it"
+} elseif ($there) {
     $names = @(Get-ChildItem -LiteralPath $tree -Force | ForEach-Object { $_.Name })
-    $all = $Locked + $LockedLate + $Fixed + $Elsewhere + $Open
+    $all = $Locked + $LockedLate + $Fixed + $Elsewhere + $Open + $Inherited
     $new = @($names | Where-Object { $all -notcontains $_ })
     Write-Output "  installed tree $tree : $($names.Count) entries"
     if ($names.Count -eq 0) { Write-Output '  [FAIL] L7 : the installed tree listed nothing'; $fail++ }
