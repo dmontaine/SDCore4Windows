@@ -32,6 +32,7 @@
 # 22 Nov 26  api331 (RELEASE_1.1 331's C6): SDRADMIN's remote.sdsys api on, report and off through the broker.  Not run.
 # 04 Dec 26  ssh: RELEASE_1.1 416's verdict, an ssh -tt sign-in greeted "from this computer" (the greeting needs a terminal).
 #            Run on a clone by clone-witness RunStep -Step witness-vm-radmin -Sections ...; SeedRadmin puts the password in fixtures.
+# 04 Dec 26  Round E: ssh -tt into a file gave no output at all, so the 416 sign-in runs ssh in a pseudo console (Invoke-SshPty).
 # END-HISTORY
 
 param([string[]]$Only = @(), [switch]$List)
@@ -127,6 +128,97 @@ function Invoke-SshRaw([string]$Exe, [string[]]$CmdArgs, [string]$Password, [str
 }
 $sshOpts = @('-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL', '-o', 'ConnectTimeout=20', '-o', 'LogLevel=ERROR',
              '-o', 'PreferredAuthentications=password', '-o', 'NumberOfPasswordPrompts=1')
+
+# 04 Dec 26 - RELEASE_1.1 416.  ssh -tt with stdout redirected to a file gave NOTHING back (round E on clone 201: exit 0, empty
+# output): Windows' ssh client in terminal mode writes to a console.  So this one runs ssh INSIDE a pseudo console (ConPTY), 200
+# columns wide, and reads what the console shows.  Std handles are NULL with STARTF_USESTDHANDLES, or the child inherits this
+# process's redirected ones and never sees the console (memory conpty-probe-console-input).  It waits up to $WaitMs for $Until
+# to appear, then types $Keys, then waits up to $EndMs for ssh to end (killed after that).  The password goes by SSH_ASKPASS
+# in this process's environment, as Invoke-SshRaw.  Returns @{ Exit; Out; Saw } with Saw true if $Until appeared.
+$PtyType = @'
+using System; using System.IO; using System.Text; using System.Threading; using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace SdWitPty {
+  public static class Pty {
+    [StructLayout(LayoutKind.Sequential)] struct COORD { public short X, Y; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct STARTUPINFO {
+      public int cb; public string lpReserved, lpDesktop, lpTitle; public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+      public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError; }
+    [StructLayout(LayoutKind.Sequential)] struct STARTUPINFOEX { public STARTUPINFO StartupInfo; public IntPtr lpAttributeList; }
+    [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool CreatePipe(out SafeFileHandle r, out SafeFileHandle w, IntPtr sa, int size);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern int CreatePseudoConsole(COORD size, SafeFileHandle input, SafeFileHandle output, uint flags, out IntPtr hpc);
+    [DllImport("kernel32.dll")] static extern void ClosePseudoConsole(IntPtr hpc);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attr, IntPtr value, IntPtr size, IntPtr prev, IntPtr retSize);
+    [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string cwd, ref STARTUPINFOEX si, out PROCESS_INFORMATION pi);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr h, out uint code);
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr h, uint code);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    public static object[] Run(string cmdLine, string until, string keys, int waitMs, int endMs) {
+      SafeFileHandle inR, inW, outR, outW;
+      if (!CreatePipe(out inR, out inW, IntPtr.Zero, 0) || !CreatePipe(out outR, out outW, IntPtr.Zero, 0)) throw new Exception("CreatePipe " + Marshal.GetLastWin32Error());
+      IntPtr hpc; COORD sz; sz.X = 200; sz.Y = 60;
+      int hr = CreatePseudoConsole(sz, inR, outW, 0, out hpc);
+      if (hr != 0) throw new Exception("CreatePseudoConsole 0x" + hr.ToString("X"));
+      inR.Dispose(); outW.Dispose();
+      var text = new StringBuilder(); var gate = new object();
+      var outStream = new FileStream(outR, FileAccess.Read);
+      var reader = new Thread(() => { var b = new byte[4096]; int n;
+        try { while ((n = outStream.Read(b, 0, b.Length)) > 0) { lock (gate) { text.Append(Encoding.UTF8.GetString(b, 0, n)); } } } catch { } });
+      reader.IsBackground = true; reader.Start();
+      IntPtr size = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+      IntPtr list = Marshal.AllocHGlobal(size);
+      if (!InitializeProcThreadAttributeList(list, 1, 0, ref size)) throw new Exception("InitializeProcThreadAttributeList " + Marshal.GetLastWin32Error());
+      if (!UpdateProcThreadAttribute(list, 0, (IntPtr)0x00020016, hpc, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero)) throw new Exception("UpdateProcThreadAttribute " + Marshal.GetLastWin32Error());
+      var si = new STARTUPINFOEX(); si.StartupInfo.cb = Marshal.SizeOf(typeof(STARTUPINFOEX)); si.StartupInfo.dwFlags = 0x100; si.lpAttributeList = list;
+      PROCESS_INFORMATION pi;
+      if (!CreateProcessW(null, new StringBuilder(cmdLine), IntPtr.Zero, IntPtr.Zero, false, 0x00080000, IntPtr.Zero, null, ref si, out pi)) throw new Exception("CreateProcess " + Marshal.GetLastWin32Error());
+      bool saw = false; var t0 = DateTime.Now;
+      while ((DateTime.Now - t0).TotalMilliseconds < waitMs) {
+        lock (gate) { if (text.ToString().Contains(until)) { saw = true; break; } }
+        if (WaitForSingleObject(pi.hProcess, 200) == 0) break;
+      }
+      var inStream = new FileStream(inW, FileAccess.Write);
+      try { var kb = Encoding.UTF8.GetBytes(keys); inStream.Write(kb, 0, kb.Length); inStream.Flush(); } catch { }
+      uint code = 259;
+      if (WaitForSingleObject(pi.hProcess, (uint)endMs) != 0) { TerminateProcess(pi.hProcess, 1); WaitForSingleObject(pi.hProcess, 5000); code = 9999; }
+      else GetExitCodeProcess(pi.hProcess, out code);
+      ClosePseudoConsole(hpc);
+      reader.Join(5000);
+      try { inStream.Dispose(); } catch { }
+      CloseHandle(pi.hThread); CloseHandle(pi.hProcess); DeleteProcThreadAttributeList(list); Marshal.FreeHGlobal(list);
+      string all; lock (gate) { all = text.ToString(); }
+      return new object[] { (int)code, all, saw };
+    }
+  }
+}
+'@
+function Invoke-SshPty([string]$User, [string]$Password, [string]$Until, [string]$Keys, [int]$WaitMs = 30000, [int]$EndMs = 30000) {
+    if (-not ('SdWitPty.Pty' -as [type])) { Add-Type -TypeDefinition $PtyType }
+    $wd = Join-Path $env:TEMP ('witness-pty-' + $PID)
+    if (-not (Test-Path -LiteralPath $wd)) { $null = New-Item -ItemType Directory -Path $wd }
+    $ask = Join-Path $wd 'askpass.cmd'
+    $env:SDPROBEPW = $Password
+    Set-Content -Path $ask -Encoding ascii -Value @('@echo off', 'echo %SDPROBEPW%')
+    $env:SSH_ASKPASS = $ask; $env:SSH_ASKPASS_REQUIRE = 'force'; $env:DISPLAY = 'localhost:0'
+    $cmd = '"' + (Get-Command ssh.exe).Source + '" ' + (($sshOpts + @('-tt', ($User + '@localhost'))) -join ' ')
+    Write-Wit ('    pty: ' + $cmd + '   (wait for "' + $Until + '", then type ' + ($Keys -replace "`r", '<CR>') + ')')
+    try {
+        $r = [SdWitPty.Pty]::Run($cmd, $Until, $Keys, $WaitMs, $EndMs)
+        # the console's repaint: OSC titles to BEL dropped, cursor-forward counted as one space, other CSI dropped
+        $o = [string]$r[1]
+        $o = $o -replace ([char]27 + '\][^' + [char]7 + ']*' + [char]7), ''
+        $o = $o -replace ([char]27 + '\[\d*C'), ' '
+        $o = $o -replace ([char]27 + '\[[0-9;?]*[ -/]*[@-~]'), ''
+        return @{ Exit = [int]$r[0]; Out = $o; Saw = [bool]$r[2] }
+    } finally {
+        Remove-Item Env:\SSH_ASKPASS, Env:\SSH_ASKPASS_REQUIRE, Env:\DISPLAY, Env:\SDPROBEPW -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $wd -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 # One ssh session as SDRADMIN, held open: lines are written to it while it runs.  Returns the Process; its output is read
 # with $p.StandardOutput.ReadToEndAsync() started here (kept on the object as .Tag is not available, so returned beside it).
@@ -261,10 +353,12 @@ if ($sections -contains 'ssh') {
         # 04 Dec 26 - RELEASE_1.1 416: the greeting (12800) names the computer in words, "this computer" for a loopback address.  LOGIN shows
         # it only to a session with a terminal (K$TTY), and Invoke-WitSsh's ssh has none (stdin piped), so this sign-in forces one (-tt)
         # and types OFF.  The audit line above keeps the raw address; the screen must not show it.
-        $g = Invoke-SshRaw (Get-Command ssh.exe).Source ($sshOpts + @('-tt', 'sdradmin@localhost', 'whoami')) $pw "OFF`r`n"
+        # 4 Dec 26: in a pseudo console (Invoke-SshPty): round E's ssh -tt into a file gave nothing back
         $gt = ''
-        if ($null -ne $g) { $gt = (($g.Out -replace ([char]27 + '\][^' + [char]7 + ']*' + [char]7), '') -replace ([char]27 + '\[[0-9;?]*[ -/]*[@-~]'), '') }
-        Write-WitRaw ('416: ssh -tt sdradmin@localhost, OFF (exit ' + $(if ($null -ne $g) { $g.ExitCode } else { 'not run' }) + ')') ($gt + "`n" + $(if ($null -ne $g) { $g.Err } else { '' }))
+        $g = $null
+        try { $g = Invoke-SshPty -User 'sdradmin' -Password $pw -Until 'SDRADMIN' -Keys "OFF`r" } catch { Write-Wit ('    the pseudo console could not run ssh: ' + $_.Exception.Message) }
+        if ($null -ne $g) { $gt = $g.Out }
+        Write-WitRaw ('416: ssh -tt sdradmin@localhost in a pseudo console, OFF (exit ' + $(if ($null -ne $g) { [string]$g.Exit + ', "SDRADMIN" seen ' + $g.Saw } else { 'not run' }) + ')') $gt
         # Fable, 4 Dec: the greeting's first line is 89 characters, so on an 80-column pty "computer" may wrap or follow a cursor move:
         # \s* between the words.  An empty output is a FAIL here, not NOT-MEASURED, so the 202 PASSes around it cannot carry the run.
         if ($gt.Trim() -eq '') { Add-WitResult '416' 'the SDRADMIN greeting says "this computer" (ssh -tt from localhost)' 'FAIL' 'ssh -tt gave no output' }

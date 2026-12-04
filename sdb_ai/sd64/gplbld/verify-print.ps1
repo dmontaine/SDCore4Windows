@@ -50,6 +50,9 @@
                   printer-name setting) with no AT: the job lands in
                   <Prefix>a's file; the default printer's file does not grow.
     Empty SPOOLER is legs 2-3 (the default printer), as delivered.
+    4 Dec 2026, after round E: a file port OVERWRITES its file per job and
+    every leg prints the same listing, so legs 5 and 7 delete both port
+    files first and judge by whether a file comes back, not by its size.
 
     NO ACCOUNT AND NO PROFILE: the prefix names two printers and two files,
     nothing in Windows' account database - so it is declared in
@@ -296,7 +299,10 @@ try {
 
     Step 5 "SPOOLER a command: $RecPs1, with AT $PrnA"
     Set-Spooler $RecPs1
-    $sizeA = File-Size $FileA
+    # 4 Dec 26 (round E on clone 201): a file port OVERWRITES its file with each job, and every leg prints the same listing, so a
+    # size before and after cannot tell a new job from none.  The port files are deleted first; a job makes the file again.
+    Remove-Item -LiteralPath $FileA, $FileD -Force -ErrorAction SilentlyContinue
+    Note 'command: control, neither port file is there before the job' $false ((Test-Path -LiteralPath $FileA) -or (Test-Path -LiteralPath $FileD))
     $out = Invoke-SD @(("SETPTR 0,80,60,0,0,1,AT $PrnA,BRIEF"), "LIST VOC WITH @ID = ""$Marker"" OR @ID = ""WHO"" @ID LPTR")
     Show 'session' $out
     Note 'command: the session reported no refusal' $false ($out -match 'Print job not sent')
@@ -307,8 +313,8 @@ try {
     $jobText = $(if (Test-Path -LiteralPath $RecJob) { Get-Content -LiteralPath $RecJob -Raw } else { '' })
     Show 'the job file the command was handed' $jobText
     Note 'command: the job it was handed carries the listing (WHO)' $true ($jobText -match '\bWHO\b')
-    Start-Sleep -Seconds 3
-    Note "command: $PrnA's file did not grow (the command took the job, not Windows printing)" $sizeA (File-Size $FileA)
+    Start-Sleep -Seconds 5
+    Note "command: no job reached $PrnA's file or the default's (the command took it, not Windows printing)" $false ((Test-Path -LiteralPath $FileA) -or (Test-Path -LiteralPath $FileD))
 
     Step 6 "SPOOLER a command that fails: $FailPs1 (exit 3)"
     Set-Spooler $FailPs1
@@ -318,15 +324,17 @@ try {
 
     Step 7 "SPOOLER a printer name (the 2.0-0 setting): $PrnA, no AT"
     Set-Spooler $PrnA
-    $sizeA = File-Size $FileA
-    $sizeD = File-Size $FileD
+    Remove-Item -LiteralPath $FileA, $FileD -Force -ErrorAction SilentlyContinue
+    Note 'name: control, neither port file is there before the job' $false ((Test-Path -LiteralPath $FileA) -or (Test-Path -LiteralPath $FileD))
     $out = Invoke-SD @('SETPTR 0,80,60,0,0,1,BRIEF', "LIST VOC WITH @ID = ""$Marker"" OR @ID = ""WHO"" @ID LPTR")
     Show 'session' $out
     Note 'name: the session reported no refusal' $false ($out -match 'Print job not sent')
-    $deadline = (Get-Date).AddSeconds(20)
-    while ((File-Size $FileA) -le $sizeA -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
-    Note "name: a job arrived in $PrnA's file" $true ((File-Size $FileA) -gt $sizeA)
-    Note 'name: the default printer''s file did not grow' $sizeD (File-Size $FileD)
+    $arrived = Wait-Job-File $FileA
+    Note "name: a job arrived in $PrnA's file" $true $arrived
+    $textA = $(if ($arrived) { Get-Content -LiteralPath $FileA -Raw } else { '' })
+    Show "$PrnA file" $textA
+    Note 'name: the job carries the listing (WHO)' $true ($textA -match '\bWHO\b')
+    Note 'name: nothing arrived at the default printer''s file' $false (Test-Path -LiteralPath $FileD)
 }
 catch {
     if ($_.Exception.Message -like 'SETUP:*') {

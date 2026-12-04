@@ -53,6 +53,7 @@
 # 04 Dec 26  RunStep -Step witness-vm-<x> -Sections a,b runs that witness script (416); SeedRadmin (SDRADMIN's password chosen here,
 #            into the clone's fixtures.json) and RemotePipe (this computer opens the broker's pipe as SDRADMIN over SMB; the
 #            clone's broker.log must show the wall 1a refusal, 443).  New-TestPassword at the top, -Plain for an askpass password.
+# 04 Dec 26  -Patch also sends an unshipped witness-vm-*.ps1 (round E's fixes went to the clone without a second install).
 # END-HISTORY
 
 param(
@@ -779,7 +780,8 @@ switch ($Action) {
             foreach ($f in $changed) {
                 if ($hostOnly -contains $f) { Say ('differs, host only: ' + $f); continue }
                 $leaf = Split-Path -Leaf $f
-                if ($f -notmatch '^sdb_ai/sd64/gplbld/verify-[^/]+\.ps1$' -or $shipText.IndexOf($leaf, [StringComparison]::OrdinalIgnoreCase) -ge 0) { Refuse ('differs and may not be patched: ' + $f) }
+                # 4 Dec 26: witness-vm-*.ps1 too (a verifier by another name, run by RunStep -Sections; none is shipped)
+                if ($f -notmatch '^sdb_ai/sd64/gplbld/(verify|witness-vm)-[^/]+\.ps1$' -or $shipText.IndexOf($leaf, [StringComparison]::OrdinalIgnoreCase) -ge 0) { Refuse ('differs and may not be patched: ' + $f) }
                 $send += $f
             }
             if ($send.Count -eq 0) { Refuse '-Patch with nothing to patch' }
