@@ -54,6 +54,7 @@
 #            into the clone's fixtures.json) and RemotePipe (this computer opens the broker's pipe as SDRADMIN over SMB; the
 #            clone's broker.log must show the wall 1a refusal, 443).  New-TestPassword at the top, -Plain for an askpass password.
 # 04 Dec 26  -Patch also sends an unshipped witness-vm-*.ps1 (round E's fixes went to the clone without a second install).
+# 04 Dec 26  Send-CloneFile: a patched file over 60000 bytes goes in parts joined on the clone (round F: the agent's 61440 limit).
 # END-HISTORY
 
 param(
@@ -194,6 +195,32 @@ function Wait-Task([string] $Upid, [string] $What) {
 }
 
 function Get-StatePath { return (Join-Path $StateDir ($Id.ToString() + '.json')) }
+# 4 Dec 26 - round F: the guest agent's file-write takes at most 61440 characters ("value may only be 61440 characters long"), and
+# witness-vm-radmin.ps1 is 64603 bytes.  A larger file goes in 60000-byte parts, <remote>.part<n>, joined in order on the clone and
+# the parts deleted.  The caller reads the SHA-256 back, so a part lost or out of order fails there.
+function Send-CloneFile([string] $LocalF, [string] $RemoteF) {
+    $bytes = [IO.File]::ReadAllBytes($LocalF)
+    if ($bytes.Length -le 60000) {
+        $null = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-write') @{ file = $RemoteF; 'content@' = $LocalF }
+        return
+    }
+    $n = [int][Math]::Ceiling($bytes.Length / 60000)
+    for ($i = 0; $i -lt $n; $i++) {
+        $len = [Math]::Min(60000, $bytes.Length - $i * 60000)
+        $part = New-Object byte[] $len
+        [Array]::Copy($bytes, $i * 60000, $part, 0, $len)
+        $tmpP = Join-Path $StateDir ($Id.ToString() + '-part' + $i + '.bin')
+        try {
+            [IO.File]::WriteAllBytes($tmpP, $part)
+            $null = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-write') @{ file = ($RemoteF + '.part' + $i); 'content@' = $tmpP }
+        } finally { Remove-Item -LiteralPath $tmpP -Force -ErrorAction SilentlyContinue }
+    }
+    $join = "`$o = [IO.File]::Create('" + $RemoteF + "'); try { for (`$i = 0; `$i -lt " + $n + "; `$i++) { `$p = '" + $RemoteF + ".part' + `$i; " +
+            "`$b = [IO.File]::ReadAllBytes(`$p); `$o.Write(`$b, 0, `$b.Length); Remove-Item -LiteralPath `$p -Force } } finally { `$o.Close() }; " +
+            "'joined " + $n + " parts: ' + (Get-Item -LiteralPath '" + $RemoteF + "').Length + ' bytes'"
+    $r = Invoke-AgentExec $join 60
+    Say ($r[1].Trim() + ' (sent ' + $bytes.Length + ')')
+}
 # A clone's test password.  -Plain (SeedRadmin): letters and digits and "-" only, because witness-vm's ssh askpass hands the password
 # through cmd's "echo %SDPROBEPW%", which eats "^" (sdtestuser.ps1 keeps the same alphabet for the same reason).
 function New-TestPassword([switch] $Plain) {
@@ -792,7 +819,7 @@ switch ($Action) {
             foreach ($f in $send) {
                 $localF = Join-Path $core ($f -replace '/', '\')
                 $remoteF = 'C:\sdw\src\' + ($f -replace '/', '\')
-                $null = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-write') @{ file = $remoteF; 'content@' = $localF }
+                Send-CloneFile $localF $remoteF
                 $want = (Get-FileHash -LiteralPath $localF -Algorithm SHA256).Hash
                 $r = Invoke-AgentExec ("(Get-FileHash -LiteralPath '" + $remoteF + "' -Algorithm SHA256).Hash") 60
                 if ($r[1].Trim() -ne $want) { Fail ('patched ' + $f + ' reads back ' + $r[1].Trim() + ', not ' + $want) }
