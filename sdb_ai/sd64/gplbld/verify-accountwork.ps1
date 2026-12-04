@@ -39,6 +39,8 @@
 #   under RUN.IN, so ZT9 now prints os.error() and the line count too.
 # 04 Dec 26 - second run (c2010552): ZTERR 127 for both accounts.  ZT9 prints the child's environment first (ZTENV) and T9 prints
 #   the System 26 and Application 1000/1005 events written while it ran, to tell a missing desktop from a missing environment.
+# 04 Dec 26 - the cause was the desktop (0xc0000142, process audit c2010640); sdrunin.c now gives the child its own logon's
+#   station.  T9W prints each child's window station (Service-0x0-...$, two different); T9L runs ZT9 60 times (Fable's measurement).
 #
 # NOT SHIPPED.  assert-current exempts every verify- script stage.py and sd.iss do not name.
 
@@ -277,6 +279,48 @@ try {
     Note 'T9 nothing ran as SDSYS (no "ZTOS ...\sdsys")' 0 ([regex]::Matches($o9, '(?i)ZTOS [^\s]*\\sdsys\b')).Count
     Note 'T9 no OS.EXECUTE refusal (10054) under RUN.IN' 0 (Count-Of $o9 'is not permitted to use OS.EXECUTE')
 
+    # 4 Dec 26 - RELEASE_1.1 424: the child now starts with an EMPTY desktop name (sdsvc/sdrunin.c), so Windows gives it the window
+    # station of its own logon session.  ZTW's OS.EXECUTE prints that station's name (user32 GetProcessWindowStation and
+    # GetUserObjectInformationW UOI_NAME, through Add-Type; [char]34 because OS.EXECUTE's text reaches PowerShell as one argument).
+    # Wanted: "Service-0x0-<luid>$" for each account, never WinSta0, and a different one for a and g (two logons, two stations).
+    Step 'T9W' "RUN.IN $A RUN BP ZTW and RUN.IN $G RUN BP ZTW - each child's window station is its own logon's (Service-0x0-...), two different"
+    $ztw = @'
+c = "try { $q = [char]34; Add-Type -Namespace ZT -Name WS -MemberDefinition ("
+c = c : "'[DllImport(' + $q + 'user32.dll' + $q + ')] public static extern IntPtr GetProcessWindowStation(); ' + "
+c = c : "'[DllImport(' + $q + 'user32.dll' + $q + ', CharSet = CharSet.Unicode)] public static extern bool GetUserObjectInformationW(IntPtr h, int i, System.Text.StringBuilder b, int n, out int need);'); "
+c = c : "$b = New-Object System.Text.StringBuilder 256; $n = 0; "
+c = c : "$ok = [ZT.WS]::GetUserObjectInformationW([ZT.WS]::GetProcessWindowStation(), 2, $b, 512, [ref]$n); "
+c = c : "'ZTWS ' + $b.ToString() + ' ok ' + $ok } catch { 'ZTWSERR ' + $_.Exception.Message }"
+os.execute c capturing w
+for i = 1 to dcount(w, @fm)
+   crt "ZTWL " : w<i>
+next i
+crt "ZTWERR " : os.error()
+'@
+    [IO.File]::WriteAllText((Join-Path $sysBp 'ztw'), ($ztw -replace "`r", ''))
+    $o9w = Invoke-SDSys @("COPY FROM BP TO $ptrA ZTW", "COPY FROM BP TO $ptrG ZTW", "RUN.IN $A BASIC BP ZTW", "RUN.IN $G BASIC BP ZTW",
+                          "RUN.IN $A RUN BP ZTW", "RUN.IN $G RUN BP ZTW")
+    Show 'COPY, RUN.IN BASIC, RUN.IN RUN ZTW (T9W)' $o9w
+    $ws = @([regex]::Matches($o9w, '(?i)ZTWL ZTWS (Service-0x0-[0-9a-f]+\$) ok True') | ForEach-Object { $_.Groups[1].Value })
+    Write-Host ("   window stations seen: " + $(if ($ws.Count) { $ws -join ', ' } else { '(none)' }))
+    Note 'T9W ZTW copied into both accounts and compiled there by RUN.IN' 4 ((Count-Of $o9w '1 record(s) copied.') + (Count-Of $o9w 'Compiled 1 program(s) with no errors'))
+    Note "T9W each run printed its own logon's station ('ZTWS Service-0x0-...`$ ok True'), one for $A and one for $G" 2 $ws.Count
+    Note 'T9W the two stations are different (two logons)' 2 (@($ws | Sort-Object -Unique)).Count
+    Note 'T9W no child on the interactive station (no "ZTWS WinSta0")' 0 ([regex]::Matches($o9w, '(?i)ZTWS WinSta0')).Count
+    Note 'T9W no probe error (no "ZTWSERR")' 0 (Count-Of $o9w 'ZTWSERR')
+
+    # 4 Dec 26 - RELEASE_1.1 424: and nothing runs out after many.  Every RUN.IN is a new logon with a new station; 60 in a row
+    # (30 each, alternating) must all start PowerShell (ZTERR 0, one line) and print the right user.
+    Step 'T9L' "60 x RUN.IN RUN BP ZT9 (30 $A, 30 $G alternating): every one ZTERR 0 and the right whoami"
+    $loop = @(); for ($k = 0; $k -lt 30; $k++) { $loop += "RUN.IN $A RUN BP ZT9"; $loop += "RUN.IN $G RUN BP ZT9" }
+    Write-Host ("   commands: " + $loop.Count + " (first '" + $loop[0] + "', second '" + $loop[1] + "')")
+    $o9l = Strip (Invoke-SdSeatText -Commands $loop -TimeoutSec 900)
+    Show 'RUN.IN RUN BP ZT9 x 60 (T9L)' $o9l
+    Note 'T9L all 60 started PowerShell ("ZTERR 0 lines 1")' 60 (Count-Of $o9l 'ZTERR 0 lines 1')
+    Note "T9L 30 printed $A's own user ('ZTOS $comp\$A')" 30 ([regex]::Matches($o9l, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count
+    Note "T9L 30 printed sdrunin ('ZTOS $comp\sdrunin')" 30 ([regex]::Matches($o9l, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + 'sdrunin') + '\b')).Count
+    Note 'T9L no exit 127' 0 ([regex]::Matches($o9l, 'ZTERR 127\b')).Count
+
     Step 'T10' "SDSYS LOGTO $A, RUN BP ZT9: OS.EXECUTE refused (P1); RUN BP ZT1 (no shell) runs"
     $o10 = Invoke-SDInternal @("LOGTO $A", 'RUN BP ZT9', 'RUN BP ZT1', 'LOGTO SDSYS')
     Show "LOGTO $A; RUN BP ZT9; RUN BP ZT1 (T10)" $o10
@@ -314,7 +358,7 @@ finally {
     Write-Host ''
     Write-Host '== removing what this run made'
     try { Show 'pointers' (Invoke-SDSys @("DELETE VOC $ptrA", "DELETE VOC $ptrG")) } catch { Write-Host "   DELETE VOC threw: $_" }
-    foreach ($d in @($sysBp, $sysObj)) { foreach ($p in @('zt1', 'zg6', 'zt9')) {
+    foreach ($d in @($sysBp, $sysObj)) { foreach ($p in @('zt1', 'zg6', 'zt9', 'ztw')) {
         @(Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $p }) |
             ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } } }
     foreach ($x in @($G, $A, $N)) {

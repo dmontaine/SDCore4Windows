@@ -13,6 +13,8 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 04 Dec 26 Windows port - RELEASE_1.1 424 (T9): the child's desktop name is "" (its own logon session's window station), not
+ *           "winsta0\default", which the account cannot open; OS.EXECUTE's PowerShell died there with 0xc0000142 (clone 201).
  * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec P2/P3, as Linux d0d859c8; the owner, 2 Dec: "It is critical that sdsys be able to
  *           run programs as other users"): run.in RUN comes here as DEBUG does, and the request names which (SDRUNIN2).  A USER
  *           account's child is the account's OWN Windows user (S4U, with sdusers and sdu_<account>), its Administrators group made
@@ -907,7 +909,13 @@ static int run_start(const SDRUNIN_REQ* rq, const char* group, RUNIN_RUN* run, c
   six.StartupInfo.hStdInput = inh[0];
   six.StartupInfo.hStdOutput = inh[1];
   six.StartupInfo.hStdError = inh[2];
-  six.StartupInfo.lpDesktop = (char*)"winsta0\\default";
+  /* 4 Dec 26 (RELEASE_1.1 424 T9): an EMPTY desktop name, not "winsta0\\default".  The account's token (an S4U network logon made
+     in session 0, win32s4ulogon.c) has no rights on the console's interactive station, and a program that loads user32 died
+     starting there: clone 201's process audit (c2010640) showed OS.EXECUTE's PowerShell created and exiting 0xc0000142 in 9 ms,
+     reported as 127.  "" makes Windows connect the child to the window station of its OWN logon session (Service-0x0-<luid>$),
+     made for that logon alone - as for sshd's children, where the same OS.EXECUTE runs.  NOT NULL: NULL inherits the service's
+     own station, which the account cannot open either.  Fable decided between this and a station built here (the fallback). */
+  six.StartupInfo.lpDesktop = (char*)"";
   /* Exactly these three cross, nothing else of the service's (win32relay.c's correctness point). */
   InitializeProcThreadAttributeList(NULL, 1, 0, &alen);
   six.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, alen);
