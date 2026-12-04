@@ -91,7 +91,17 @@ param(
     [int] $AttachCode = -1,
 
     # Passed straight through to check-install.ps1.
-    [switch] $Yes
+    [switch] $Yes,
+
+    # 03 Dec 26 - THE SILENT INSTALL'S ANSWER FILE (owner, 3 Dec 2026: "override the silent install decision, many safeguards
+    # have been put in place since august"; asked how a silent install gets its passwords: "Answer file").  sd.iss passes it only
+    # on a silent install, after checking sdsys-password is there.  Read once, then OVERWRITTEN AND DELETED before anything is set,
+    # so the passwords are on disk only from the administrator writing them until this script starts.  Nothing here asks: an
+    # answer that breaks the rule fails the step out loud (exit 1), never falls back to a password nobody knows.
+    #   sdsys-password=      SDSYS's Windows password (required)
+    #   sdsys-sd-password=   SDSYS's SD Core password (blank: asked at SDSYS's first sign-in, as Enter at the prompt)
+    #   account-password=    the installing account's SD Core password (blank: set later with MODIFY.PASSWORD)
+    [string] $AnswerFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -527,6 +537,83 @@ function Keep-ExistingPassword {
     Write-Host ''
 }
 
+# 03 Dec 26 - THE SILENT INSTALL'S ANSWER FILE (see -AnswerFile above).  Read, then overwritten with zeros and deleted, and the
+# deletion read back: a file still there after this is a failure, not a note.  Keys are case-blind; a value is the text after the
+# first "=", with spaces at either end removed.  Unknown keys are named and ignored.
+function Read-AnswerFile([string] $Path) {
+    $found = @{}
+    foreach ($l in [IO.File]::ReadAllLines($Path)) {
+        $t = $l.Trim()
+        if (($t -eq '') -or $t.StartsWith('#')) { continue }
+        $i = $t.IndexOf('=')
+        if ($i -lt 1) { Write-Host ('answer file: a line with no "key=" is ignored'); continue }
+        $k = $t.Substring(0, $i).Trim().ToLowerInvariant()
+        if (@('sdsys-password', 'sdsys-sd-password', 'account-password') -notcontains $k) {
+            Write-Host ('answer file: unknown key "' + $k + '" ignored')
+            continue
+        }
+        $found[$k] = $t.Substring($i + 1).Trim()
+    }
+    $len = (Get-Item -LiteralPath $Path).Length
+    [IO.File]::WriteAllBytes($Path, (New-Object byte[] ([int]$len)))
+    Remove-Item -LiteralPath $Path -Force
+    if (Test-Path -LiteralPath $Path) { throw ('the answer file is still there after it was deleted: ' + $Path) }
+    Write-Host ('answer file: read (' + (@($found.Keys | Sort-Object) -join ', ') + '), overwritten and deleted: ' + $Path)
+    return $found
+}
+
+function ConvertTo-SecurePassword([string] $Plain) {
+    $s = New-Object Security.SecureString
+    foreach ($ch in $Plain.ToCharArray()) { $s.AppendChar($ch) }
+    $s.MakeReadOnly()
+    return $s
+}
+
+# An SD verb that asks for a password twice on its own hidden prompts (SDSYS_PW_SETUP, MODIFY.PASSWORD) is given the answer on
+# STANDARD INPUT, from a file in this elevated user's TEMP that lives only for the run and is overwritten and deleted after it -
+# never on a command line, which Win32_Process.CommandLine would show.  The same internal marker as the asking path.
+function Invoke-SdAnswered([string[]] $SdArgs, [string] $Plain) {
+    $tmp = Join-Path $env:TEMP ('sd-answer-' + [guid]::NewGuid().ToString('N') + '.txt')
+    . (Join-Path $PSScriptRoot 'internal-marker.ps1')
+    $marked = $false
+    try {
+        [IO.File]::WriteAllText($tmp, ($Plain + "`r`n" + $Plain + "`r`n"), [Text.Encoding]::ASCII)
+        $marked = Set-SdInternalMarker -SdsysDir $SysDir -Writer 'finish-install'
+        $p = Start-Process -FilePath $SdExe -ArgumentList $SdArgs -NoNewWindow -Wait -PassThru `
+                           -RedirectStandardInput $tmp -ErrorAction Stop
+        return $p.ExitCode
+    }
+    finally {
+        if ($marked) { $null = Remove-SdInternalMarker -SdsysDir $SysDir }
+        if (Test-Path -LiteralPath $tmp) {
+            try { [IO.File]::WriteAllBytes($tmp, (New-Object byte[] ([int](Get-Item -LiteralPath $tmp).Length))) } catch { }
+            Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+$Answers = $null
+if ($AnswerFile -ne '') {
+    try { Start-Transcript -Path (Join-Path (Join-Path $env:ProgramData 'SD') 'finish-install-silent.log') -Force | Out-Null } catch { }
+    Write-Host ('finish-install: a silent install, answers from ' + $AnswerFile)
+    if (-not (Test-Path -LiteralPath $AnswerFile -PathType Leaf)) {
+        Write-Host ('ERROR: the answer file is not there: ' + $AnswerFile)
+        exit 1
+    }
+    try { $Answers = Read-AnswerFile $AnswerFile }
+    catch { Write-Host ('ERROR: the answer file: ' + $_.Exception.Message); exit 1 }
+    if (-not $Answers.ContainsKey('sdsys-password') -or ($Answers['sdsys-password'] -eq '')) {
+        Write-Host 'ERROR: the answer file gives no sdsys-password, so SDSYS would have a password nobody knows.  Nothing was set.'
+        exit 1
+    }
+    foreach ($k in @('sdsys-password', 'sdsys-sd-password', 'account-password')) {
+        if ($Answers.ContainsKey($k) -and ($Answers[$k] -ne '') -and -not (Test-PasswordComplex -Password $Answers[$k])) {
+            Write-Host ('ERROR: ' + $k + ': ' + $script:PwRuleText + '  Nothing was set.')
+            exit 1
+        }
+    }
+}
+
 Write-Host ''
 Write-Host 'SD Core is installed.' -ForegroundColor White
 Write-Host '====================='
@@ -735,6 +822,10 @@ function Set-AttachedAccountPassword {
 # section.
 $SdsysAsks  = $SdsysCode -in 0, 2
 $AttachAsks = ($AttachCode -in 0, 2) -and ($AttachUser -ne '')
+# 03 Dec 26 - a silent install asks nothing: what would have been asked is remembered, then done from the answer file below.
+$SilentSdsysSd = $SdsysAsks
+$SilentAttach  = $AttachAsks
+if ($null -ne $Answers) { $SdsysAsks = $false; $AttachAsks = $false; $AttachCode = -1 }
 if ($SdsysAsks -or $AttachAsks) {
     # 21 Sep 26 - NO TOP SEPARATOR, JUST THE BLANK LINE ABOVE THIS AND BELOW
     # THE HEADER, MATCHING THE OWNER'S OWN REVISED TEMPLATE.  "-----" is now
@@ -766,6 +857,24 @@ if ($SdsysAsks) {
 }
 
 $SdsysLog = Join-Path (Join-Path $env:ProgramData 'SD') 'install-sdsys.log'
+$SilentFailed = $false
+if ($null -ne $Answers) {
+    # 03 Dec 26 - the silent install: SDSYS's Windows password from the answer file, read back by Windows' own refusal or not.
+    if ($SdsysCode -in 0, 2) {
+        try {
+            Set-LocalUser -Name 'SDSYS' -Password (ConvertTo-SecurePassword $Answers['sdsys-password']) -ErrorAction Stop
+            Write-Host 'SDSYS Windows password: set from the answer file.'
+            try { Add-Content -Path $SdsysLog -Value ((Get-Date -Format 's') + '  the generated password was REPLACED by the answer file''s.') } catch { }
+        } catch {
+            Write-Host ('ERROR: Windows refused the answer file''s SDSYS password: ' + $_.Exception.Message)
+            $SilentFailed = $true
+        }
+    } else {
+        Write-Host ('ERROR: no SDSYS account to set a password on (install-sdsys.ps1 exit ' + $SdsysCode + '; install-sdsys.log says why).')
+        $SilentFailed = $true
+    }
+    $SdsysCode = -1      # the asking switch below has nothing to do
+}
 switch ($SdsysCode) {
     0 {
         Set-SdsysPassword -LogFile $SdsysLog
@@ -874,6 +983,42 @@ switch ($AttachCode) {
 }
 
 # ---------------------------------------------------------------------------
+# 03 Dec 26 - THE SILENT INSTALL'S TWO SD CORE PASSWORDS, each given to the verb that asks for it on its own hidden prompts (on
+# standard input, Invoke-SdAnswered) and then READ BACK in $cred, as the asking path reads it: a verb that set nothing fails here.
+# A blank answer is the asking path's Enter: SDSYS's is asked at its first sign-in, the account's is set later with MODIFY.PASSWORD.
+if ($null -ne $Answers) {
+    $sdsysCred = Join-Path (Join-Path $SysDir '$cred') 'sdsys'
+    if ($SilentSdsysSd -and $Answers.ContainsKey('sdsys-sd-password') -and ($Answers['sdsys-sd-password'] -ne '')) {
+        try {
+            $rc = Invoke-SdAnswered @('-internal', '-QUIET', 'RUN', 'gpl.bp', 'SDSYS_PW_SETUP') $Answers['sdsys-sd-password']
+            Write-Host ''
+            Write-Host ('SDSYS_PW_SETUP exit ' + $rc)
+        } catch { Write-Host ('ERROR: SD Core could not be started: ' + $_.Exception.Message) }
+        if (Test-SdCredentialSet -Path $sdsysCred) { Write-Host 'SDSYS SD Core password: set from the answer file.' }
+        else { Write-Host 'ERROR: SDSYS SD Core password: the answer file gave one and none is set.'; $SilentFailed = $true }
+    } else {
+        Write-Host 'SDSYS SD Core password: none in the answer file; asked at SDSYS''s first sign-in.'
+    }
+    if ($SilentAttach -and $Answers.ContainsKey('account-password') -and ($Answers['account-password'] -ne '')) {
+        $acctCred = Join-Path (Join-Path $SysDir '$cred') $AttachUser.ToLower()
+        if (Test-SdCredentialSet -Path $acctCred) {
+            Write-Host ($AttachUser + ' already has an SD Core password; the answer file''s is not used (as Enter keeps it).')
+        } else {
+            try {
+                $rc = Invoke-SdAnswered @('-internal', '-QUIET', 'MODIFY.PASSWORD', $AttachUser) $Answers['account-password']
+                Write-Host ''
+                Write-Host ('MODIFY.PASSWORD exit ' + $rc)
+            } catch { Write-Host ('ERROR: SD Core could not be started: ' + $_.Exception.Message) }
+            if (Test-SdCredentialSet -Path $acctCred) { Write-Host ($AttachUser + ' SD Core password: set from the answer file.') }
+            else { Write-Host ('ERROR: ' + $AttachUser + ' SD Core password: the answer file gave one and none is set.'); $SilentFailed = $true }
+        }
+    } elseif ($SilentAttach) {
+        Write-Host ($AttachUser + ' SD Core password: none in the answer file; set it later with MODIFY.PASSWORD.')
+    }
+    $Answers = @{ silent = $true }     # the passwords leave this process's variables
+}
+
+# ---------------------------------------------------------------------------
 # 13 Nov 26 - RELEASE_1.1 281: THE TASK SCHEDULER FOLDER \SD, MADE NOW, SYSTEM AND ADMINISTRATORS ONLY.  Scheduled jobs (SET.JOB) and
 # remote administration put tasks there that run as SDSYS or SYSTEM, and any signed-in user may otherwise create \SD first (measured;
 # sd-taskfolder.ps1's header).  Made here, at install, there is no such window.  An existing \SD owned by SYSTEM, Administrators or one of
@@ -915,5 +1060,14 @@ if (-not (Test-Path -LiteralPath $Check)) {
     exit 2
 }
 
+if ($null -ne $Answers) {
+    # 03 Dec 26 - the silent install: the check answers its own question and never waits for a key (nobody is there).
+    & $Check -Yes -NoPause
+    $checkCode = $LASTEXITCODE
+    Write-Host ('finish-install: silent install done; check-install exit ' + $checkCode + $(if ($SilentFailed) { '; a password step FAILED (above)' } else { '' }))
+    try { Stop-Transcript | Out-Null } catch { }
+    if ($SilentFailed) { exit 1 }
+    exit $checkCode
+}
 & $Check -Yes:$Yes
 exit $LASTEXITCODE

@@ -1479,6 +1479,9 @@ var
     read by the finishing window, which is this block's own rule above: what
     the wizard's last window needs has to outlive the step that learned it. }
   InstallReachedPostInstall: Boolean;
+  { 03 Dec 26 - the silent install's answer file (owner, 3 Dec 2026: "override the silent install decision"; "Answer file").
+    Set by InitializeSetup only on a silent install that has one with an sdsys-password; '' otherwise. }
+  SilentAnswerFile: String;
   { 20 Sep 26 - THE WHOLE CLOSING REPORT, AND THE FLAG THAT KEEPS IT FROM BEING
     DRAWN TWICE.  Owner, seeing two popups and then the wizard's own last page:
     "Can the information on the two popups be consolidated into the final
@@ -1800,6 +1803,39 @@ begin
   end;
 end;
 
+{ 03 Dec 26 - the silent install's answer file: True when Path is a file with an "sdsys-password=" line whose value is not blank
+  (keys case-blind, "#" lines skipped, spaces around the value ignored).  Reads only that; finish-install.ps1 reads the rest. }
+function AnswerFileHasSdsysPassword(Path: String): Boolean;
+var
+  Lines: TArrayOfString;
+  I, P: Integer;
+  L: String;
+begin
+  Result := False;
+  if not FileExists(Path) then
+  begin
+    Log('SD: silent install - no answer file at ' + Path);
+    Exit;
+  end;
+  if not LoadStringsFromFile(Path, Lines) then
+  begin
+    Log('SD: silent install - the answer file could not be read: ' + Path);
+    Exit;
+  end;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+  begin
+    L := Trim(Lines[I]);
+    if (L = '') or (Copy(L, 1, 1) = '#') then continue;
+    P := Pos('=', L);
+    if (P > 1) and (Lowercase(Trim(Copy(L, 1, P - 1))) = 'sdsys-password') and (Trim(Copy(L, P + 1, Length(L))) <> '') then
+      Result := True;
+  end;
+  if Result then
+    Log('SD: silent install - answer file ' + Path + ' gives sdsys-password')
+  else
+    Log('SD: silent install - answer file ' + Path + ' gives no sdsys-password');
+end;
+
 function InitializeSetup: Boolean;
 var
   PreflightPs, PreflightScript, PreflightReasonPath: String;
@@ -2004,11 +2040,24 @@ begin
      REMOTE DESKTOP IS NOT UNATTENDED and is unaffected - the wizard runs, a
      person answers it.  5.6.2 puts a remoted session on the console's side of
      the line, and that is where installation lives too. *)
+  { 03 Dec 26 - THE RULING ABOVE IS OVERRIDDEN, AND ITS REASON IS MET INSTEAD.  The owner, 3 Dec 2026: "override the silent
+    install decision, many safeguards have been put in place since august"; asked how a silent install gets its passwords:
+    "Answer file".  So a silent install runs ONLY with an answer file (sd-setup.conf beside this setup, or /ANSWERS=<path>) that
+    gives sdsys-password: the passwords the finishing window would ask are read from it, and finish-install.ps1 overwrites and
+    deletes it.  Without one the refusal below stands, so a silent install still cannot leave SDSYS with a password nobody knows
+    - the fault the ruling came out of.  The rest of the wizard's answers are its tasks (/TASKS=). }
+  SilentAnswerFile := '';
   if WizardSilent then
   begin
-    Log('SD: refusing a silent install - SD Core does not support unattended ' +
-        'installation.  The install ends by asking for a password and there ' +
-        'is nobody to ask.');
+    SilentAnswerFile := ExpandConstant('{param:ANSWERS|}');
+    if SilentAnswerFile = '' then
+      SilentAnswerFile := ExpandConstant('{src}\sd-setup.conf');
+    if not AnswerFileHasSdsysPassword(SilentAnswerFile) then
+      SilentAnswerFile := '';
+  end;
+  if WizardSilent and (SilentAnswerFile = '') then
+  begin
+    Log('SD: refusing a silent install - no answer file with sdsys-password (sd-setup.conf beside setup, or /ANSWERS=).');
     SuppressibleMsgBox(
       { 20 Sep 26 - OWNER'S RULE FOR EVERY INSTALLER SCREEN: "The installer dialogs
         should only deal with the installing task.  All the warnings and caveats
@@ -2018,7 +2067,7 @@ begin
         reasons and caveats it used to carry are in the installation page of
         SDCore4WindowsDocs (GettingStarted/01-installation.md, "Warnings and things
         to know"). }
-      'SD Core cannot be installed silently. Run the installer normally.',
+      'SD Core cannot be installed silently without an answer file giving sdsys-password: sd-setup.conf beside the setup, or /ANSWERS=<file>.',
       mbError, MB_OK, IDOK);
     Result := False;
     Exit;
@@ -4452,6 +4501,21 @@ begin
           ' -AttachUser "' + ExpandConstant('{username}') + '"' +
           ' -AttachCode ' + IntToStr(AttachCode);
 
+  { 03 Dec 26 - THE SILENT INSTALL: the same step, hidden and waited for, with the answer file (which it reads, overwrites and
+    deletes; its window asks nothing).  The PATH is passed, never a password.  Its exit code is logged: 0 done, 1 a password step
+    failed or the file was refused, otherwise check-install's. }
+  if SilentAnswerFile <> '' then
+  begin
+    Args := Args + ' -AnswerFile "' + SilentAnswerFile + '"';
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+                Args, ExpandConstant('{#DataDir}'), SW_HIDE, ewWaitUntilTerminated, Code) then
+      Log('SD: silent install - finish-install.ps1 could not be launched')
+    else
+      Log('SD: silent install - finish-install.ps1 exit ' + IntToStr(Code) + ' (its log: ' +
+          ExpandConstant('{#DataDir}') + '\finish-install-silent.log)');
+    Exit;
+  end;
+
   if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
               Args, ExpandConstant('{#DataDir}'), SW_SHOW,
               ewNoWait, Code) then
@@ -4479,6 +4543,10 @@ begin
      defence rather than tidied away, since what it guards is a password prompt
      opening with nobody to answer it - the exact fault that ruling came out of. *)
   if InstallReachedPostInstall and not WizardSilent then
+    RunFinishingStep
+  { 03 Dec 26 - a silent install runs it too, but only with the answer file InitializeSetup accepted (SilentAnswerFile);
+    without one it never got this far. }
+  else if InstallReachedPostInstall and WizardSilent and (SilentAnswerFile <> '') then
     RunFinishingStep;
 end;
 
@@ -6163,8 +6231,15 @@ begin
       walked past.  WizardSilent is the test that actually works.  The
       uninstaller's confirmation is guarded separately by UninstallSilent,
       which is a different flag for the same reason. }
+    { 03 Dec 26 - THE SILENT INSTALL STILL RUNS THE FINISHING STEP.  Everything from here to InstallReachedPostInstall builds the
+      closing boxes and nothing else, so a silent install skips it as before - but that also skipped the flag, and the first silent
+      install on a clone (201, 3 Dec) ended without finish-install.ps1: the answer file was never read or deleted and no password
+      was set.  The flag is set here for a silent install, which only got this far with an accepted answer file. }
     if WizardSilent then
+    begin
+      InstallReachedPostInstall := True;
       Exit;
+    end;
 
     { Group membership is fixed in the access token at logon, so the sdusers
       membership just granted is not in this user's token yet and the data
