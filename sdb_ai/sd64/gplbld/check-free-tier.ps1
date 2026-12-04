@@ -190,6 +190,27 @@ while ($queue.Count -gt 0 -or $running.Count -gt 0) {
     foreach ($d in $done) { Finish-Guard $d; $running.Remove($d) }
     if ($done.Count -eq 0) { Start-Sleep -Milliseconds 100 }
 }
+# 04 Dec 26 - RELEASE_1.1 400: THE RULE ABOVE ("not believed until it is run again with -Jobs 1"), DONE BY THE RUN ITSELF.
+# On ACEVM four gcc-building guards (realpath, sdwindsysdir, gcatacl, userhome) failed now and then in the pool and passed
+# alone.  Each guard that failed in a pool of more than one is rerun ALONE at once; its pool log is kept beside it as
+# <name>.parallel.log, so the next such failure leaves the evidence of what the pool took from it.  Failing alone too is a
+# FAILURE; passing alone is PARALLEL ONLY, named in the summary and the pass marker's log, and not counted as failed.
+$parallelOnly = @()
+if ($Jobs -gt 1 -and $fail.Count -gt 0) {
+    Write-Host ''
+    Write-Host ('rerunning alone what failed in the pool of {0}: {1}' -f $Jobs, ($fail -join ', '))
+    $poolFail = $fail; $fail = @()
+    foreach ($name in $poolFail) {
+        $t = @($tests | Where-Object { $_.Name -eq $name })[0]
+        $poolLog = Join-Path $logDir ($name + '.parallel.log')
+        Move-Item -LiteralPath (Join-Path $logDir ($name + '.log')) -Destination $poolLog -Force
+        $r = Start-Guard $t
+        $r.Proc.WaitForExit()
+        $before = $ok
+        Finish-Guard $r
+        if ($ok -gt $before) { $parallelOnly += $name; Write-Host ('  PARALLEL ONLY: {0} failed in the pool and passed alone; pool log {1}' -f $name, $poolLog) }
+    }
+}
 $whole.Stop()
 
 $treeAfter = Get-TreeState
@@ -202,6 +223,7 @@ if ($null -eq $treeBefore) { Write-Host '  tree check: not a git tree, not compa
 elseif ($treeChanged)      { Write-Host '  TREE CHANGED DURING THE RUN: a guard left the working tree different (or changed it while another read it). Run again with -Jobs 1.' }
 else                       { Write-Host '  tree check: the working tree is the same after the run as before' }
 if ($fail.Count -gt 0)   { Write-Host ('  FAILED: ' + ($fail -join ', ')) }
+if ($parallelOnly.Count -gt 0) { Write-Host ('  PARALLEL ONLY (failed in the pool, passed alone; .parallel.log kept): ' + ($parallelOnly -join ', ')) }
 # 04 Dec 26 - THE PASS MARKER (free-pass.ps1), written by a FULL run only (no -Only, no -Changed) whose tree did not change during
 # it: the state of BOTH working trees as they would be committed, and the guards that failed.  The push hook and clone-witness
 # require it for exactly the tree they push or install.
