@@ -43,6 +43,10 @@
 # 04 Dec 26  InstallCore: setup-autologon and the reboot through the guest agent, not ssh; an ssh-server\ MSI beside -Installer is
 #            copied beside it on the clone (the release layout); -RemoveOpenSsh takes the template's server off before setup
 #            (RELEASE_1.1 439, 449: SD on a machine with no ssh server).
+# 04 Dec 26  Fable's review: InstallCore deletes the last install's run-install.log and setup.log first; -KeptReinstall wants the
+#            "already has an SD Core password" line; -RemoveOpenSsh fails before the reboot only on a capability still
+#            Installed and judges the sshd.exe paths in run-install.log, just before setup; Rollback keeps a log's tail when
+#            the agent's file-read fails.
 # END-HISTORY
 
 param(
@@ -58,7 +62,8 @@ param(
     [string] $Remote = '',
     [string] $Installer = '',
     [string] $Tasks = '',
-    [switch] $RemoveOpenSsh
+    [switch] $RemoveOpenSsh,
+    [switch] $KeptReinstall
 )
 
 $ErrorActionPreference = 'Stop'
@@ -383,6 +388,7 @@ switch ($Action) {
             "if (Test-Path -LiteralPath `$log) { ('again at ' + (Get-Date -Format s) + ', setup not run twice') | Add-Content `$log; exit 0 }",
             "`$me = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())",
             "('start ' + (Get-Date -Format s) + ' user=' + `$env:USERNAME + ' session=' + (Get-Process -Id `$PID).SessionId + ' elevated=' + `$me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) | Set-Content `$log",
+            "('sshd before setup: ' + ((@('C:\Windows\System32\OpenSSH\sshd.exe', 'C:\Program Files\OpenSSH\sshd.exe') | ForEach-Object { `$_ + '=' + (Test-Path -LiteralPath `$_) }) -join ', ')) | Add-Content `$log",
             "`$p = Start-Process -FilePath '$dir\$exeName' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$dir\setup.log`"$taskArg' -Wait -PassThru",
             "('setup exit ' + `$p.ExitCode) | Add-Content `$log",
             "Set-ItemProperty -Path '$wlKey' -Name AutoAdminLogon -Value '0'",
@@ -433,19 +439,30 @@ switch ($Action) {
                   "'capabilities: ' + ((Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | ForEach-Object { `$_.Name + '=' + `$_.State }) -join ', '); " +
                   "Stop-Service sshd -Force -ErrorAction SilentlyContinue; " +
                   "Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Where-Object { `$_.State -eq 'Installed' } | ForEach-Object { `$r = Remove-WindowsCapability -Online -Name `$_.Name; 'removed ' + `$_.Name + ' restart needed=' + `$r.RestartNeeded }; " +
-                  "'after: ' + ((`$p | ForEach-Object { `$_ + '=' + (Test-Path -LiteralPath `$_) }) -join ', '); " +
+                  "'after (files may go only at the reboot): ' + ((`$p | ForEach-Object { `$_ + '=' + (Test-Path -LiteralPath `$_) }) -join ', '); " +
+                  "'capabilities after: ' + ((Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | ForEach-Object { `$_.Name + '=' + `$_.State }) -join ', '); " +
                   "'sshd service: ' + [bool](Get-Service sshd -ErrorAction SilentlyContinue)"
             $r = Invoke-AgentExec $rm 900
             Say ('remove OpenSSH (exit ' + $r[0] + '):')
             Write-Output $r[1]
-            if ($r[1] -notmatch '(?m)^after: .*sshd\.exe=False, .*sshd\.exe=False\s*$') { Fail 'an sshd.exe is still on the clone after the removal' }
+            # Fable 4 Dec 26: a capability removal may finish only at the reboot, so here only the capability state is judged;
+            # the two sshd.exe paths are judged in run-install.log, written just before setup runs (after the reboot).
+            if ($r[1] -notmatch '(?m)^capabilities after: ') { Fail 'the removal did not report the capability state' }
+            if ($r[1] -match '(?m)^capabilities after: .*=Installed') { Fail 'the OpenSSH server capability is still Installed after the removal' }
         }
+        # Fable 4 Dec 26: run-install.ps1 runs setup only when its log is absent, so a reinstall on the same clone would find the
+        # last install's log and skip setup; both logs of the last install are deleted first and their absence printed.
+        $r = Invoke-AgentExec ("Remove-Item -LiteralPath '$dir\run-install.log', '$dir\setup.log' -Force -ErrorAction SilentlyContinue; " +
+                               "'last install''s logs gone: ' + (-not (Test-Path -LiteralPath '$dir\run-install.log') -and -not (Test-Path -LiteralPath '$dir\setup.log'))") 60
+        Say ($r[1].Trim())
+        if ($r[1] -notmatch 'logs gone: True') { Fail 'the last install''s run-install.log or setup.log is still on the clone' }
         # 4 Dec 26 - THROUGH THE GUEST AGENT, NOT ssh (as the steps after the install): with -RemoveOpenSsh there is no ssh by now.
         # As SYSTEM the script sets tester's password and Winlogon (HKLM) and registers tester's task exactly as before.
         $r = Invoke-AgentExec ('powershell -NoProfile -ExecutionPolicy Bypass -File ' + $dir + '\setup-autologon.ps1') 120
         Say ('setup-autologon: ' + $r[1].Trim())
         if ($r[1] -notmatch 'this script deleted: True') { Fail 'the automatic sign-in was not set up' }
         Say 'rebooting the clone; tester signs in by itself and the task runs setup on that desktop'
+        $script:PveSoft = $true       # Fable 4 Dec 26: without it an agent error at the reboot is Fail, not the catch below
         try { $null = Invoke-AgentExec 'Restart-Computer -Force' 30 } catch { Say ('restart request: ' + $_.Exception.Message + ' (expected while it goes down)') }
         Start-Sleep -Seconds 60
         # 4 Dec 26 - MEASURED ON CLONE 201: the first automatic sign-in after tester's password is changed is signed out by the
@@ -454,6 +471,7 @@ switch ($Action) {
         # (no password sent: the stored one survives) and the clone rebooted - at most twice.  Each re-arm is printed.
         $script:PveSoft = $true
         $done = $false
+        $runLog = ''
         $rearms = 0
         $rearm = "`$w='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; Remove-ItemProperty `$w -Name AutoLogonCount -ErrorAction SilentlyContinue; " +
                  "Set-ItemProperty `$w -Name AutoAdminLogon -Value '1'; Set-ItemProperty `$w -Name DefaultUserName -Value 'tester'; " +
@@ -463,7 +481,7 @@ switch ($Action) {
                 $r = Invoke-AgentExec ("'up ' + [int]((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds; " +
                                        "'desktop ' + [bool](Get-Process explorer -ErrorAction SilentlyContinue); " +
                                        "Get-Content -LiteralPath '" + $dir + "\run-install.log' -ErrorAction SilentlyContinue") 60
-                if ($r[1] -match '(?m)^done ') { $done = $true; Write-Output $r[1]; break }
+                if ($r[1] -match '(?m)^done ') { $done = $true; $runLog = $r[1]; Write-Output $r[1]; break }
                 $up = 0; if ($r[1] -match '(?m)^up (\d+)') { $up = [int]$Matches[1] }
                 if (($r[1] -notmatch '(?m)^start ') -and ($r[1] -match 'desktop False') -and ($up -gt 150)) {
                     if ($rearms -ge 2) { Fail 'nobody signed in after two re-armed reboots' }
@@ -478,6 +496,10 @@ switch ($Action) {
         }
         $script:PveSoft = $false
         if (-not $done) { Fail 'run-install.log never said done in 20 minutes' }
+        if ($runLog -notmatch '(?m)^sshd before setup: ') { Fail 'run-install.log does not say which sshd.exe was there before setup' }
+        if ($RemoveOpenSsh -and $runLog -notmatch '(?m)^sshd before setup: .*sshd\.exe=False, .*sshd\.exe=False\s*$') {
+            Fail 'an sshd.exe was still on the clone when setup started, after the removal and the reboot'
+        }
         $r = Invoke-AgentExec ("'answer file still there: ' + (Test-Path '$dir\sd-setup.conf'); " +
                                "Select-String -LiteralPath '$dir\setup.log' -Pattern 'SD: silent install|refusing|exited [1-9]' | ForEach-Object { `$_.Line.Substring(24) }; " +
                                "'--- finish-install-silent.log'; Get-Content 'C:\ProgramData\SD\finish-install-silent.log' -ErrorAction SilentlyContinue | " +
@@ -486,8 +508,11 @@ switch ($Action) {
         if ($r[1] -notmatch 'answer file still there: False') { Fail 'the answer file is still on the clone' }
         if ($r[1] -notmatch 'silent install done') { Fail 'finish-install did not finish (its log above)' }
         # 4 Dec 26: "done" is not enough - clone 201 finished with both SD passwords unset; each password is required by its line
-        foreach ($want in @('SDSYS Windows password: set from the answer file', 'SDSYS SD Core password: set from the answer file',
-                            'tester SD Core password: set from the answer file')) {
+        # -KeptReinstall (Fable 4 Dec 26): over a kept database tester's SD Core password stays and finish-install says so
+        # (finish-install.ps1, "already has an SD Core password; the answer file's is not used").
+        $testerLine = $(if ($KeptReinstall) { 'tester already has an SD Core password; the answer file''s is not used' } else { 'tester SD Core password: set from the answer file' })
+        Say ('wanted for tester: ' + $testerLine)
+        foreach ($want in @('SDSYS Windows password: set from the answer file', 'SDSYS SD Core password: set from the answer file', $testerLine)) {
             if ($r[1] -notmatch [regex]::Escape($want)) { Fail ('finish-install''s log does not say: ' + $want) }
         }
         if ($r[1] -match 'a password step FAILED|ERROR:') { Fail 'finish-install reported a failed step (its log above)' }
@@ -825,7 +850,9 @@ switch ($Action) {
             $null = New-Item -ItemType Directory -Force -Path $keepDir
             # 4 Dec 26: only logs written AFTER the snapshot - an older one is in the snapshot and survives the rollback, and
             # setup.log (written at install) timed the agent's file-read out.  The guest clock is reset at every rollback, so its
-            # file times compare with this machine's; a minute's margin.  A log that cannot be read stops the rollback.
+            # file times compare with this machine's; a minute's margin.  A log the agent's file-read cannot return (Fable 4 Dec 26:
+            # an msiexec verbose log is large) is kept as its last 400 lines read by an agent command, and the kept file says so;
+            # one neither way can read is named NOT FETCHED and the rollback goes on.
             $since = ([datetime]::Parse([string]$snap.time)).ToUniversalTime().AddMinutes(-1).ToString('o')
             $r = Invoke-AgentExec ("Get-ChildItem -LiteralPath C:\sdw -Filter *.log -File -ErrorAction SilentlyContinue | " +
                                    "ForEach-Object { `$_.FullName + '|' + `$(if (`$_.LastWriteTimeUtc -gt [datetime]::Parse('$since').ToUniversalTime()) { 'new' } else { 'old' }) }") 60
@@ -833,9 +860,21 @@ switch ($Action) {
             $names = @($all | Where-Object { $_.EndsWith('|new') } | ForEach-Object { $_.Split('|')[0] })
             foreach ($o in @($all | Where-Object { $_.EndsWith('|old') })) { Say ('not fetched, older than the snapshot so kept by it: ' + $o.Split('|')[0]) }
             foreach ($f in $names) {
-                $c = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-read?file=' + [uri]::EscapeDataString($f))
-                [IO.File]::WriteAllText((Join-Path $keepDir (Split-Path -Leaf $f)), [string]$c.content)
-                Say ('kept ' + $f + ' (' + ([string]$c.content).Length + ' characters)')
+                $text = ''; $how = 'whole'
+                $script:PveSoft = $true
+                try {
+                    $c = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-read?file=' + [uri]::EscapeDataString($f))
+                    $text = [string]$c.content
+                } catch {
+                    $why = $_.Exception.Message
+                    try {
+                        $t = Invoke-AgentExec ("Get-Content -LiteralPath '" + $f + "' -Tail 400") 120
+                        $text = '(file-read failed: ' + $why + '; the last 400 lines follow)' + "`r`n" + [string]$t[1]
+                        $how = 'last 400 lines'
+                    } catch { $how = 'NOT FETCHED (' + $why + '; ' + $_.Exception.Message + ')' }
+                } finally { $script:PveSoft = $false }
+                [IO.File]::WriteAllText((Join-Path $keepDir (Split-Path -Leaf $f)), $text)
+                Say ('kept ' + $f + ': ' + $how + ', ' + $text.Length + ' characters')
             }
             Say ('kept ' + $names.Count + ' log(s) written since the snapshot, in ' + $keepDir)
         } else { Say ('clone is ' + $s.status + ': no logs to keep') }
