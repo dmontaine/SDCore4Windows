@@ -3463,6 +3463,8 @@ begin
   ProfArg := '';
   if ApiNoteProfiles <> '' then
     ProfArg := ' -Profiles ' + ApiNoteProfiles;
+  { 03 Dec 26 - RELEASE_1.1 447, as Linux's "ufw: narrowed": the kept rule keeps an administrator's narrowing by address. }
+  ProfArg := ProfArg + ' -KeepAddresses';
   Args := Args + ProfArg;
   Log('SD: putting back the kept API rule: api-firewall.ps1 -Open' + ProfArg);
   if not Exec(Ps, Args, '', SW_HIDE, ewWaitUntilTerminated, Code) then

@@ -2,6 +2,15 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+3 Dec 26   A FIREWALL RULE YOU NARROWED TO SOME ADDRESSES STAYS NARROWED.
+
+             What        - remote.ssh and remote.api report a rule limited to some remote addresses as "ON for some
+                           addresses only" and name them.  An upgrade leaves it as it is, and the install after an
+                           uninstall that kept the configuration puts the API rule back on the same addresses.
+             Why         - The narrowing is the administrator's choice, and SD keeps it as it keeps the network types,
+                           as SD Core for Linux does.
+             Does NOT    - Change what remote.api on or remote.ssh on does: either opens the rule to every address.
+
 3 Dec 26   AN UNINSTALL THAT KEEPS THE CONFIGURATION KEEPS THE API'S FIREWALL RULE.
 
              What        - When you keep sd.conf, the uninstaller leaves the SD Core API's firewall rule (SD-API-In-TCP)

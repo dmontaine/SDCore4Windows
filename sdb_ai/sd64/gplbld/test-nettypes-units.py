@@ -12,8 +12,11 @@ Private (found on ACEVM).  Linux's "local and remote" is `ufw allow 22/tcp` / a 
   check-install.ps1                    Test-NetTypes reports SD's ssh rule and SD-API-In-TCP open on fewer network types, the API one
                                        outside the ssh-only block
 
+  api-firewall.ps1, sd.iss             (RELEASE_1.1 447, as Linux's "ufw: narrowed") -Open -KeepAddresses keeps a kept rule narrowed
+                                       by address on those addresses, and only the installer's put-back of a KEPT rule passes it
+
 Reads source only.  NOT MEASURED HERE: a connection from another computer on a Public network - the witness owed on the row.
-  python test-nettypes-units.py [--selftest]
+  python test-nettypes-units.py [--selftest [--from=N]]     --from=N runs the mutants from the Nth (1-based) on: 11 = 447's
 """
 import os, re, sys
 
@@ -22,8 +25,11 @@ FILES = {
     "ssh": os.path.join(HERE, "ssh-firewall.ps1"),
     "api": os.path.join(HERE, "api-firewall.ps1"),
     "chk": os.path.join(HERE, "check-install.ps1"),
+    "iss": os.path.join(HERE, "sd.iss"),
 }
-EXPECTED = 7
+EXPECTED = 9
+KEEP_IF = "if ($KeepAddresses -and ($null -ne $rule) -and (Test-RuleSomeAddrs $rule)) {"
+KEEP_OK = "$ok = (Test-RuleSomeAddrs $applied) -and ((@($addrs | Sort-Object) -join ',') -eq (@($keptAddrs | Sort-Object) -join ','))"
 ALLPROF = "return (($p -eq 'Any') -or (($p -match 'Domain') -and ($p -match 'Private') -and ($p -match 'Public')))"
 OPEN = "return (([string]$rule.Enabled -eq 'True') -and ($addrs -contains 'Any') -and (Test-RuleAllProfiles $rule))"
 # 03 Dec 26 - RELEASE_1.1 447: any address but this computer's own is open (a rule narrowed by address is not shut)
@@ -52,6 +58,7 @@ def checks(s):
         rows.append((name, bool(ok)))
 
     sh, ap, ch = code(s["ssh"]), code(s["api"]), code(s["chk"])
+    iss = s["iss"]
     for k, t in (("ssh", sh), ("api", ap)):
         ck("N1 %s-firewall: open is any address AND every network type (Domain, Private and Public)" % k, ALLPROF in t and OPEN in t)
     # Fable's network audit D2: the installer's -ScopeFile must never read a rule open on fewer network types as shut (APILOCAL, the
@@ -71,6 +78,16 @@ def checks(s):
        "function Test-NetTypes ($rule, $what, $fix) {" in ch and "Test-NetTypes $sdRule 'ssh' 'remote.ssh on'" in ch
        and ch.find("Test-NetTypes (Get-NetFirewallRule -Name 'SD-API-In-TCP'") >= 0
        and ch.find("Test-NetTypes (Get-NetFirewallRule -Name 'SD-API-In-TCP'") < ch.find("if ($null -ne $sshSvc) {\n    try {\n        $dsh"))
+    # 03 Dec 26 - RELEASE_1.1 447: the put-back of a kept rule keeps an address narrowing; -Open alone stays every address
+    ck("N7 api-firewall -Open -KeepAddresses: a rule narrowed by address keeps those addresses ($remote), read back as exactly them",
+       KEEP_IF in ap and "$remote = $keptAddrs" in ap and KEEP_OK in ap
+       and "$remote = if ($Open) { 'Any' } else { '127.0.0.1' }" in ap and ap.find("$remote = if ($Open)") < ap.find(KEEP_IF))
+    ck("N8 -KeepAddresses only with -Open; sd.iss passes it only from KeepApiFirewallOpen, the put-back of a kept rule",
+       "if ($KeepAddresses -and -not $Open) {" in ap and iss.count("-KeepAddresses") >= 1
+       and "ProfArg := ProfArg + ' -KeepAddresses';" in iss
+       and iss.find("ProfArg := ProfArg + ' -KeepAddresses';") > iss.find("function KeepApiFirewallOpen: String;")
+       and iss.find("ProfArg := ProfArg + ' -KeepAddresses';") < iss.find("procedure MatchApiListenerToScope; forward;")
+       and iss.count("ProfArg := ProfArg + ' -KeepAddresses';") == 1)
     return rows
 
 
@@ -86,6 +103,12 @@ MUTANTS = [
     ("a rule narrowed by address reads shut again", "api", ADDR, "return (@(($rule | Get-NetFirewallAddressFilter).RemoteAddress) -contains 'Any')"),
     ("a disabled rule counts as open", "ssh", OPEN, "return (($addrs -contains 'Any') -and (Test-RuleAllProfiles $rule))"),
     ("check-install forgets the ssh rule", "chk", "        Test-NetTypes $sdRule 'ssh' 'remote.ssh on'\n", "\n"),
+    # 11-14: 03 Dec 26, RELEASE_1.1 447 (--from=11)
+    ("the put-back no longer keeps the addresses", "iss", "ProfArg := ProfArg + ' -KeepAddresses';", "ProfArg := ProfArg;"),
+    ("kept addresses widened to every address", "api", "$remote = $keptAddrs", "$remote = 'Any'"),
+    ("a kept narrowing read back as open to every address", "api", KEEP_OK,
+     "$ok = (Test-RuleOpen $applied) -and ((@($addrs | Sort-Object) -join ',') -eq (@($keptAddrs | Sort-Object) -join ','))"),
+    ("-KeepAddresses taken without -Open", "api", "if ($KeepAddresses -and -not $Open) {", "if ($false) {"),
 ]
 
 
@@ -98,7 +121,16 @@ def main():
             print("test-nettypes-units: CANNOT SELFTEST - the live files already fail %s" % bad)
             return 2
         missed = 0
-        for label, name, old, new in MUTANTS:
+        start = 1
+        for a in sys.argv[1:]:
+            if a.startswith("--from="):
+                start = int(a.split("=", 1)[1])
+        run = MUTANTS[start - 1:]
+        if not run:
+            print("test-nettypes-units: --from=%d leaves no mutant (there are %d)" % (start, len(MUTANTS)))
+            return 2
+        print("test-nettypes-units --selftest: mutants %d-%d of %d" % (start, len(MUTANTS), len(MUTANTS)))
+        for label, name, old, new in run:
             if s[name].count(old) != 1:
                 print("  [FAIL] %s: the text to mutate matches %d times in %s, not once" % (label, s[name].count(old), name))
                 missed += 1
@@ -109,7 +141,7 @@ def main():
             print("  [%s] %s%s" % ("pass" if caught else "FAIL", label, ("  <- " + caught[0]) if caught else "  NOT CAUGHT"))
             if not caught:
                 missed += 1
-        print("test-nettypes-units --selftest: %d of %d mutants caught" % (len(MUTANTS) - missed, len(MUTANTS)))
+        print("test-nettypes-units --selftest: %d of %d mutants caught" % (len(run) - missed, len(run)))
         return 1 if missed else 0
     for n, ok in rows:
         print("  [%s] %s" % ("PASS" if ok else "FAIL", n))

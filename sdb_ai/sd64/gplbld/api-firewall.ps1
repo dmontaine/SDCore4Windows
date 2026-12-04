@@ -8,6 +8,7 @@
 #   powershell -ExecutionPolicy Bypass -File api-firewall.ps1 -ScopeFile <path>  write one word and stop
 #   powershell -ExecutionPolicy Bypass -File api-firewall.ps1 -Retarget          move a rule left on the old port 4243 to 4247, scope untouched
 #   powershell -ExecutionPolicy Bypass -File api-firewall.ps1 -Open -Profiles Private[,Domain,Public|Any]   any address, those network types only
+#   powershell -ExecutionPolicy Bypass -File api-firewall.ps1 -Open -KeepAddresses   as -Open, but a rule narrowed to some addresses keeps them
 #   powershell -ExecutionPolicy Bypass -File api-firewall.ps1 -ProfileFile <path>  write the rule's network types ('Domain,Private,Public', 'Private', ... or 'none') and stop
 #
 # Exit 0 applied, 1 failed, 2 refused.  ELEVATED - creating a firewall rule is
@@ -20,6 +21,9 @@
 # 03 Dec 26 - RELEASE_1.1 438: -Show, -Open and -Restrict also report whether Windows Firewall filters at all on each network type
 # (Get-NetFirewallProfile, the ActiveStore: the default store reads NotConfigured, measured on the host 3 Dec 26).  Report only.
 # 03 Dec 26 - RELEASE_1.1 442: Write-State prints the rule's Profile, which the open/shut verdict has depended on since 437.
+# 03 Dec 26 - RELEASE_1.1 447, as Linux's "ufw: narrowed" (installsdcore.sh 2190: no rule for every address is added back):
+# -Open -KeepAddresses, which only the installer's put-back of a KEPT rule passes (sd.iss KeepApiFirewallOpen), leaves a rule the
+# administrator narrowed to some addresses on exactly those addresses.  -Open alone (remote.api open, a box ticked) is every address.
 #
 # 01 Oct 26 - THE PORT IS 4247 AND THERE IS NO -Port.  The owner ruled the API
 # port fixed and not adjustable (SD_API_PORT in gplsrc/sddefs.h; it was 4243,
@@ -80,7 +84,8 @@ param(
     [switch]$Retarget,
     [string]$ScopeFile = '',
     [string]$Profiles = '',      # 03 Dec 26 - RELEASE_1.1 445: with -Open only
-    [string]$ProfileFile = ''    # 03 Dec 26 - RELEASE_1.1 445: read-only, for the uninstaller's note
+    [string]$ProfileFile = '',   # 03 Dec 26 - RELEASE_1.1 445: read-only, for the uninstaller's note
+    [switch]$KeepAddresses       # 03 Dec 26 - RELEASE_1.1 447: with -Open only; the put-back of a kept rule
 )
 
 $ErrorActionPreference = 'Stop'
@@ -374,6 +379,10 @@ try {
         }
         Write-Output ('api-firewall: -Profiles "' + $Profiles + '" read as ' + $wantList)
     }
+    if ($KeepAddresses -and -not $Open) {
+        Write-Output 'api-firewall: -KeepAddresses goes with -Open only'
+        exit 2
+    }
     $narrow = [bool]$Open -and ($wantList -ne ($allProfiles -join ','))
     $wantProfile = $wantList -replace ',', ', '
 
@@ -472,6 +481,16 @@ try {
     # 03 Dec 26 - RELEASE_1.1 445: -Open -Profiles narrower than every type (the reload putting back an administrator's narrowing)
     # takes the two $narrow arms; everything else is unchanged, and open with no -Profiles is still every type (437).
     $rule = Get-ApiRule
+    # 03 Dec 26 - RELEASE_1.1 447: the put-back of a kept rule keeps an administrator's address narrowing (Linux "ufw: narrowed").
+    $keptAddrs = @()
+    if ($KeepAddresses -and ($null -ne $rule) -and (Test-RuleSomeAddrs $rule)) {
+        $keptAddrs = @(($rule | Get-NetFirewallAddressFilter).RemoteAddress)
+        $remote = $keptAddrs
+        Write-Output ('api-firewall: -KeepAddresses: the rule is narrowed to ' + ($keptAddrs -join ',') +
+                      ' and keeps those addresses (no rule for every address is put back)')
+    } elseif ($KeepAddresses) {
+        Write-Output 'api-firewall: -KeepAddresses: the rule is not narrowed by address, so open is every address, as -Open'
+    }
     if (($null -eq $rule) -and $narrow) {
         $null = New-NetFirewallRule -Name $ruleName -DisplayName $displayName `
                     -Description ('Inbound TCP for the SD API listener.  ' +
@@ -536,18 +555,26 @@ try {
     $addrs   = @($applied | Get-NetFirewallAddressFilter).RemoteAddress
     $gotList = Get-RuleProfileList $applied
     if (-not $Open)  { $ok = -not (Test-RuleAddrOpen $applied) }
+    elseif ($keptAddrs.Count -gt 0) {
+        # 447: exactly the kept addresses, and the types asked (every type unless -Profiles narrowed them)
+        $ok = (Test-RuleSomeAddrs $applied) -and ((@($addrs | Sort-Object) -join ',') -eq (@($keptAddrs | Sort-Object) -join ',')) -and ($gotList -eq $wantList)
+    }
     elseif ($narrow) { $ok = (Test-RuleAddrOpen $applied) -and ($gotList -eq $wantList) }
     else             { $ok = Test-RuleOpen $applied }
 
     if (-not $ok) {
         Write-Output ('api-firewall: FAILED - the rule was NOT changed.  Asked for ' +
-                      $(if ($Open) { 'Any on ' + $wantList } else { $remote }) +
+                      $(if ($keptAddrs.Count -gt 0) { ($keptAddrs -join ',') + ' on ' + $wantList } elseif ($Open) { 'Any on ' + $wantList } else { $remote }) +
                       ', the rule still reads ' + ($addrs -join ',') + ' on ' + $gotList)
         Write-State $applied
         exit 1
     }
 
-    if ($narrow) {
+    if ($keptAddrs.Count -gt 0) {
+        Write-Output ('api-firewall: other computers at ' + ($keptAddrs -join ',') + " MAY reach the SD API on port $Port" +
+                      $(if ($narrow) { ' while Windows calls the network ' + ((Format-ProfileNames ($wantList -split ',')) -replace ' and ', ' or ') } else { '' }))
+        Write-BlockWarning
+    } elseif ($narrow) {
         $which = (Format-ProfileNames ($wantList -split ',')) -replace ' and ', ' or '
         Write-Output ("api-firewall: other computers MAY reach the SD API on port $Port while Windows calls the network " + $which)
         Write-BlockWarning
