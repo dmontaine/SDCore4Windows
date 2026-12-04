@@ -50,15 +50,19 @@
 # 04 Dec 26  -RemoveOpenSsh also sets aside the leftover C:\ProgramData\ssh and OpenSSH firewall rules: a machine that never had
 #            a server (Tier 1 found ssh-preflight refusing the removed-server machine, RELEASE_1.1 466).
 # 04 Dec 26  -KeepLeftover with -RemoveOpenSsh: the folder and rules stay, as a real removal leaves them (466's witness).
+# 04 Dec 26  RunStep -Step witness-vm-<x> -Sections a,b runs that witness script (416); SeedRadmin (SDRADMIN's password chosen here,
+#            into the clone's fixtures.json) and RemotePipe (this computer opens the broker's pipe as SDRADMIN over SMB; the
+#            clone's broker.log must show the wall 1a refusal, 443).  New-TestPassword at the top, -Plain for an askpass password.
 # END-HISTORY
 
 param(
     [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'PutTree', 'InstallCore', 'SignInSdsys', 'SignInTester', 'RunStep', 'Remove', 'List',
-                 'Start', 'Stop', 'Snapshot', 'Rollback')] [string] $Action = 'List',
+                 'Start', 'Stop', 'Snapshot', 'Rollback', 'SeedRadmin', 'RemotePipe')] [string] $Action = 'List',
     [string] $Budget = '',
     [switch] $Patch,
     [string] $Name = '',
     [string] $Step = '',
+    [string] $Sections = '',
     [int]    $Id = 0,
     [string] $Command = '',
     [string] $Local = '',
@@ -189,6 +193,18 @@ function Wait-Task([string] $Upid, [string] $What) {
 }
 
 function Get-StatePath { return (Join-Path $StateDir ($Id.ToString() + '.json')) }
+# A clone's test password.  -Plain (SeedRadmin): letters and digits and "-" only, because witness-vm's ssh askpass hands the password
+# through cmd's "echo %SDPROBEPW%", which eats "^" (sdtestuser.ps1 keeps the same alphabet for the same reason).
+function New-TestPassword([switch] $Plain) {
+    $sets = @('abcdefghijkmnpqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', $(if ($Plain) { '-' } else { '!#%+-=?@^_' }))
+    $rng = New-Object Security.Cryptography.RNGCryptoServiceProvider
+    $b = New-Object byte[] 1
+    $pick = { param($s) $rng.GetBytes($b); $s[$b[0] % $s.Length] }
+    $chars = @(); foreach ($s in $sets) { $chars += (& $pick $s); $chars += (& $pick $s); $chars += (& $pick $s) }
+    $all = -join $sets
+    for ($i = 0; $i -lt 6; $i++) { $chars += (& $pick $all) }
+    return (-join ($chars | Sort-Object { Get-Random }))
+}
 function Get-Ip {
     $p = Get-StatePath
     if (-not (Test-Path -LiteralPath $p)) { Refuse ('no clone ' + $Id + ' made by this script (no ' + $p + ')') }
@@ -344,16 +360,6 @@ switch ($Action) {
         Say ('installing ' + $Installer + ' (' + (Get-Item -LiteralPath $Installer).LastWriteTime.ToString('s') + '), source ' + $man[1])
         $ip = Get-Ip
         # three test passwords for THIS clone, kept beside its state (never printed), and an answer file made from them
-        function New-TestPassword {
-            $sets = @('abcdefghijkmnpqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '!#%+-=?@^_')
-            $rng = New-Object Security.Cryptography.RNGCryptoServiceProvider
-            $b = New-Object byte[] 1
-            $pick = { param($s) $rng.GetBytes($b); $s[$b[0] % $s.Length] }
-            $chars = @(); foreach ($s in $sets) { $chars += (& $pick $s); $chars += (& $pick $s); $chars += (& $pick $s) }
-            $all = -join $sets
-            for ($i = 0; $i -lt 6; $i++) { $chars += (& $pick $all) }
-            return (-join ($chars | Sort-Object { Get-Random }))
-        }
         $sec = Join-Path $StateDir ($Id.ToString() + '.secrets')
         $pw = @{ 'sdsys-password' = (New-TestPassword); 'sdsys-sd-password' = (New-TestPassword); 'account-password' = (New-TestPassword) }
         ($pw.GetEnumerator() | ForEach-Object { $_.Key + '=' + $_.Value }) | Set-Content -LiteralPath $sec -Encoding ASCII
@@ -722,6 +728,12 @@ switch ($Action) {
         # identity, elevation and S-1-5-4 it ran with; a step that ran as anyone else, or not elevated and interactive, fails.
         # Its whole output goes to a log, which is printed here, and its exit code is this action's.
         if ($Step -eq '') { Refuse 'RunStep needs -Step <verifier name>' }
+        # 4 Dec 26: a witness-vm-* script (not a VerifyInstall2 step) runs as itself with -Only <Sections>, under the same caller rules.
+        # Both names go into the runner script, so they are held to letters, digits, "-" and ",".
+        if ($Step -notmatch '^[A-Za-z0-9-]+$') { Refuse ('-Step ' + $Step + ' is not a plain name') }
+        $isWit = $Step -like 'witness-vm-*'
+        if ($isWit -and $Sections -notmatch '^[a-z0-9]+(,[a-z0-9]+)*$') { Refuse ('a witness-vm script needs -Sections a[,b...] (letters and digits): ' + $Sections) }
+        if (-not $isWit -and $Sections -ne '') { Refuse '-Sections is only for a witness-vm script' }
         $st = Read-State
         $now = Get-Manifest
         Say ('here now:          ' + $now[1])
@@ -792,7 +804,8 @@ switch ($Action) {
             "('CALLER ' + `$id.Name + ' elevated=' + (New-Object Security.Principal.WindowsPrincipal(`$id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) + ' interactive=' + [bool](`$id.Groups | Where-Object { `$_.Value -eq 'S-1-5-4' }) + ' session=' + (Get-Process -Id `$PID).SessionId) | Set-Content '$log'",
             # 4 Dec 26 (Fable): one encoding for the whole log - "*>>" wrote UTF-16 between two ANSI lines, so the evidence printed
             # NUL-interleaved and a host-side match on it would silently find nothing
-            "& 'C:\sdw\src\sdb_ai\sd64\gplbld\VerifyInstall2.ps1' -Run $run -Only $Step *>&1 | Out-File -LiteralPath '$log' -Append -Encoding ascii -Width 250",
+            $(if ($isWit) { "& 'C:\sdw\src\sdb_ai\sd64\gplbld\$Step.ps1' -Only $Sections *>&1 | Out-File -LiteralPath '$log' -Append -Encoding ascii -Width 250" }
+              else { "& 'C:\sdw\src\sdb_ai\sd64\gplbld\VerifyInstall2.ps1' -Run $run -Only $Step *>&1 | Out-File -LiteralPath '$log' -Append -Encoding ascii -Width 250" }),
             "Add-Content -LiteralPath '$log' -Value ('STEP EXIT ' + `$LASTEXITCODE)"
         ) -join "`r`n"
         $tmpRunner = Join-Path $StateDir ($Id.ToString() + '-run-step.ps1')
@@ -824,6 +837,114 @@ switch ($Action) {
         $code = 1; if ($r[1] -match 'STEP EXIT (-?\d+)') { $code = [int]$Matches[1] }
         Say ($Step + ' exit ' + $code)
         exit $code
+    }
+    'SeedRadmin' {
+        # 4 Dec 26 - RELEASE_1.1 443: SDRADMIN's Windows password chosen HERE, so this computer can sign in as SDRADMIN over SMB
+        # (RemotePipe).  Kept in the clone's .secrets as sdradmin-password (InstallCore rewrites that file, so this comes after it) and
+        # written on the clone as C:\SD-witness\fixtures.json {"sdradmin": ...}, which witness-vm-radmin's "on" uses instead of making
+        # its own (Get-RadminPw).  Through the guest agent's file-write from a file deleted at once, never a command line.
+        $sec = Join-Path $StateDir ($Id.ToString() + '.secrets')
+        if (-not (Test-Path -LiteralPath $sec)) { Refuse ('no ' + $sec + ': InstallCore first') }
+        $r = Invoke-AgentExec "New-Item -ItemType Directory -Force -Path C:\SD-witness | Out-Null; 'fixtures there before: ' + (Test-Path -LiteralPath C:\SD-witness\fixtures.json)" 60
+        Write-Output $r[1]
+        if ($r[1] -notmatch 'fixtures there before: False') { Refuse 'C:\SD-witness\fixtures.json is on the clone already (an earlier witness): Rollback first' }
+        $pw = New-TestPassword -Plain
+        $keep = @(Get-Content -LiteralPath $sec | Where-Object { $_ -notlike 'sdradmin-password=*' }) + @('sdradmin-password=' + $pw)
+        Set-Content -LiteralPath $sec -Value $keep -Encoding ASCII
+        $tmpFix = Join-Path $StateDir ($Id.ToString() + '-fixtures.json')
+        try {
+            [IO.File]::WriteAllText($tmpFix, (@{ sdradmin = $pw } | ConvertTo-Json), [Text.Encoding]::ASCII)
+            $null = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-write') @{ file = 'C:\SD-witness\fixtures.json'; 'content@' = $tmpFix }
+        } finally { Remove-Item -LiteralPath $tmpFix -Force -ErrorAction SilentlyContinue }
+        $pw = $null
+        # SYSTEM and Administrators only, as Save-WitFixtures would make it (Fable: "on" skips that when a password is already there)
+        $r = Invoke-AgentExec ("`$null = icacls.exe C:\SD-witness\fixtures.json /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F'; " +
+                               "'fixtures keys: ' + (@((Get-Content -LiteralPath C:\SD-witness\fixtures.json -Raw | ConvertFrom-Json).PSObject.Properties.Name) -join ','); " +
+                               "'fixtures readers: ' + (@((Get-Acl C:\SD-witness\fixtures.json).Access | ForEach-Object { [string]`$_.IdentityReference }) -join ',')") 60
+        Write-Output $r[1]
+        if ($r[1] -notmatch '(?m)^fixtures keys: sdradmin\s*$') { Fail 'fixtures.json on the clone does not hold exactly sdradmin' }
+        if ($r[1] -match '(?m)^fixtures readers: .*Users') { Fail 'fixtures.json on the clone is still readable by Users' }
+        Say ('SDRADMIN''s test password kept in ' + $sec + ' (not shown) and in the clone''s C:\SD-witness\fixtures.json')
+    }
+    'RemotePipe' {
+        # 4 Dec 26 - RELEASE_1.1 443: THE BROKER'S PIPE OPENED FROM ANOTHER COMPUTER - THIS ONE.  As SDRADMIN over SMB, which is a network
+        # logon (S-1-5-2) and so would pass the pipe's ACL and wall 2; only wall 1a (GetNamedPipeClientComputerName must say
+        # ERROR_PIPE_LOCAL) stands between it and the broker.  The decision is the clone's broker.log: a "refused remote=" line "not a
+        # client on this computer" for this attempt, and no line past wall 1a ("caller=").  An attempt that never reached the broker
+        # (SMB refused, or the pipe's ACL said no) measures nothing and exits 2.  The clone's SMB-In firewall rules are opened for the
+        # attempt and put back.  Needs SeedRadmin, then witness-vm-radmin -Sections on (the door open, the broker running).
+        $sec = Join-Path $StateDir ($Id.ToString() + '.secrets')
+        $pwLine = @(Get-Content -LiteralPath $sec | Where-Object { $_ -like 'sdradmin-password=*' })
+        if ($pwLine.Count -ne 1) { Refuse ('no sdradmin-password for clone ' + $Id + ': SeedRadmin first') }
+        $ip = Get-Ip
+        $blog = 'C:\ProgramData\SD\remote-admin\broker.log'
+        $r = Invoke-AgentExec ("'computer ' + `$env:COMPUTERNAME; 'broker.log lines ' + @(Get-Content -LiteralPath '$blog' -ErrorAction SilentlyContinue).Count; " +
+                               "'broker task ' + (Get-ScheduledTask -TaskPath '\SD\' -TaskName 'sdcore-radmin' -ErrorAction SilentlyContinue).State; " +
+                               "'server service ' + (Get-Service LanmanServer).Status; " +
+                               "'smb rules ' + ((@(Get-NetFirewallRule -Name 'FPS-SMB-In-TCP*' -ErrorAction SilentlyContinue) | ForEach-Object { `$_.Name + '=' + `$_.Enabled }) -join ',')") 60
+        Write-Output $r[1]
+        if ($r[1] -notmatch '(?m)^computer (\S+)') { Fail 'the clone did not say its name' }
+        $cn = $Matches[1]
+        if ($r[1] -notmatch '(?m)^broker\.log lines (\d+)') { Fail 'broker.log could not be counted' }
+        $mark = [int]$Matches[1]
+        if ($r[1] -notmatch '(?m)^broker task Running') { Refuse 'the broker task is not running on the clone: witness-vm-radmin -Sections on first' }
+        $opened = ''
+        if (-not ('SdCw.Net' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+namespace SdCw {
+  public static class Net {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct NETRESOURCE { public int dwScope, dwType, dwDisplayType, dwUsage; public string lpLocalName, lpRemoteName, lpComment, lpProvider; }
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode)] static extern int WNetAddConnection2W(ref NETRESOURCE nr, string pw, string user, int flags);
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode)] static extern int WNetCancelConnection2W(string name, int flags, bool force);
+    public static int Add(string remote, string user, string pw) { var n = new NETRESOURCE(); n.dwType = 0; n.lpRemoteName = remote; return WNetAddConnection2W(ref n, pw, user, 0); }
+    public static int Cancel(string remote) { return WNetCancelConnection2W(remote, 0, true); }
+  }
+}
+'@
+        }
+        $ipc = '\\' + $ip + '\IPC$'
+        $user = $cn + '\sdradmin'
+        $hostSaw = ''
+        $smb = -1
+        try {
+            # 4 Dec 26 (Fable): the rules are opened HERE, inside the try whose finally closes them, after every check that can exit
+            $ro = Invoke-AgentExec ("`$off = @(Get-NetFirewallRule -Name 'FPS-SMB-In-TCP*' -ErrorAction SilentlyContinue | Where-Object { [string]`$_.Enabled -eq 'False' }); " +
+                                    "`$off | Enable-NetFirewallRule; 'smb rules opened ' + ((`$off | ForEach-Object { `$_.Name }) -join ',')") 60
+            Write-Output $ro[1]
+            if ($ro[1] -match '(?m)^smb rules opened (.*)$') { $opened = $Matches[1].Trim() }
+            $smb = [SdCw.Net]::Add($ipc, $user, $pwLine[0].Substring('sdradmin-password='.Length))
+            $pwLine = $null
+            Say ('this computer: SMB sign-in to ' + $ipc + ' as ' + $user + ': ' + $smb + $(if ($smb -eq 0) { ' (connected)' } else { ' (Windows error)' }))
+            if ($smb -eq 0) {
+                $c = New-Object IO.Pipes.NamedPipeClientStream($ip, 'sd-radmin', [IO.Pipes.PipeDirection]::InOut)
+                try {
+                    $c.Connect(15000)
+                    $hostSaw = 'connected'
+                    $buf = New-Object byte[] 16
+                    $t = $c.ReadAsync($buf, 0, 16)
+                    if ($t.Wait(15000)) { $hostSaw += '; then the broker ended it (read ' + $t.Result + ' bytes)' } else { $hostSaw += '; then nothing for 15 s' }
+                } catch { $hostSaw += $(if ($hostSaw) { '; then ' } else { 'not connected: ' }) + $_.Exception.GetBaseException().Message }
+                finally { $c.Dispose() }
+                Say ('this computer: \\' + $ip + '\pipe\sd-radmin ' + $hostSaw)
+            }
+        } finally {
+            $pwLine = $null
+            if ($smb -eq 0) { Say ('SMB connection closed: ' +[SdCw.Net]::Cancel($ipc)) }
+            Start-Sleep -Seconds 3
+            $put = "'smb rules put back: ' + '$opened'"
+            if ($opened -ne '') { $put = "@('" + (($opened -split ',') -join "','") + "') | ForEach-Object { Disable-NetFirewallRule -Name `$_ }; " + $put }
+            $r2 = Invoke-AgentExec ("@(Get-Content -LiteralPath '$blog') | Select-Object -Skip $mark | ForEach-Object { 'NEW ' + `$_ }; " + $put) 60
+            Write-Output $r2[1]
+        }
+        $new = @($r2[1] -split "`r?`n" | Where-Object { $_ -like 'NEW *' })
+        $refused = @($new | Where-Object { $_ -match 'refused remote=client \S.*result=refused:not a client on this computer' })   # "client <name>": the broker saw a remote name (Fable)
+        $past = @($new | Where-Object { $_ -match 'caller=' })
+        Say ('broker.log since the attempt: ' + $new.Count + ' line(s); wall 1a refusals ' + $refused.Count + '; lines past wall 1a ' + $past.Count)
+        if ($smb -ne 0 -or ($hostSaw -notlike 'connected*' -and $refused.Count -eq 0)) { Refuse 'the attempt never reached the broker (SMB or the pipe''s ACL said no): nothing measured' }
+        if ($refused.Count -ge 1 -and $past.Count -eq 0) { Say 'PASSED - the broker refused a client on another computer at wall 1a, before reading its token or request'; exit 0 }
+        Fail 'the broker did not refuse the remote client at wall 1a (see broker.log above)'
     }
     'Start' {
         $null = Read-State

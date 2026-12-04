@@ -36,6 +36,21 @@
     score.  The job text carries the run's own prefix, so a file from another
     run cannot either.
 
+    4 Dec 2026 - RELEASE_1.1 430: SPOOLER is Linux's COMMAND now (linuxprt.c
+    spool_print_job).  Three more legs set SPOOLER= in the installed sd.conf
+    (each new session reads it: sysseg.c session_trust, no restart) and put
+    the file back byte for byte at the end (SHA-256 compared):
+      5. command  SPOOLER=<stage>\rec.ps1 with AT <Prefix>a: the script is
+                  run with Linux's arguments ('-d' <Prefix>a <job file>) and
+                  copies the job (it carries WHO); <Prefix>a's file does NOT
+                  grow (the command, not Windows printing, took the job).
+      6. status   SPOOLER=<stage>\fail.ps1 (exit 3): the session says
+                  "Print job not sent: SPOOLER ... ended with status 3".
+      7. name     SPOOLER=<Prefix>a (no command by that name: the 2.0-0
+                  printer-name setting) with no AT: the job lands in
+                  <Prefix>a's file; the default printer's file does not grow.
+    Empty SPOOLER is legs 2-3 (the default printer), as delivered.
+
     NO ACCOUNT AND NO PROFILE: the prefix names two printers and two files,
     nothing in Windows' account database - so it is declared in
     clean-test-profiles.ps1's $notProfiles, not $stems.
@@ -62,6 +77,13 @@ $FileA   = Join-Path $Stage ($PrnA + '.prn')
 $FileD   = Join-Path $Stage ($PrnD + '.prn')
 $Marker  = 'ZZPRINT' + $Prefix.ToUpper()
 $DefaultKey = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows'   # the user's default printer and LegacyDefaultPrinterMode
+$Conf     = Join-Path $env:ProgramData 'SD\sd.conf'      # RELEASE_1.1 430's legs set SPOOLER= here and put the file back
+$ConfKeep = Join-Path $env:ProgramData ('SD\sd.conf.before-' + $Prefix)
+$RecPs1   = Join-Path $Stage 'rec.ps1'
+$FailPs1  = Join-Path $Stage 'fail.ps1'
+$RecArgs  = Join-Path $Stage 'spool-args.txt'
+$RecJob   = Join-Path $Stage 'spool-job.txt'
+$confHash = ''
 
 $logDir = Join-Path $env:LOCALAPPDATA 'SD-verify'
 if (-not (Test-Path -LiteralPath $logDir)) { $null = New-Item -ItemType Directory -Path $logDir -Force }
@@ -247,6 +269,64 @@ try {
     Start-Sleep -Seconds 3
     Note 'refusal: no job went to the named file instead' $sizeA (File-Size $FileA)
     Note 'refusal: no job went to the default file instead' $sizeD (File-Size $FileD)
+
+    # -----------------------------------------------------------------------
+    # RELEASE_1.1 430: SPOOLER in sd.conf.  The file is kept beside itself first and put back in the cleanup.
+    if (-not (Test-Path -LiteralPath $Conf)) { throw "SETUP: no installed sd.conf at $Conf" }
+    if (Test-Path -LiteralPath $ConfKeep) { throw "SETUP: $ConfKeep is there already - a stale run? put it back over sd.conf and delete it." }
+    Copy-Item -LiteralPath $Conf -Destination $ConfKeep
+    $confHash = (Get-FileHash -LiteralPath $Conf -Algorithm SHA256).Hash
+    $confLines = @(Get-Content -LiteralPath $Conf)
+    Write-Host ("  sd.conf SPOOLER before: " + $(if (@($confLines | Where-Object { $_ -match '^\s*SPOOLER\s*=' }).Count) { ($confLines | Where-Object { $_ -match '^\s*SPOOLER\s*=' }) -join ' / ' } else { '(no line)' }))
+    function Set-Spooler([string]$Value) {
+        $l = @($confLines | Where-Object { $_ -notmatch '^\s*SPOOLER\s*=' }) + @('SPOOLER=' + $Value)
+        Set-Content -LiteralPath $Conf -Value $l -Encoding Ascii
+        $now = @(Get-Content -LiteralPath $Conf | Where-Object { $_ -match '^\s*SPOOLER\s*=' })
+        Write-Host ("  sd.conf now: " + ($now -join ' / '))
+        if ($now.Count -ne 1 -or $now[0] -ne ('SPOOLER=' + $Value)) { throw "SPOOLER was not set to $Value" }
+    }
+    # The command: Linux's arguments arrive in $args; the last is the job file.  It writes what it was given and a copy of the job.
+    Set-Content -LiteralPath $RecPs1 -Encoding Ascii -Value @(
+        "(`$args | ForEach-Object { '[' + `$_ + ']' }) -join ' ' | Set-Content -LiteralPath '$RecArgs' -Encoding Ascii",
+        "Copy-Item -LiteralPath `$args[-1] -Destination '$RecJob' -Force",
+        'exit 0')
+    Set-Content -LiteralPath $FailPs1 -Encoding Ascii -Value @('exit 3')
+    # The SD session runs as this user, perhaps not elevated: it must be able to write the two record files.
+    $null = & icacls.exe $Stage /grant '*S-1-5-32-545:(OI)(CI)M' /T
+
+    Step 5 "SPOOLER a command: $RecPs1, with AT $PrnA"
+    Set-Spooler $RecPs1
+    $sizeA = File-Size $FileA
+    $out = Invoke-SD @(("SETPTR 0,80,60,0,0,1,AT $PrnA,BRIEF"), "LIST VOC WITH @ID = ""$Marker"" OR @ID = ""WHO"" @ID LPTR")
+    Show 'session' $out
+    Note 'command: the session reported no refusal' $false ($out -match 'Print job not sent')
+    $gotArgs = $(if (Test-Path -LiteralPath $RecArgs) { (Get-Content -LiteralPath $RecArgs -Raw).Trim() } else { '' })
+    Show 'the command was given' $gotArgs
+    Note 'command: it was run (its record of its arguments exists)' $true (Test-Path -LiteralPath $RecArgs)
+    Note "command: Linux's printer argument, -d $PrnA" $true ($gotArgs.Contains('[-d] [' + $PrnA + ']'))
+    $jobText = $(if (Test-Path -LiteralPath $RecJob) { Get-Content -LiteralPath $RecJob -Raw } else { '' })
+    Show 'the job file the command was handed' $jobText
+    Note 'command: the job it was handed carries the listing (WHO)' $true ($jobText -match '\bWHO\b')
+    Start-Sleep -Seconds 3
+    Note "command: $PrnA's file did not grow (the command took the job, not Windows printing)" $sizeA (File-Size $FileA)
+
+    Step 6 "SPOOLER a command that fails: $FailPs1 (exit 3)"
+    Set-Spooler $FailPs1
+    $out = Invoke-SD @('SETPTR 0,80,60,0,0,1,BRIEF', "LIST VOC WITH @ID = ""WHO"" @ID LPTR")
+    Show 'session' $out
+    Note 'status: the session said the SPOOLER command ended with status 3' $true ($out -match ('Print job not sent: SPOOLER .*' + [regex]::Escape('fail.ps1') + '.* ended with status 3'))
+
+    Step 7 "SPOOLER a printer name (the 2.0-0 setting): $PrnA, no AT"
+    Set-Spooler $PrnA
+    $sizeA = File-Size $FileA
+    $sizeD = File-Size $FileD
+    $out = Invoke-SD @('SETPTR 0,80,60,0,0,1,BRIEF', "LIST VOC WITH @ID = ""$Marker"" OR @ID = ""WHO"" @ID LPTR")
+    Show 'session' $out
+    Note 'name: the session reported no refusal' $false ($out -match 'Print job not sent')
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((File-Size $FileA) -le $sizeA -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    Note "name: a job arrived in $PrnA's file" $true ((File-Size $FileA) -gt $sizeA)
+    Note 'name: the default printer''s file did not grow' $sizeD (File-Size $FileD)
 }
 catch {
     if ($_.Exception.Message -like 'SETUP:*') {
@@ -260,6 +340,13 @@ catch {
 finally {
     Write-Host ''
     Write-Host '=== cleanup ==='
+    if ($confHash -ne '') {
+        try {
+            Copy-Item -LiteralPath $ConfKeep -Destination $Conf -Force
+            Note 'cleanup: sd.conf is its own bytes again (SHA-256)' $confHash (Get-FileHash -LiteralPath $Conf -Algorithm SHA256).Hash
+            Remove-Item -LiteralPath $ConfKeep -Force
+        } catch { Write-Host "  could not put sd.conf back: $($_.Exception.Message) - copy $ConfKeep over $Conf" -ForegroundColor Red; $failed = $true }
+    }
     try { if ($prevDefault) { (New-Object -ComObject WScript.Network).SetDefaultPrinter($prevDefault); Write-Host "  default printer put back: $prevDefault" } } catch { Write-Host "  could not restore the default printer: $($_.Exception.Message)" }
     if ($setMode) {
         try {

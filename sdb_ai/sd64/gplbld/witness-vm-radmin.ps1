@@ -30,6 +30,8 @@
 # 13 Nov 26  New, for the Core VM witness sitting.  Parse-checked; not run (it needs the VM).
 # 19 Nov 26  Refuses to run as SDSYS (sit5 ran it so: -On succeeded for the "another administrator" checks, 5 harness FAILs).
 # 22 Nov 26  api331 (RELEASE_1.1 331's C6): SDRADMIN's remote.sdsys api on, report and off through the broker.  Not run.
+# 04 Dec 26  ssh: RELEASE_1.1 416's verdict, an ssh -tt sign-in greeted "from this computer" (the greeting needs a terminal).
+#            Run on a clone by clone-witness RunStep -Step witness-vm-radmin -Sections ...; SeedRadmin puts the password in fixtures.
 # END-HISTORY
 
 param([string[]]$Only = @(), [switch]$List)
@@ -256,6 +258,17 @@ if ($sections -contains 'ssh') {
         $al = @(Get-WitAuditSince $mark)
         Write-WitRaw 'audit since' (($al | Where-Object { $_ -match 'remote|radmin|sdradmin' }) -join "`n")
         Set-WitVerdict '202' 'F3: the audit has remote administration login from=<address>' ($al -join "`n") 'remote administration login from=\S+' @()
+        # 04 Dec 26 - RELEASE_1.1 416: the greeting (12800) names the computer in words, "this computer" for a loopback address.  LOGIN shows
+        # it only to a session with a terminal (K$TTY), and Invoke-WitSsh's ssh has none (stdin piped), so this sign-in forces one (-tt)
+        # and types OFF.  The audit line above keeps the raw address; the screen must not show it.
+        $g = Invoke-SshRaw (Get-Command ssh.exe).Source ($sshOpts + @('-tt', 'sdradmin@localhost', 'whoami')) $pw "OFF`r`n"
+        $gt = ''
+        if ($null -ne $g) { $gt = (($g.Out -replace ([char]27 + '\][^' + [char]7 + ']*' + [char]7), '') -replace ([char]27 + '\[[0-9;?]*[ -/]*[@-~]'), '') }
+        Write-WitRaw ('416: ssh -tt sdradmin@localhost, OFF (exit ' + $(if ($null -ne $g) { $g.ExitCode } else { 'not run' }) + ')') ($gt + "`n" + $(if ($null -ne $g) { $g.Err } else { '' }))
+        # Fable, 4 Dec: the greeting's first line is 89 characters, so on an 80-column pty "computer" may wrap or follow a cursor move:
+        # \s* between the words.  An empty output is a FAIL here, not NOT-MEASURED, so the 202 PASSes around it cannot carry the run.
+        if ($gt.Trim() -eq '') { Add-WitResult '416' 'the SDRADMIN greeting says "this computer" (ssh -tt from localhost)' 'FAIL' 'ssh -tt gave no output' }
+        else { Set-WitVerdict '416' 'the SDRADMIN greeting says "this computer" (ssh -tt from localhost)' $gt 'signed in over ssh from\s*this\s*computer' @('from\s*the\s*computer\s*at', 'from\s*an\s*unknown\s*computer', 'Permission denied') }
         $jl = @($al | Where-Object { $_ -match 'job=radmin-' })
         Add-WitResult '202' ('A1: the broker''s job lines carry job=radmin-<nonce>: ' + $jl.Count) $(if ($jl.Count) { 'PASS' } else { 'FAIL' }) (($jl | Select-Object -First 2) -join ' / ')
         foreach ($lt in @(@(2, 'interactive (console, runas)'), @(4, 'batch (a scheduled task)'), @(5, 'service'))) {
