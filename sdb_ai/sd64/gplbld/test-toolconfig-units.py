@@ -234,10 +234,10 @@ def selftest(raw):
     mutants = [
         ("a parameter missing from the table", "T1", sub(raw, "table", "CLEANUP|int|300|30|3600|restart|live|", "XCLEANUP|int|300|30|3600|restart|live|")),
         ("STARTUP listed as a parameter", "T1", sub(raw, "table", "APIPORT|", "STARTUP|text||||restart|live|x|no|y\nAPIPORT|")),
-        ("a range that is not config.c's", "T2", sub(raw, "table", "GRPSIZE|int|1|1|8|", "GRPSIZE|int|1|1|16|")),
+        ("a range that is not config.c's", "T2", sub(raw, "table", "GRPSIZE|int|4|1|8|", "GRPSIZE|int|4|1|16|")),   # 4 Dec 26, RELEASE_1.1 406: default 4 since 12 Nov
         ("a write=yes row with no rangecheck", "T2", sub(raw, "table", "|session|live|How many compiled programs one session keeps in memory at once; 0 sets no limit.|no|",
                                                           "|session|live|How many compiled programs one session keeps in memory at once; 0 sets no limit.|yes|")),
-        ("a default that is not config.c's", "T3", sub(raw, "table", "GRPSIZE|int|1|", "GRPSIZE|int|4|")),
+        ("a default that is not config.c's", "T3", sub(raw, "table", "GRPSIZE|int|4|", "GRPSIZE|int|1|")),   # 4 Dec 26, RELEASE_1.1 406: config.c says 4 now
         ("Linux's account directory as the default", "T3", sub(raw, "table", "USRDIR|path|C:\\ProgramData\\SD\\user_accounts|", "USRDIR|path|/home/sd/user_accounts|")),
         ("CONFIG() loses a name", "T4", sub(raw, "opconfig", '!strcmp(param, "NETREPLY")', '!strcmp(param, "NETREPLX")')),
         ("CONFIG()'s buffer back to 8", "T4", sub(raw, "opconfig", "char param[16 + 1];", "char param[8 + 1];")),

@@ -635,7 +635,7 @@ MUTANTS = [
     ("a refusal tells the person to Tab again", "src", "      msg = 'F6 to the entries first, then D'\n", "      msg = 'Tab to the entries first, then D'\n"),
     # 15 Nov 26, from Linux 853870e6 (S.243): T29 sees a page that says Tab again, in each of the three pages; --from=M_TAB runs them
     ("tool.entries tells the person to Tab", "src", "PgUp and PgDn a page.  F6 changes box.  Enter in Accounts", "PgUp and PgDn a page.  Tab changes box.  Enter in Accounts"),
-    ("tool.jobs tells the person to Tab", "jobs", "PgUp and PgDn a page.  F6 changes box.  Enter in Commands", "PgUp and PgDn a page.  Tab changes box.  Enter in Commands"),
+    ("tool.jobs tells the person to Tab", "jobs", "PgUp, PgDn move.  F6 changes box.  Enter in Commands", "PgUp, PgDn move.  Tab changes box.  Enter in Commands"),   # 4 Dec 26, RELEASE_1.1 406: tool_jobs:636's current words
     ("tool.sessions tells the person to Tab", "sessions", "F6 changes to the locks.", "Tab changes to the locks."),
     # 03 Dec 26 - RELEASE_1.1 456: D of a program finds its catalogue entries; appended so the numbers above stay true; --from=M_456 runs them
     ("the global entry is never looked for", "src", "      readv dcz from dcf, dcn, 0 then dcat.glob = 1\n", "      dcat.glob = 0\n"),

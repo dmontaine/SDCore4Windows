@@ -690,7 +690,7 @@ GROUP_B_MUTANTS = [
     ("setai", "the administrator is not asked first", "   if not(kernel(K$ADMINISTRATOR, -1)) then\n      stop sysmsg(2001) ;* Command requires administrator privileges\n   end\n", ""),
     ("setai", "a semicolon is an allowed character", "0123456789._:/@+,-'", "0123456789._:/@+,-;'"),
     ("setai", "the key is captured by SD", "         os.execute \"& '\" : ctl : \"' 'key' '\" : prov : \"'; exit $LASTEXITCODE\"\n", "         os.execute \"& '\" : ctl : \"' 'key' '\" : prov : \"'; exit $LASTEXITCODE\" capturing keyout\n"),
-    ("setai", "a client that read no key is not refused (17 Nov 26)", "         if os.error() then\n", "         if @false then\n"),
+    ("setai", "a client that read no key is not refused (17 Nov 26)", "         key.stat = os.error()\n         if key.stat # 0 then\n", "         key.stat = os.error()\n         if @false then\n"),   # 4 Dec 26, RELEASE_1.1 406: key.stat since 18 Nov (P-5492); the console path's pair is the one place they are adjacent
     ("setai", "the whole URL goes to the audit trail", "' host=' : chost)", "' host=' : curl)"),
     ("setai", "the client is looked for in the SD system directory", "if ctl = '' then ctl = kernel(K$WINPATH, '/lib/sd-ai/sd-ai.exe')", "if ctl = '' then ctl = @sdsys : @ds : 'bin' : @ds : 'sd-ai.exe'"),
     ("setai", "the carriage returns are left in", "   out = convert(char(13), '', out)\n*  8 Nov 26", "*  8 Nov 26"),

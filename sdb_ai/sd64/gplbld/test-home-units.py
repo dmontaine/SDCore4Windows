@@ -622,7 +622,7 @@ MUTANTS = [
     ("!home_recent takes an id with a blank in it", "home_recent", "len(id) <= 20 and index(id, ' ', 1) = 0 and trim(", "len(id) <= 20 and trim("),
     ("!home_recent keeps a list of twenty", "home_recent", "$define RC.MAX   6 ", "$define RC.MAX   20"),
     # ---- the standard ids
-    ("SET.TILE does not know the Files tile", "settile", "signout files voc dict query bulk catalog test recent'\n", "signout voc dict query bulk catalog test recent'\n"),
+    ("SET.TILE does not know the Files tile", "settile", "signout files voc dict query bulk catalog test recent'", "signout voc dict query bulk catalog test recent'"),   # 4 Dec 26, RELEASE_1.1 425: the line ends in a comment now
     ("the menu management page does not list recent", "tool_menus", "'test' : @fm : 'recent'\n", "'test'\n"),
     ("a development tile has an id the lists do not know", "tool_home", "id = 'test' ; grp = g ;", "id = 'tests' ; grp = g ;"),
     ("the menu management page loses a label", "tool_menus", "'Programs' : @fm : 'Tests'", "'Programs'"),
