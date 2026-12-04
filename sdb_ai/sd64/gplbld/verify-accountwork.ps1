@@ -37,6 +37,8 @@
 #
 # 04 Dec 26 - first run (clone 201, c2010541): T6's control matched the wrong words for 10053 (fixed); T9 printed no whoami
 #   under RUN.IN, so ZT9 now prints os.error() and the line count too.
+# 04 Dec 26 - second run (c2010552): ZTERR 127 for both accounts.  ZT9 prints the child's environment first (ZTENV) and T9 prints
+#   the System 26 and Application 1000/1005 events written while it ran, to tell a missing desktop from a missing environment.
 #
 # NOT SHIPPED.  assert-current exempts every verify- script stage.py and sd.iss do not name.
 
@@ -251,10 +253,22 @@ try {
     Step 'T9' "SDSYS: OS-ON for $A and $G; RUN.IN $A RUN BP ZT9 and RUN.IN $G RUN BP ZT9 - whoami is $A's user, then sdrunin"
     # 4 Dec 26: and its exit status.  The first run (clone 201, c2010541) printed "ZTOS " with nothing after it under RUN.IN, and
     # op_sh.c's child exits 127 without a word when it cannot start PowerShell; ZTERR says which it was.
-    [IO.File]::WriteAllText((Join-Path $sysBp 'zt9'), "os.execute `"whoami`" capturing w`ncrt `"ZTOS `" : trim(w<1>)`ncrt `"ZTERR `" : os.error() : `" lines `" : dcount(w, @fm)`n")
+    # 4 Dec 26, second run: ZTOS empty and ZTERR 127 for both accounts (c2010552).  To tell the causes apart (RELEASE_1.1 424), ZT9
+    # first prints the child's environment as SD sees it (ENV(), op_misc.c op_env: getenv), and after the step the Windows event logs
+    # are read for anything since it began: a PowerShell that could not start for want of the desktop writes System event 26
+    # ("Application Popup", 0xc0000142) or Application event 1000.  Reported, not decisive: they say why, T9's notes say whether.
+    [IO.File]::WriteAllText((Join-Path $sysBp 'zt9'), "crt `"ZTENV SystemRoot=`" : env(`"SystemRoot`") : `" USERNAME=`" : env(`"USERNAME`") : `" USERPROFILE=`" : env(`"USERPROFILE`") : `" TEMP=`" : env(`"TEMP`") : `" PATH=`" : env(`"PATH`")[1,40]`nos.execute `"whoami`" capturing w`ncrt `"ZTOS `" : trim(w<1>)`ncrt `"ZTERR `" : os.error() : `" lines `" : dcount(w, @fm)`n")
+    $t9start = (Get-Date).AddSeconds(-5)
     $o9 = Invoke-SDSys @("COPY FROM BP TO $ptrA ZT9", "COPY FROM BP TO $ptrG ZT9", "RUN.IN $A BASIC BP ZT9", "RUN.IN $G BASIC BP ZT9",
                          "MODIFY.ACCOUNT $A OS-ON", "MODIFY.ACCOUNT $G OS-ON", "RUN.IN $A RUN BP ZT9", "RUN.IN $G RUN BP ZT9")
     Show 'COPY, RUN.IN BASIC, OS-ON, RUN.IN RUN (T9)' $o9
+    Write-Host ("   --- Windows event logs since " + $t9start.ToString('s') + ' (System 26, Application 1000/1005), T9 ---')
+    $ev = @()
+    foreach ($q in @(@{ LogName = 'System'; Id = 26; StartTime = $t9start }, @{ LogName = 'Application'; Id = @(1000, 1005); StartTime = $t9start })) {
+        try { $ev += @(Get-WinEvent -FilterHashtable $q -ErrorAction Stop) } catch { Write-Host ("   | " + $q.LogName + ': ' + $_.Exception.Message) }
+    }
+    foreach ($e in $ev) { Write-Host ("   | " + $e.TimeCreated.ToString('s') + ' ' + $e.LogName + ' ' + $e.Id + ' ' + (($e.Message -replace '\s+', ' ').Trim())) }
+    Write-Host ("   | events read: " + $ev.Count)
     $comp = $env:COMPUTERNAME
     Note 'T9 ZT9 copied into both accounts and compiled there by RUN.IN' 4 ((Count-Of $o9 '1 record(s) copied.') + (Count-Of $o9 'Compiled 1 program(s) with no errors'))
     Note "T9 OS-ON answers 10102 for $A and for $G ('has SH ..., OS.EXECUTE yes')" 2 ([regex]::Matches($o9, '(?i)Account (' + [regex]::Escape($A) + '|' + [regex]::Escape($G) + ') has SH (yes|no), OS\.EXECUTE yes')).Count

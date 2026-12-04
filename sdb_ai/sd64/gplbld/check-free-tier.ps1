@@ -69,7 +69,11 @@ if ($tests.Count -lt 40) {
     exit 2
 }
 if ($Only.Count -gt 0) {
-    $want = @($Only | ForEach-Object { $_ -replace '\.(ps1|py)$', '' })
+    # 04 Dec 26 - split at commas too: under -File, "-Only a.py,b.ps1" arrives as ONE string, and was refused as one unknown
+    # guard "a.py,b" (seen rerunning two parallel-only failures).  CLAUDE.md promises the comma form for -Only.
+    $want = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } |
+              ForEach-Object { $_ -replace '\.(ps1|py)$', '' })
+    if ($want.Count -eq 0) { Write-Host 'REFUSED: -Only named no guard'; exit 2 }   # 04 Dec 26 (Fable): '' or ',' selects nothing
     $unknown = @($want | Where-Object { $n = $_; -not ($tests | Where-Object { ($_.BaseName) -eq $n }) })
     if ($unknown.Count -gt 0) {
         Write-Host ('REFUSED: no such guard: ' + ($unknown -join ', '))

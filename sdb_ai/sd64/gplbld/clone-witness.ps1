@@ -683,6 +683,9 @@ switch ($Action) {
             }
             if ($send.Count -eq 0) { Refuse '-Patch with nothing to patch' }
             Assert-FreePass
+            # 4 Dec 26 (Fable, second review): recorded BEFORE the first write, so a Fail on a read-back cannot leave an earlier file
+            # patched and unrecorded; a Snapshot refuses a patched clone and Rollback clears the field.
+            Set-Field $st 'patched' ($send -join ', '); Save-State $st
             foreach ($f in $send) {
                 $localF = Join-Path $core ($f -replace '/', '\')
                 $remoteF = 'C:\sdw\src\' + ($f -replace '/', '\')
@@ -692,8 +695,6 @@ switch ($Action) {
                 if ($r[1].Trim() -ne $want) { Fail ('patched ' + $f + ' reads back ' + $r[1].Trim() + ', not ' + $want) }
                 Say ('PATCHED (verifier script, SHA-256 read back): ' + $f)
             }
-            # 4 Dec 26 (Fable): recorded, so a Snapshot cannot label a patched clone with the unpatched tree; Rollback clears it
-            Set-Field $st 'patched' ($send -join ', '); Save-State $st
         }
         $run = 'c' + $Id + (Get-Date -Format 'HHmm')
         $log = 'C:\sdw\step-' + $Step + '.log'
