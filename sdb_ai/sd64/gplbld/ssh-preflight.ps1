@@ -307,9 +307,26 @@ function Get-Directives([string]$path) {
     return $out
 }
 
-if (-not (Test-Path -LiteralPath $LiveCfg)) {
+# 04 Dec 26 - RELEASE_1.1 466 (Tier 1, clone 201; Fable's ruling (a)).  REMOVING WINDOWS' ssh SERVER LEAVES ITS CONFIGURATION.
+# The capability's removal takes sshd.exe and sshd_config_default and leaves C:\ProgramData\ssh (sshd_config, the host keys,
+# administrators_authorized_keys).  That is a KNOWN state, not an instrument failure, so it gets its own refusal that says what
+# is wrong and how to clear it, as remove-ssh.ps1's note does.  SD never moves the folder itself: it holds keys.  A server that
+# IS here without its default copy is still "cannot determine" (exit 2), unchanged.  Get-ConfigCase touches nothing;
+# test-sshpreflight-units.ps1 drives it.
+function Get-ConfigCase([bool]$HaveLive, [bool]$HaveStock, [int]$ServersHere) {
+    if (-not $HaveLive)      { return 'none' }
+    if ($HaveStock)          { return 'compare' }
+    if ($ServersHere -eq 0)  { return 'leftover' }
+    return 'nostock'
+}
+$cfgCase = Get-ConfigCase (Test-Path -LiteralPath $LiveCfg) (Test-Path -LiteralPath $StockCfg) $sshdPresent.Count
+if ($cfgCase -eq 'none') {
     Say ('  no sshd_config at ' + $LiveCfg + ' yet - nothing has configured a server here')
-} elseif (-not (Test-Path -LiteralPath $StockCfg)) {
+} elseif ($cfgCase -eq 'leftover') {
+    Say ('  ' + $LiveCfg + ' is here but no ssh server is installed - left by a server that was removed')
+    Refuse ('An ssh configuration left by an ssh server that was removed is at ' + $LiveCfg + '. ' +
+            'To install SD Core, move the folder ' + (Split-Path -Parent $LiveCfg) + ' somewhere else, then run Setup again.')
+} elseif ($cfgCase -eq 'nostock') {
     Blocked ('The copy of the ssh configuration that Windows ships is missing from ' +
              $StockCfg + ', so SD cannot tell whether this computer''s configuration has ' +
              'been changed.')

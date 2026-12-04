@@ -18,12 +18,18 @@
 #   S4 only the MSI's: Program Files     S5 neither: System32 (the one named)
 #   S6 a service path in neither folder: the first present one
 #   S7 MUTANT: the old "first folder that has sshd.exe" picks System32 for S1 and is caught
+# and Get-ConfigCase, which arm reads the configuration (RELEASE_1.1 466):
+#   L1 no sshd_config: none          L2 sshd_config and its stock copy: compare
+#   L3 sshd_config, no stock copy, NO server here: leftover (a removed server's folder; Tier 1 clone 201, 4 Dec)
+#   L4 sshd_config, no stock copy, a server here: nostock (still "cannot determine")
+#   L5 MUTANT: the old arm, which never asked whether a server is here, gives nostock for L3 and is caught
 # Exit 0 all pass, 1 a row failed, 2 could not run.
 #
 # START-HISTORY:
 # 15 Nov 26  New (RELEASE_1.1 316): VM sit3 step 9, a reinstall over an install with remote administration opened, was refused
 #            "configured by somebody" on remote administration's own fence.
 # 28 Nov 26  S1-S7 (RELEASE_1.1 399): with the capability beside the OpenSSH MSI, the folder of the sshd that runs is compared.
+# 04 Dec 26  L1-L5 (RELEASE_1.1 466): a removed server's leftover sshd_config is its own refusal, not "cannot determine".
 # END-HISTORY
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +55,10 @@ $sel = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.
 [Console]::Out.WriteLine("  found: Select-SshDir x$($sel.Count)")
 if ($sel.Count -ne 1) { [Console]::Out.WriteLine('CANNOT RUN: Select-SshDir is missing'); exit 2 }
 Invoke-Expression $sel[0].Extent.Text
+$cc = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-ConfigCase' }, $true))
+[Console]::Out.WriteLine("  found: Get-ConfigCase x$($cc.Count)")
+if ($cc.Count -ne 1) { [Console]::Out.WriteLine('CANNOT RUN: Get-ConfigCase is missing'); exit 2 }
+Invoke-Expression $cc[0].Extent.Text
 
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ('sshpreflight-units-' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $scratch
@@ -95,6 +105,20 @@ try {
         $rows += , @('S7 MUTANT the old first-folder choice gives System32 for S1 and is caught', ($r -ne $pf), $r)
         Invoke-Expression $sel[0].Extent.Text
     }
+
+    $r = Get-ConfigCase $false $false 0;  $rows += , @('L1 no sshd_config: none', ($r -ceq 'none'), $r)
+    $r = Get-ConfigCase $true $true 1;    $rows += , @('L2 sshd_config and its stock copy: compare', ($r -ceq 'compare'), $r)
+    $r = Get-ConfigCase $true $false 0;   $rows += , @('L3 a removed server''s leftover sshd_config: leftover', ($r -ceq 'leftover'), $r)
+    $r = Get-ConfigCase $true $false 1;   $rows += , @('L4 a server here without its stock copy: nostock', ($r -ceq 'nostock'), $r)
+    # L5: the arm this replaced - a missing stock copy was always "cannot determine", whether or not a server was here.
+    $oldCc = $cc[0].Extent.Text -replace '(?m)^\s*if \(\$ServersHere -eq 0\)\s*\{ return ''leftover'' \}\r?\n', ''
+    if ($oldCc -eq $cc[0].Extent.Text) { $rows += , @('L5 MUTANT applied', $false, 'the leftover line was not found to remove') }
+    else {
+        Invoke-Expression $oldCc
+        $r = Get-ConfigCase $true $false 0
+        $rows += , @('L5 MUTANT the old arm gives nostock for L3 and is caught', ($r -ne 'leftover'), $r)
+        Invoke-Expression $cc[0].Extent.Text
+    }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -105,6 +129,6 @@ foreach ($row in $rows) {
     if (-not $ok) { $bad++ }
     [Console]::Out.WriteLine(('  [{0}] {1}{2}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $row[0], $(if ($ok) { '' } else { '   <- ' + $row[2] })))
 }
-if ($rows.Count -ne 13) { [Console]::Out.WriteLine("CANNOT RUN: expected 13 rows, made $($rows.Count)"); exit 2 }
+if ($rows.Count -ne 18) { [Console]::Out.WriteLine("CANNOT RUN: expected 18 rows, made $($rows.Count)"); exit 2 }
 [Console]::Out.WriteLine("test-sshpreflight-units: $($rows.Count - $bad) of $($rows.Count) passed")
 if ($bad) { exit 1 } else { exit 0 }

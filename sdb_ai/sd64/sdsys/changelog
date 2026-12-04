@@ -2,6 +2,13 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+4 Dec 26   SETUP SAYS WHAT TO DO WHEN A REMOVED ssh SERVER LEFT ITS SETTINGS BEHIND.
+
+             What        - On a computer whose OpenSSH server was removed but whose C:\ProgramData\ssh folder is still
+                           there, Setup names that folder's sshd_config and says to move the folder elsewhere and run
+                           Setup again.  It used to say only that a copy of Windows' ssh configuration was missing.
+             Does NOT    - Move or delete the folder: it holds the server's keys.  Setup still stops until it is moved.
+
 3 Dec 26   A FIREWALL RULE YOU NARROWED TO SOME ADDRESSES STAYS NARROWED.
 
              What        - remote.ssh and remote.api report a rule limited to some remote addresses as "ON for some
