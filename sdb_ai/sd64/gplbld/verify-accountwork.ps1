@@ -415,7 +415,7 @@ crt "ZTDERR " : os.error()
     $portLine = @(); if (Test-Path -LiteralPath $sdConf11) { $portLine = @(Get-Content -LiteralPath $sdConf11 | Where-Object { $_ -match '^\s*APIPORT\s*=\s*[1-9]\d*\s*$' }) }
     $cliDll = Join-Path $env:ProgramFiles 'SD\usr\bin\sdclilib.dll'
     Write-Host "   sd.conf      : $sdConf11   APIPORT line(s) above 0: $(if ($portLine.Count) { $portLine -join ' / ' } else { '(none)' })"
-    Write-Host "   client       : $cliDll   present: $(Test-Path -LiteralPath $cliDll)"
+    Write-Host "   client       : $cliDll   present: $(Test-Path -LiteralPath $cliDll)   SHA-256: $(if (Test-Path -LiteralPath $cliDll) { (Get-FileHash -LiteralPath $cliDll -Algorithm SHA256).Hash } else { '-' })"
     Note 'T11 the API is on (one APIPORT line above 0 in sd.conf)' 1 $portLine.Count
     Note 'T11 the shipped client library is installed' $true (Test-Path -LiteralPath $cliDll)
     $out11 = ''; $err11 = ''

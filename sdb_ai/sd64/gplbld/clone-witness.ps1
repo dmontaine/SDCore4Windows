@@ -59,6 +59,8 @@
 # 04 Dec 26  InstallSolo (RELEASE_1.1 462, "Then Solo"): InstallCore's sign-in and task, with Solo's own control file
 #            (sd-solo-setup.conf beside the installer: admin-password and -SoloAnswers) and /ACCOUNTPASSWORDFILE; both files are
 #            deleted on the clone right after setup; judged on setup.log's control-file, solo-setup and solo-machine lines.
+# 05 Dec 26  The release's clients\Windows64 goes beside the installer on the clone too (round J: no client library installed, so
+#            verify-accountwork T11 could not open an API session), and the install is failed unless usr\bin\sdclilib.dll is there.
 # END-HISTORY
 
 param(
@@ -441,6 +443,16 @@ switch ($Action) {
                 & $PSCommandPath -Action Put -Id $Id -Local $m.FullName -Remote ($dir + '\ssh-server\' + $m.Name)
                 if ($LASTEXITCODE -ne 0) { Fail ('copying ' + $m.Name + ' failed') }
             }
+            # 5 Dec 26 - THE RELEASE LAYOUT, continued: clients\Windows64 (the clean-room client library, stage-clients.ps1) beside the
+            # installer goes beside it on the clone.  sd.iss installs usr\bin\sdclilib.dll from {src}\clients\Windows64 and skips it
+            # silently when the folder is absent - round J's T11 (RELEASE_1.1 465) found no client library on the clone for that reason.
+            $cl = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $Installer) 'clients\Windows64') -File -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -like '*.dll' -or $_.Name -like '*.dll.a' })
+            foreach ($c in $cl) {
+                & $PSCommandPath -Action Put -Id $Id -Local $c.FullName -Remote ($dir + '\clients\Windows64\' + $c.Name)
+                if ($LASTEXITCODE -ne 0) { Fail ('copying clients\Windows64\' + $c.Name + ' failed') }
+            }
+            Say ('beside the installer on the clone: clients\Windows64 ' + $cl.Count + ' file(s)' + $(if ($cl.Count) { ' (' + (($cl | ForEach-Object { $_.Name }) -join ', ') + ')' } else { ' - none beside ' + $Installer + ': the install will have no client library' }))
             # Fable 4 Dec 26: Solo's installer REFUSES a package without ssh-server\*.msi AND python\python-3*-amd64.exe beside it
             # (sd-solo.iss ~1047, the owner's 27 Sep ruling), with a MsgBox /SUPPRESSMSGBOXES does not answer.  Both go, or no install.
             if ($isSolo) {
@@ -632,6 +644,13 @@ switch ($Action) {
         Write-Output $r[1]
         if ($r[1] -notmatch 'answer file still there: False') { Fail 'the answer file is still on the clone' }
         if ($r[1] -notmatch 'silent install done') { Fail 'finish-install did not finish (its log above)' }
+        # 5 Dec 26 (Fable, round K review): clients\ went beside the installer, so the install must have put the client library in
+        # usr\bin; sd.iss skips it silently when it cannot.  Read back here, before any snapshot is replaced.
+        if ($cl.Count -gt 0) {
+            $rc = Invoke-AgentExec "'client library installed: ' + (Test-Path 'C:\Program Files\SD\usr\bin\sdclilib.dll')"
+            Write-Output $rc[1]
+            if ($rc[1] -notmatch 'client library installed: True') { Fail 'clients\ was beside the installer but usr\bin\sdclilib.dll is not installed' }
+        }
         # 4 Dec 26: "done" is not enough - clone 201 finished with both SD passwords unset; each password is required by its line
         # -KeptReinstall (Fable 4 Dec 26): over a kept database tester's SD Core password stays and finish-install says so
         # (finish-install.ps1, "already has an SD Core password; the answer file's is not used").
