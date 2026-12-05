@@ -409,16 +409,20 @@ crt "ZTDERR " : os.error()
     Note "T11 $A's routes are ssh and the API (10078)" 1 ([regex]::Matches($o11, '(?i)SD routes for ' + [regex]::Escape($A) + ': ssh and the API\.')).Count
     Note "T11 no route failure (10081)" 0 (Count-Of $o11 'Unable to change remote access')
     Note "T11 $A's SD password set ('Password accepted.', no 'Unable to set password')" $true (($o11 -match 'Password accepted\.') -and ($o11 -notmatch 'Unable to set password'))
+    # Fable 5 Dec 26: APIPORT is an on/off switch (above 0 is on); the port itself is fixed at 4247 (sddefs.h, stage.py).  An install
+    # without the apiremote task has no APIPORT line at all, and T11 then fails here, not at the connect.
     $sdConf11 = Join-Path $env:ProgramData 'SD\sd.conf'
-    $portLine = @(); if (Test-Path -LiteralPath $sdConf11) { $portLine = @(Get-Content -LiteralPath $sdConf11 | Where-Object { $_ -match '^\s*APIPORT\s*=\s*\d+\s*$' }) }
+    $portLine = @(); if (Test-Path -LiteralPath $sdConf11) { $portLine = @(Get-Content -LiteralPath $sdConf11 | Where-Object { $_ -match '^\s*APIPORT\s*=\s*[1-9]\d*\s*$' }) }
     $cliDll = Join-Path $env:ProgramFiles 'SD\usr\bin\sdclilib.dll'
-    Write-Host "   sd.conf      : $sdConf11   APIPORT line(s): $(if ($portLine.Count) { $portLine -join ' / ' } else { '(none)' })"
+    Write-Host "   sd.conf      : $sdConf11   APIPORT line(s) above 0: $(if ($portLine.Count) { $portLine -join ' / ' } else { '(none)' })"
     Write-Host "   client       : $cliDll   present: $(Test-Path -LiteralPath $cliDll)"
-    Note 'T11 sd.conf has one active APIPORT line' 1 $portLine.Count
+    Note 'T11 the API is on (one APIPORT line above 0 in sd.conf)' 1 $portLine.Count
     Note 'T11 the shipped client library is installed' $true (Test-Path -LiteralPath $cliDll)
-    $out11 = ''
+    $out11 = ''; $err11 = ''
+    $audit11 = Join-Path $env:ProgramData 'SD\sdsys\audit'
+    $auditLen11 = 0; if (Test-Path -LiteralPath $audit11) { $auditLen11 = (Get-Item -LiteralPath $audit11).Length }
     if ($portLine.Count -eq 1 -and (Test-Path -LiteralPath $cliDll)) {
-        $apiPort = [int](($portLine[0] -split '=')[1].Trim())
+        $apiPort = 4247
         # The child: the library's own calls (bindings/sdclient.cs's signatures), nothing hand-built.  The password goes by environment, not argv.
         $child = @'
 $ErrorActionPreference = 'Stop'
@@ -454,22 +458,41 @@ exit 0
 '@
         $childPs = Join-Path $env:TEMP ('zaw-api-' + $Prefix + '.ps1')
         $childOut = Join-Path $env:TEMP ('zaw-api-' + $Prefix + '.out')
+        $childErr = Join-Path $env:TEMP ('zaw-api-' + $Prefix + '.err')
         [IO.File]::WriteAllText($childPs, $child)
         $env:ZAW_DLL = $cliDll; $env:ZAW_PORT = "$apiPort"; $env:ZAW_USER = $A; $env:ZAW_PW = $pwA; $env:ZAW_ACCOUNT = $A.ToUpper(); $env:ZAW_CMD = 'RUN BP ZT9'
         try {
             Write-Host "   child        : powershell -NoProfile -ExecutionPolicy Bypass -File $childPs  (limit 120 s)"
             $pp = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $childPs) `
-                  -RedirectStandardOutput $childOut -NoNewWindow -PassThru
+                  -RedirectStandardOutput $childOut -RedirectStandardError $childErr -NoNewWindow -PassThru
             $null = $pp.Handle   # without it ExitCode reads back empty after WaitForExit
-            if (-not $pp.WaitForExit(120000)) { try { $pp.Kill() } catch { }; Write-Host '   the API child did not finish in 120 s and was ended' }
+            if (-not $pp.WaitForExit(120000)) {
+                try { $pp.Kill() } catch { }
+                $null = $pp.WaitForExit(5000)   # let the killed child let go of its output files before they are read
+                Write-Host '   the API child did not finish in 120 s and was ended'
+            }
             if (Test-Path -LiteralPath $childOut) { $out11 = [IO.File]::ReadAllText($childOut) }
+            if (Test-Path -LiteralPath $childErr) { $err11 = [IO.File]::ReadAllText($childErr) }
             Write-Host "   child exit   : $($pp.ExitCode)"
         } finally {
             foreach ($v in @('ZAW_DLL', 'ZAW_PORT', 'ZAW_USER', 'ZAW_PW', 'ZAW_ACCOUNT', 'ZAW_CMD')) { Remove-Item -LiteralPath ('Env:' + $v) -ErrorAction SilentlyContinue }
-            foreach ($f in @($childPs, $childOut)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+            foreach ($f in @($childPs, $childOut, $childErr)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
         }
     }
     Show "API session as $A, RUN BP ZT9 (T11)" (Strip $out11)
+    Show 'the API child''s errors (T11)' $(if ($err11.Trim()) { $err11 } else { '(none)' })
+    # Fable 5 Dec 26: a refused connect is not by itself 465 (the route, the password or TLS refuse too).  The audit lines this step
+    # wrote say which: "api handover failed user=" is the handover (465's site); anything else is not.
+    $auditNew11 = ''
+    if (Test-Path -LiteralPath $audit11) {
+        try {
+            $fs = [IO.File]::Open($audit11, 'Open', 'Read', 'ReadWrite')
+            try { if ($fs.Length -gt $auditLen11) { $null = $fs.Seek($auditLen11, 'Begin'); $buf = New-Object byte[] ($fs.Length - $auditLen11); $null = $fs.Read($buf, 0, $buf.Length); $auditNew11 = [Text.Encoding]::GetEncoding(28591).GetString($buf) } }
+            finally { $fs.Close() }
+        } catch { $auditNew11 = "(the audit trail could not be read: $_)" }
+    }
+    Show "the audit trail's api lines written during T11 (from byte $auditLen11 of $audit11)" (($auditNew11 -split "[\xFE`r`n]" | Where-Object { $_ -match '(?i)\bapi' }) -join "`n")
+    Note 'T11 no "api handover failed" in the audit trail (the 465 site)' 0 (Count-Of $auditNew11 'api handover failed')
     Note "T11 the API session as $A started (PROBE.CONNECT=YES)" 1 ([regex]::Matches($out11, '(?m)^PROBE\.CONNECT=YES')).Count
     Note 'T11 the command ran (PROBE.EXECUTE=YES)' 1 ([regex]::Matches($out11, '(?m)^PROBE\.EXECUTE=YES')).Count
     Note "T11 OS.EXECUTE in the API session runs as $A ('ZTID $comp\$A')" 1 ([regex]::Matches($out11, '(?i)ZTID ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count

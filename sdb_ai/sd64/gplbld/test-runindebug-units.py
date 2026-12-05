@@ -579,8 +579,15 @@ static int door_run(const char* mode) {
 }
 
 static void n8b(void) {
-  int none = door_run("none"), keep = door_run("keep"), other = door_run("other");
+  int none, keep, other;
   char d[200];
+  /* Fable 5 Dec 26: elevated, every child stops at the door's step 2 (elevation) and step 3 is never reached - a FAIL that says so,
+     never a pass that measured nothing.  The free tier runs unelevated. */
+  if (elevated()) {
+    row("N8b", 0, "the door's privilege test", "this test is elevated: the door refuses at step 2 and step 3 is not reached; run it unelevated");
+    return;
+  }
+  none = door_run("none"); keep = door_run("keep"); other = door_run("other");
   snprintf(d, sizeof(d), "exit codes: none %d, SeChangeNotify alone %d, one other alone %d (10 in, 11 refused otherwise, 12 for a privilege)",
            none, keep, other);
   printf("    N8b: %s\n", d);

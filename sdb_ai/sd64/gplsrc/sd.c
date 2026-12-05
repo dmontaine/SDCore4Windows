@@ -17,6 +17,7 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
+ * 05 Dec 26 Windows port - RELEASE_1.1 464: runin_door's comment says the child keeps SeChangeNotifyPrivilege (comment only).
  * 22 Nov 26 Windows port - sd --version is "SD Core for Windows Version <stamp>", and the start-up log line names the product too
  *           (owner: "Fix the --version for Core"; then, through Linux mail T1030: no "(sd)", no "64 Bit" - no 32-bit version exists).
  * 18 Nov 26 Windows port - RELEASE_1.1 339: main() calls sdsys_local_detect() right after xfer_detect(); "ssh -t <user>@localhost sd-sdsys"
@@ -868,7 +869,7 @@ help:
    runin_door()  -  run.in's debugged child, or nothing  (13 Nov 26 Windows port - RELEASE_1.1 253(b))
 
    THE TOKEN DECIDES, NOT THE COMMAND LINE.  win32_runin_child_verify() (win32runin.c) reads this process's token: the local
-   account sdrunin or (2 Dec 26, P2) the account's own Windows user, not elevated, no privilege at all, Medium integrity or lower, no Administrators.  Only the SD service can
+   account sdrunin or (2 Dec 26, P2) the account's own Windows user, not elevated, no privilege but SeChangeNotifyPrivilege (5 Dec 26, RELEASE_1.1 464), Medium integrity or lower, no Administrators.  Only the SD service can
    make such a process - the account has no password anybody knows and every interactive kind of logon is denied it, and an
    S4U logon needs SeTcb - so a person typing "sd -RUNIN account" is refused here, before the shared segment is bound.
 
