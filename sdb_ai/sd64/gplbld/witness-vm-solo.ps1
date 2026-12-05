@@ -27,7 +27,8 @@
 # 04 Dec 26  New (RELEASE_1.1 462, "Then Solo"), for clone round H.  Not run.
 # 04 Dec 26  Round H's two instrument faults: Wait-Uninstall waits for the kept state itself (the process names never matched
 #            Inno's .tmp copy, so Keep was judged before it ran); the host keys are printed whole (the first 24 characters of
-#            every ed25519 key are the same).
+#            every ed25519 key are the same).  Fable's review: the kept state includes the catalog gone (a failed Keep still
+#            writes the stamp); newkey also requires nothing served on 4251 and only the key pair left after Keep.
 # END-HISTORY
 
 param([string[]]$Only = @(), [switch]$List)
@@ -93,21 +94,26 @@ function Wait-Uninstall {
     $present = { try { [bool](Test-Path -LiteralPath $unins -ErrorAction Stop) } catch { $true } }
     while ((& $present) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
     # Round H (4 Dec 26): the process wait below saw nothing while the uninstaller's copy was still doing the Keep - the check ran
-    # with sdsys\gcat still there and no stamp, and Setup 30 s later found the kept data (KeptWasFound).  Why the names missed the
-    # copy is not measured (likely its .tmp image name); the names are widened and printed, and the wait is on the OUTCOME the checks read:
-    # the stamp written last by KeepDataOnly and the catalogue gone (sd-solo.iss KeptWasFound's own test), up to 120 s.
+    # with sdsys\gcat still there and no stamp, and Setup 30 s later found the kept data (KeptWasFound).  The copy runs as
+    # %TEMP%\_iu*.tmp (Fable, from Inno 6; not measured here), which the old names never matched; the names are widened and printed,
+    # and the wait is on the OUTCOME the checks read:
+    # the stamp written last by KeepDataOnly and the catalog gone (sd-solo.iss KeptWasFound's own test), up to 120 s.
     $procs = { @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '_unins*' -or $_.ProcessName -like 'unins*' -or $_.ProcessName -like '_iu*' }) }
     $deadline = (Get-Date).AddSeconds(60)
     while ((& $procs).Count -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
     $kept = { (Test-Path -LiteralPath (Join-Path $root '.sdcore-kept')) -and -not (Test-Path -LiteralPath (Join-Path $root 'sdsys\gcat')) }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while (-not (& $kept) -and $sw.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 500 }
+    # Fable: the copy may still be exiting once the stamp is written; Setup must not start under it
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((& $procs).Count -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
     $gone = -not (& $present)
     Write-Wit ('  uninstaller: unins000.exe gone ' + $gone + '; uninstaller processes left ' + (& $procs).Count + ' (' + (((& $procs) | ForEach-Object { $_.ProcessName }) -join ', ') + ')' +
-               '; waited ' + [int]$sw.Elapsed.TotalSeconds + ' s more for the kept state (stamp there, catalogue gone): ' + $(if (& $kept) { 'reached' } else { 'NOT reached in 120 s' }))
+               '; waited ' + [int]$sw.Elapsed.TotalSeconds + ' s more for the kept state (stamp there, catalog gone): ' + $(if (& $kept) { 'reached' } else { 'NOT reached in 120 s' }))
     Write-Wit ('  after the uninstall: sd-solo.exe there ' + (Test-Path -LiteralPath $exe) + '; .sdcore-kept there ' + (Test-Path -LiteralPath (Join-Path $root '.sdcore-kept')) +
                '; sdsys\gcat there ' + (Test-Path -LiteralPath (Join-Path $root 'sdsys\gcat')))
-    return $gone
+    # Fable: KeepDataOnly writes the stamp even when its removal failed, so the catalog being gone is part of the answer
+    return ($gone -and (& $kept))
 }
 function New-SoloPassword {
     $al = 'abcdefghijkmnpqrstuvwxyz'; $au = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; $dg = '23456789'
@@ -207,7 +213,7 @@ if ($sections -contains 'keepaddr') {
     if ($pre) {
         $gone = Wait-Uninstall
         Show-Rules 'after Keep'
-        Add-WitResult '447' 'keepaddr: the Keep uninstall finished and left kept data' $(if ($gone -and (Test-Path -LiteralPath (Join-Path $root '.sdcore-kept')) -and -not (Test-Path -LiteralPath $exe)) { 'PASS' } else { 'FAIL' }) 'the uninstall lines above'
+        Add-WitResult '447' 'keepaddr: the Keep uninstall finished and left kept data' $(if ($gone -and -not (Test-Path -LiteralPath $exe)) { 'PASS' } else { 'FAIL' }) 'the uninstall lines above'
         $r = Invoke-Reinstall @('reload-data=yes') '' 'keepaddr'
         Show-Rules 'after the reinstall'
         Set-WitCompare '447' 'keepaddr: setup exit' '0' ([string]$r.Code)
@@ -249,7 +255,15 @@ if ($sections -contains 'newkey') {
         $gone = Wait-Uninstall
         $k2 = Get-FileKey
         Write-Wit ('  after Keep: key file ' + (Show-Key $k2 'ABSENT') + '; the same as before: ' + ($k2 -eq $k1))
-        Add-WitResult '432' 'newkey: the Keep uninstall finished and kept the host key' $(if ($gone -and $k2 -eq $k1 -and (Test-Path -LiteralPath (Join-Path $root '.sdcore-kept'))) { 'PASS' } else { 'FAIL' }) 'the lines above'
+        # Fable: an untouched .pub is also what a Remove step that never ran leaves.  Keep's Remove (solo-machine.ps1 -KeepHostKey)
+        # stops Solo's sshd and empties the machine ssh folder but for the key pair: so nothing served on 4251, only the pair left.
+        $s2 = Get-Served
+        $sshDir = Split-Path -Parent $keyPub
+        $left = @(Get-ChildItem -LiteralPath $sshDir -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object)
+        Write-Wit ('  after Keep: served on 4251 ' + (Show-Key $s2 'nothing') + '; files left in ' + $sshDir + ': ' + $(if ($left.Count) { $left -join ', ' } else { 'none' }))
+        $pairOnly = ($left.Count -eq 2) -and ($left -contains 'ssh_host_ed25519_key') -and ($left -contains 'ssh_host_ed25519_key.pub')
+        Add-WitResult '432' 'newkey: the Keep uninstall finished and kept the host key' $(if ($gone -and $k2 -eq $k1) { 'PASS' } else { 'FAIL' }) 'the uninstall lines and the key line above'
+        Add-WitResult '432' 'newkey: Keep''s machine step ran - nothing served on 4251, only the key pair left' $(if ($s2 -eq '' -and $pairOnly) { 'PASS' } else { 'FAIL' }) 'the "after Keep" lines above'
         $adminPw = New-SoloPassword; $acctPw = New-SoloPassword
         while ($acctPw -eq $adminPw) { $acctPw = New-SoloPassword }
         $r = Invoke-Reinstall @('reload-data=no', ('admin-password=' + $adminPw), 'api=open', 'ssh=open', 'os-access=none', 'start=menu', 'viewer=none') $acctPw 'newkey'
