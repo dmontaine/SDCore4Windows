@@ -14,6 +14,8 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 05 Dec 26 Windows port - RELEASE_1.1 465: the session's desktop is "" (its logon session's own window station), not
+ *           "winsta0\default", where OS.EXECUTE's PowerShell died with 0xC0000142.  Witness-gated (see the call).
  * 17 Sep 26 Windows port - written for RELEASE_1.1 55.
  * END-HISTORY
  *
@@ -196,7 +198,12 @@ int win32_session_spawn(const char* username, const char* pipename,
   if (!CreateEnvironmentBlock(&env, prim, FALSE))
     env = NULL;
 
-  six.StartupInfo.lpDesktop = (char*)"winsta0\\default";
+  /* 5 Dec 26 (RELEASE_1.1 465): "" - the window station of the token's own logon session - not "winsta0\default", which a
+     non-interactive S4U token cannot attach to: anything the session started that loads user32 (OS.EXECUTE's PowerShell)
+     died in DLL initialisation, 0xC0000142 (17 Sep, b190).  sdrunin.c made the same change for run.in's child (424, T9,
+     witnessed 4 Dec); this token carries no logon SID, unlike that one, so "" is witness-gated here: an API session as an
+     ordinary user must still start and run OS.EXECUTE powershell, exit 0.  If it cannot, this goes back. */
+  six.StartupInfo.lpDesktop = (char*)"";
   if (!CreateProcessAsUserA(prim, exe, cmd, NULL, NULL, TRUE,
                             CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT |
                                 (env ? CREATE_UNICODE_ENVIRONMENT : 0),

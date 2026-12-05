@@ -13,6 +13,7 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 05 Dec 26 Windows port - RELEASE_1.1 464: the child keeps SeChangeNotifyPrivilege; the door's description says so.
  * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec parity/account-work-spec.md P2 and P3, as Linux d0d859c8 and 6e549956): run.in
  *           RUN as well as DEBUG goes through the service, and the child of a USER account is that account's own Windows user (a
  *           GROUP account's stays sdrunin with sdusers and sdg_<account>).  The wire is SDRUNIN2 and names the command; the file and
@@ -36,7 +37,8 @@
  *   the SD service (LocalSystem, gplsrc/sdsvc/sdrunin.c)
  *                              checks that the asker is an ELEVATED administrator, logs the bare account SD_RUNIN_ACCOUNT on
  *                              by S4U with two groups added - sdusers (SD's shared segment and data tree) and the account's own
- *                              sdu_<account> - removes every privilege, keeps Medium integrity, makes a store only that logon
+ *                              sdu_<account> - removes every privilege but SeChangeNotifyPrivilege (5 Dec 26), keeps Medium
+ *                              integrity, makes a store only that logon
  *                              and administrators can open, and starts the child in a job of one process
  *   the child (sd.exe -RUNIN)  checks its own token before anything else (win32_runin_child_verify), enters the account with
  *                              no administrator flag, no shell, no OS.EXECUTE and no edit gate, and runs DEBUG file program;
@@ -48,7 +50,7 @@
  * RUN AND DEBUG, AND WHOSE CHILD (2 Dec 26, P2/P3).  "run.in account run file program" goes the same way as debug: the child
  * runs RUN instead of DEBUG and the session only relays its screen and keyboard.  For a USER account (register group
  * sdu_<account>) the child is the account's own Windows user - S4U of that user, Administrators made deny-only and the
- * integrity Medium, every privilege removed - so the program has exactly what the account's own sessions have; for a GROUP
+ * integrity Medium, every privilege but SeChangeNotifyPrivilege removed - so the program has exactly what the account's own sessions have; for a GROUP
  * account (sdg_<account>) it is sdrunin with sdusers and sdg_<account>, as before.  In the child the account's switches apply
  * in full (LOGIN), as on Linux, where the child is "sd -A<account> RUN|DEBUG file program" as that identity.
  *
@@ -190,11 +192,12 @@ static inline int runin_size(const char* w, int lo) {
 
 /* THE CHILD'S DOOR.  1 only when this process's token is the one the service makes: its user is a local account of this
    machine that is SD_RUNIN_ACCOUNT or the account the child was started for (account, the -RUNIN word: a USER account's
-   own Windows user, 2 Dec 26), it is not elevated, it holds no privilege at all, its integrity is Medium or lower, and no
-   Administrators group in it is enabled.  groups gets the names of the token's enabled LOCAL groups, comma separated
-   (a comma cannot be in a Windows group name), for LOGIN to find the account's own group in.  0 with why set
-   otherwise.  An ordinary user typing "sd -RUNIN account" is refused here: a token with no privilege at all, not even
-   SeChangeNotify, is not one a sign-in gives; and one a person made of himself reaches no more than he has. */
+   own Windows user, 2 Dec 26), it is not elevated, it holds no privilege but SeChangeNotifyPrivilege (5 Dec 26,
+   RELEASE_1.1 464; none at all also passes), its integrity is Medium or lower, and no Administrators group in it is
+   enabled.  groups gets the names of the token's enabled LOCAL groups, comma separated (a comma cannot be in a Windows
+   group name), for LOGIN to find the account's own group in.  0 with why set otherwise.  An ordinary user typing
+   "sd -RUNIN account" is refused here: a sign-in's token holds other privileges too; and one a person stripped of
+   himself reaches no more than he has. */
 int win32_runin_child_verify(const char* account, char* groups, int glen, char* why, int whylen);
 
 /* The child's exit code once the run has ended: >= 0, or -1 when it is not known (the run is still going, or the

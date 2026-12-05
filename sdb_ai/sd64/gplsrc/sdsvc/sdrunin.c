@@ -13,6 +13,8 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 05 Dec 26 Windows port - RELEASE_1.1 464 (owner 4 Dec, "Yes, keep it"): the child keeps SeChangeNotifyPrivilege, every other
+ *           privilege still removed (sdrunin_strip_privileges); whoami.exe exits 1 (error 122) on a token holding none.
  * 04 Dec 26 Windows port - RELEASE_1.1 424 (T9): the child's desktop name is "" (its own logon session's window station), not
  *           "winsta0\default", which the account cannot open; OS.EXECUTE's PowerShell died there with 0xc0000142 (clone 201).
  * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec P2/P3, as Linux d0d859c8; the owner, 2 Dec: "It is critical that sdsys be able to
@@ -57,7 +59,9 @@
  *   2. DuplicateTokenEx -> primary    CreateProcessAsUser wants one; then runin_unelevate: a user who is a Windows
  *                                    administrator gets the token UAC would give him (Administrators deny-only,
  *                                    Medium integrity), never more
- *   3. every privilege REMOVED        not disabled: nothing in the child can enable one again
+ *   3. every privilege REMOVED        not disabled: nothing in the child can enable one again.  The one exception is
+ *                                    SeChangeNotifyPrivilege (bypass-traverse), left as the logon gave it: whoami.exe
+ *                                    and its kind fail on a token with none (5 Dec 26, RELEASE_1.1 464)
  *   4. checked, not assumed           not elevated, integrity Medium or lower (Low is measured fatal to an MSYS2
  *                                    process here, RELEASE_1.1 53), no Administrators enabled, both groups present
  *                                    and enabled (design falsifier F2, asked of every run), the logon SID found
@@ -427,7 +431,9 @@ static BOOL group_sid(const char* name, BYTE* sid);
    in it - "%0" included, so OPENPATH took the store for a hashed file and the child stopped at "Error 3001 opening file"
    ($pdbg line 67).  With the traverse grant: ENOENT again, a record written and read back, listing the base still refused.
    Traverse is not list: the child reaches only a name it already knows, its own store's, and each store's DACL admits one
-   logon.  An account that cannot be looked up (not made yet) gets nothing; no run can start without it anyway. */
+   logon.  An account that cannot be looked up (not made yet) gets nothing; no run can start without it anyway.
+   5 Dec 26 (RELEASE_1.1 464): the child now keeps SeChangeNotifyPrivilege, so it has bypass-traverse; the grant stays, so the
+   store does not depend on a privilege a later change could take away. */
 static PACL store_acl(PSID logon) {
   DWORD size = sizeof(ACL) + 5 * (sizeof(ACCESS_ALLOWED_ACE) + SECURITY_MAX_SID_SIZE);
   PACL acl = (PACL)LocalAlloc(LPTR, size);
@@ -617,27 +623,51 @@ void sdrunin_store_remove(const char* path) {
 /* ======================================================================
    The token                                                                */
 
+/* 5 Dec 26 (RELEASE_1.1 464): every privilege EXCEPT SeChangeNotifyPrivilege is removed; that one is left as the logon gave it
+   (never enabled here).  whoami.exe, and any program that asks the token the same way, fails on a token holding no privilege at
+   all ("The data area passed to a system call is too small", 122; measured on the host 4 Dec with the own token: five privileges
+   or that one alone, whoami runs; none, it fails in every mode).  Every sign-in Windows makes holds it, it is bypass-traverse and
+   nothing more, and RUNIN_BASE_GRANT stays so the store does not depend on it.  The owner, 4 Dec, told that zero privileges is
+   the tighter choice: "Yes, keep it".  1 done; 0 not (why), including a token that still holds any other privilege. */
 int sdrunin_strip_privileges(void* token, char* why, size_t whylen) {
   HANDLE tok = (HANDLE)token;
   BYTE buf[8192];
   DWORD len = 0;
   TOKEN_PRIVILEGES* tp = (TOKEN_PRIVILEGES*)buf;
-  DWORD i;
+  LUID keep;
+  DWORD i, n;
 
+  if (!LookupPrivilegeValueA(NULL, "SeChangeNotifyPrivilege", &keep)) {
+    say(why, whylen, "SeChangeNotifyPrivilege could not be looked up (error %lu)", (unsigned long)GetLastError());
+    return 0;
+  }
   if (!GetTokenInformation(tok, TokenPrivileges, buf, sizeof(buf), &len)) {
     say(why, whylen, "the token's privileges could not be read (error %lu)", (unsigned long)GetLastError());
     return 0;
   }
-  for (i = 0; i < tp->PrivilegeCount; i++)
-    tp->Privileges[i].Attributes = SE_PRIVILEGE_REMOVED;
-  if ((tp->PrivilegeCount > 0) && !AdjustTokenPrivileges(tok, FALSE, tp, 0, NULL, NULL)) {
+  /* The list handed back holds only the ones to remove. */
+  for (i = 0, n = 0; i < tp->PrivilegeCount; i++) {
+    if ((tp->Privileges[i].Luid.LowPart == keep.LowPart) && (tp->Privileges[i].Luid.HighPart == keep.HighPart))
+      continue;
+    tp->Privileges[n].Luid = tp->Privileges[i].Luid;
+    tp->Privileges[n].Attributes = SE_PRIVILEGE_REMOVED;
+    n++;
+  }
+  tp->PrivilegeCount = n;
+  if ((n > 0) && !AdjustTokenPrivileges(tok, FALSE, tp, 0, NULL, NULL)) {
     say(why, whylen, "the token's privileges could not be removed (error %lu)", (unsigned long)GetLastError());
     return 0;
   }
   /* AdjustTokenPrivileges can return TRUE having done only part of the job: ask again rather than believe it. */
   len = 0;
-  if (!GetTokenInformation(tok, TokenPrivileges, buf, sizeof(buf), &len) || (tp->PrivilegeCount != 0)) {
-    say(why, whylen, "the token still holds %lu privilege(s)", (unsigned long)tp->PrivilegeCount);
+  if (!GetTokenInformation(tok, TokenPrivileges, buf, sizeof(buf), &len)) {
+    say(why, whylen, "the token's privileges could not be read back (error %lu)", (unsigned long)GetLastError());
+    return 0;
+  }
+  if ((tp->PrivilegeCount > 1) ||
+      ((tp->PrivilegeCount == 1) &&
+       ((tp->Privileges[0].Luid.LowPart != keep.LowPart) || (tp->Privileges[0].Luid.HighPart != keep.HighPart)))) {
+    say(why, whylen, "the token still holds %lu privilege(s) other than SeChangeNotifyPrivilege", (unsigned long)tp->PrivilegeCount);
     return 0;
   }
   return 1;

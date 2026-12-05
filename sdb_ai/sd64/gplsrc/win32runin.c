@@ -13,6 +13,8 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 05 Dec 26 Windows port - RELEASE_1.1 464: the child's door accepts a token holding SeChangeNotifyPrivilege alone (or none);
+ *           any other privilege is still refused.  The service now leaves that one (sdsvc/sdrunin.c).
  * 02 Dec 26 Windows port - RELEASE_1.1 424 (P2/P3): the child's door takes the account's own Windows user as well as sdrunin;
  *           the session opens the child's process by the pid in the answer (the service lets elevated Administrators query and
  *           wait on it) and win32_runin_exit_code() reads its exit code when the run has ended.
@@ -74,6 +76,7 @@ int win32_runin_child_verify(const char* account, char* groups, int glen, char* 
   TOKEN_ELEVATION elev;
   TOKEN_GROUPS* tg;
   TOKEN_MANDATORY_LABEL* tml;
+  LUID keep;
   DWORD n = 0;
   DWORD i;
   DWORD rid;
@@ -120,11 +123,16 @@ int win32_runin_child_verify(const char* account, char* groups, int glen, char* 
     goto done;
   }
 
-  /* 3. NO PRIVILEGE AT ALL: the service removed them, not disabled them. */
+  /* 3. NO PRIVILEGE BUT SeChangeNotifyPrivilege: the service removed the rest, not disabled them (5 Dec 26, RELEASE_1.1 464:
+     whoami.exe fails on a token holding none).  None at all is accepted too. */
   n = 0;
   if (!GetTokenInformation(tok, TokenPrivileges, pbuf, sizeof(pbuf), &n) ||
-      (((TOKEN_PRIVILEGES*)pbuf)->PrivilegeCount != 0)) {
-    say(why, whylen, "the process token holds a privilege");
+      !LookupPrivilegeValueA(NULL, "SeChangeNotifyPrivilege", &keep) ||
+      (((TOKEN_PRIVILEGES*)pbuf)->PrivilegeCount > 1) ||
+      ((((TOKEN_PRIVILEGES*)pbuf)->PrivilegeCount == 1) &&
+       ((((TOKEN_PRIVILEGES*)pbuf)->Privileges[0].Luid.LowPart != keep.LowPart) ||
+        (((TOKEN_PRIVILEGES*)pbuf)->Privileges[0].Luid.HighPart != keep.HighPart)))) {
+    say(why, whylen, "the process token holds a privilege other than SeChangeNotifyPrivilege");
     goto done;
   }
 

@@ -23,13 +23,16 @@ UNELEVATED in a temporary directory.  Nothing here needs SD, an install, the ser
       made in, or done to, what the junction pointed at
   N5  removing a store removes its files and a junction in it AS A LINK: what the junction pointed at is untouched
   N5b a directory in a store is never walked (its contents stay; the store is then left)
-  N6  every privilege is REMOVED from a token (this process's own, duplicated) and the count read back is 0
+  N6  every privilege but SeChangeNotifyPrivilege is REMOVED from a token (this process's own, duplicated) and the one read back is
+      SeChangeNotifyPrivilege (5 Dec 26, RELEASE_1.1 464: whoami.exe fails on a token holding none)
   N7  the service refuses a session that is not an elevated administrator's ("not an elevated administrator"); run elevated, the
       refusal is the logon's instead (no SeTcb: "could not be logged on").  No store is made for a refused run.
   N7b a client that requires the LocalSystem owner refuses this test's pipe (the squat defence) before sending anything
   N7c the pipe's DACL: this process's user full, Administrators read and write only - nobody else, and no FILE_CREATE_PIPE_INSTANCE,
       WRITE_DAC or WRITE_OWNER for them
   N8  the child's door refuses this process: it is not the run.in account
+  N8b the door's privilege test on a real token: a child of this program strips its own token to none, to SeChangeNotifyPrivilege
+      alone and to one other privilege alone, and asks the door as its own user; the first two pass that test, the third is refused
 
 WHAT IT CANNOT SHOW (the design's falsifiers F1-F6, owed in an elevated VM): that the S4U logon carries the added groups (F2); that
 an MSYS2 sd.exe starts as that token from the service and enters the account (F1); what the child can and cannot open (F3); that a
@@ -70,7 +73,7 @@ TEXTS = ["sd.c", "op_debug.c", "op_kernel.c", "keys.h", "sdsvc/sdsvc.c", "../Mak
          "../sdsys/gpl.bp/cproc", "../sdsys/gpl.bp/debug", "../sdsys/gpl.bp/pdbg", "../sdsys/gpl.bp/runin_debug", "../sdsys/gpl.bp/int$keys.h",
          "../gplbld/install-service.ps1"]
 
-T_ROWS = ["N1", "N2", "N3", "N4", "N4b", "N5", "N5b", "N6", "N7", "N7b", "N7c", "N8"]
+T_ROWS = ["N1", "N2", "N3", "N4", "N4b", "N5", "N5b", "N6", "N7", "N7b", "N7c", "N8", "N8b"]
 
 MAIN = r'''
 #define WIN32_LEAN_AND_MEAN
@@ -404,21 +407,31 @@ static void n5b(void) {
 
 /* ---------------------------------------------------------------- N6 */
 static void n6(void) {
+  /* 5 Dec 26 (RELEASE_1.1 464): every privilege but SeChangeNotifyPrivilege is removed; that one stays, as the logon gave it. */
   HANDLE tok = NULL, dup = NULL;
   BYTE buf[8192];
-  DWORD n = 0, before = 0, after = 99;
-  char why[256] = "", d[400];
-  int r = 0;
+  DWORD n = 0, before = 0, after = 99, i;
+  char why[256] = "", d[700], left[300] = "", nm[64];
+  DWORD nl;
+  int r = 0, only_cn = 1;
   if (OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &tok) &&
       DuplicateTokenEx(tok, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &dup)) {
     if (GetTokenInformation(dup, TokenPrivileges, buf, sizeof(buf), &n)) before = ((TOKEN_PRIVILEGES*)buf)->PrivilegeCount;
     r = sdrunin_strip_privileges(dup, why, sizeof(why));
     n = 0;
-    if (GetTokenInformation(dup, TokenPrivileges, buf, sizeof(buf), &n)) after = ((TOKEN_PRIVILEGES*)buf)->PrivilegeCount;
+    if (GetTokenInformation(dup, TokenPrivileges, buf, sizeof(buf), &n)) {
+      after = ((TOKEN_PRIVILEGES*)buf)->PrivilegeCount;
+      for (i = 0; i < after; i++) {
+        nl = sizeof(nm);
+        if (!LookupPrivilegeNameA(NULL, &((TOKEN_PRIVILEGES*)buf)->Privileges[i].Luid, nm, &nl)) snprintf(nm, sizeof(nm), "?");
+        if (strcmp(nm, "SeChangeNotifyPrivilege") != 0) only_cn = 0;
+        snprintf(left + strlen(left), sizeof(left) - strlen(left), "%s%s", i ? "," : "", nm);
+      }
+    }
   }
-  snprintf(d, sizeof(d), "before %lu, after %lu, returned %d [%s]", (unsigned long)before, (unsigned long)after, r, why);
+  snprintf(d, sizeof(d), "before %lu, after %lu (%s), returned %d [%s]", (unsigned long)before, (unsigned long)after, left, r, why);
   printf("    N6: %s\n", d);
-  row("N6", r == 1 && before > 0 && after == 0, "every privilege is removed and the count read back is 0", d);
+  row("N6", r == 1 && before > 1 && after == 1 && only_cn, "every privilege but SeChangeNotifyPrivilege is removed, and the one read back is it", d);
   if (dup) CloseHandle(dup);
   if (tok) CloseHandle(tok);
 }
@@ -504,11 +517,83 @@ static void n8(void) {
       "for its privileges", d);
 }
 
+/* ---------------------------------------------------------------- N8b */
+/* 5 Dec 26 (RELEASE_1.1 464): the door's privilege test, on a real process token.  A child of this program removes privileges from
+   ITS OWN token (none left; SeChangeNotifyPrivilege alone; one other privilege alone), prints what is left, and asks the door as its
+   own user.  Exit 10 the door let it in, 11 refused for something else, 12 refused for a privilege, 20 the token could not be made. */
+static int door_child(const char* mode) {
+  HANDLE tok = NULL;
+  BYTE buf[8192];
+  TOKEN_PRIVILEGES* tp = (TOKEN_PRIVILEGES*)buf;
+  DWORD n = 0, i, k = 0, nl;
+  LUID cn;
+  char nm[64], left[300] = "", groups[512], why[256] = "", me[257];
+  DWORD ml = sizeof(me);
+  int keep = -1, r;
+  if (!LookupPrivilegeValueA(NULL, "SeChangeNotifyPrivilege", &cn) ||
+      !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &tok) ||
+      !GetTokenInformation(tok, TokenPrivileges, buf, sizeof(buf), &n)) { printf("    N8b %s: no token\n", mode); return 20; }
+  for (i = 0; i < tp->PrivilegeCount; i++) {
+    int is_cn = (tp->Privileges[i].Luid.LowPart == cn.LowPart) && (tp->Privileges[i].Luid.HighPart == cn.HighPart);
+    if (keep < 0 && ((strcmp(mode, "keep") == 0) ? is_cn : (strcmp(mode, "other") == 0) ? !is_cn : 0)) { keep = (int)i; continue; }
+    tp->Privileges[k].Luid = tp->Privileges[i].Luid;
+    tp->Privileges[k].Attributes = SE_PRIVILEGE_REMOVED;
+    k++;
+  }
+  tp->PrivilegeCount = k;
+  if ((k > 0 && !AdjustTokenPrivileges(tok, FALSE, tp, 0, NULL, NULL)) || (strcmp(mode, "none") != 0 && keep < 0)) {
+    printf("    N8b %s: the privileges could not be set (kept index %d)\n", mode, keep); return 20;
+  }
+  n = 0;
+  if (!GetTokenInformation(tok, TokenPrivileges, buf, sizeof(buf), &n)) return 20;
+  for (i = 0; i < tp->PrivilegeCount; i++) {
+    nl = sizeof(nm);
+    if (!LookupPrivilegeNameA(NULL, &tp->Privileges[i].Luid, nm, &nl)) snprintf(nm, sizeof(nm), "?");
+    snprintf(left + strlen(left), sizeof(left) - strlen(left), "%s%s", i ? "," : "", nm);
+  }
+  if (tp->PrivilegeCount != ((strcmp(mode, "none") == 0) ? 0u : 1u)) { printf("    N8b %s: left %s\n", mode, left); return 20; }
+  if (!GetUserNameA(me, &ml)) return 20;
+  r = win32_runin_child_verify(me, groups, sizeof(groups), why, sizeof(why));
+  printf("    N8b %s: token user %s, privileges left [%s], door %d [%s]\n", mode, me, left, r, why);
+  fflush(stdout);
+  CloseHandle(tok);
+  return r ? 10 : (strstr(why, "privilege") != NULL) ? 12 : 11;
+}
+
+static int door_run(const char* mode) {
+  char exe[MAX_PATH], cmd[MAX_PATH + 32];
+  STARTUPINFOA si;
+  PROCESS_INFORMATION pi;
+  DWORD code = 99;
+  GetModuleFileNameA(NULL, exe, sizeof(exe));
+  snprintf(cmd, sizeof(cmd), "\"%s\" --door %s", exe, mode);
+  ZeroMemory(&si, sizeof(si));
+  si.cb = sizeof(si);
+  fflush(stdout);
+  if (!CreateProcessA(exe, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) return 98;
+  WaitForSingleObject(pi.hProcess, 60000);
+  GetExitCodeProcess(pi.hProcess, &code);
+  CloseHandle(pi.hThread);
+  CloseHandle(pi.hProcess);
+  return (int)code;
+}
+
+static void n8b(void) {
+  int none = door_run("none"), keep = door_run("keep"), other = door_run("other");
+  char d[200];
+  snprintf(d, sizeof(d), "exit codes: none %d, SeChangeNotify alone %d, one other alone %d (10 in, 11 refused otherwise, 12 for a privilege)",
+           none, keep, other);
+  printf("    N8b: %s\n", d);
+  row("N8b", (none == 10 || none == 11) && (keep == 10 || keep == 11) && other == 12,
+      "the door takes a token holding no privilege or SeChangeNotifyPrivilege alone, and refuses one holding any other privilege alone", d);
+}
+
 int main(int argc, char** argv) {
+  if (argc >= 3 && strcmp(argv[1], "--door") == 0) return door_child(argv[2]);
   if (argc < 2) { printf("usage: t <tempdir>\n"); return 2; }
   snprintf(T, sizeof(T), "%s", argv[1]);
   if (!my_sids()) printf("    (no logon SID read for this process)\n");
-  n1(); n2(); n3(); n4(); n4b(); n5(); n5b(); n6(); n7(); n8();
+  n1(); n2(); n3(); n4(); n4b(); n5(); n5b(); n6(); n7(); n8(); n8b();
   return 0;
 }
 '''
@@ -558,9 +643,10 @@ def text_rows(t):
                  and '"D:P(A;;GA;;;SY)(A;;GA;;;%s)(A;;GA;;;%s)(A;;0x%lx;;;BA)"' in rs and "(unsigned long)(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE)" in rs, ""))
     st = body(sr, "int sdrunin_strip_privileges(")
     ue = body(sr, "static int runin_unelevate(")
-    rows.append(("W2", "privileges are REMOVED (never disabled or enabled) and the count is read back; the one integrity the service sets is Medium, "
-                 "and only when it was above; Administrators is made deny-only",
-                 "tp->Privileges[i].Attributes = SE_PRIVILEGE_REMOVED;" in st and "(tp->PrivilegeCount != 0)" in st
+    rows.append(("W2", "privileges are REMOVED (never disabled or enabled), all but SeChangeNotifyPrivilege, and what is left is read back; the one "
+                 "integrity the service sets is Medium, and only when it was above; Administrators is made deny-only",
+                 "tp->Privileges[n].Attributes = SE_PRIVILEGE_REMOVED;" in st and "(tp->PrivilegeCount > 1) ||" in st
+                 and st.count('"SeChangeNotifyPrivilege"') == 1
                  and "SE_PRIVILEGE_ENABLED" not in sr and sr.count("SetTokenInformation") == 1 and "SetTokenInformation(*out, TokenIntegrityLevel" in ue
                  and "if (rid > SECURITY_MANDATORY_MEDIUM_RID) {" in ue and "CreateWellKnownSid(WinMediumLabelSid" in ue
                  and "dis[0].Sid = (PSID)runin_admins_sid;" in ue and "CreateRestrictedToken(tok, 0, 1, dis, 0, NULL, 0, NULL, out)" in ue, ""))
@@ -765,7 +851,7 @@ def check(t, work, exe_cache, quiet=False):
 
 MUTANTS = [
     # native: the build and the N rows must see these
-    ("sdsvc/sdrunin.c", "privileges are disabled, not removed", "    tp->Privileges[i].Attributes = SE_PRIVILEGE_REMOVED;", "    tp->Privileges[i].Attributes = 0;"),
+    ("sdsvc/sdrunin.c", "privileges are disabled, not removed", "    tp->Privileges[n].Attributes = SE_PRIVILEGE_REMOVED;", "    tp->Privileges[n].Attributes = 0;"),
     ("sdsvc/sdrunin.c", "the child may make a directory (a junction) in its store", "  (FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_TRAVERSE",
      "  (FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_TRAVERSE"),
     ("sdsvc/sdrunin.c", "a base that is a link is used", "    if ((attr & FILE_ATTRIBUTE_DIRECTORY) && !(attr & FILE_ATTRIBUTE_REPARSE_POINT) &&",
@@ -837,6 +923,18 @@ MUTANTS = [
      "AddAccessAllowedAceEx(acl, ACL_REVISION, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE, RUNIN_BASE_GRANT, (PSID)child)"),
     # 15 Nov 26 (RELEASE_1.1 253(b), round 2 R.34): a run file's negative program id refused again
     ("../sdsys/gpl.bp/runin_debug", "a negative program id is refused", "         if rd.i = 2 and rd.f[1, 1] = '-' then rd.f = rd.f[2, 99]\n", ""),
+    # 5 Dec 26 (RELEASE_1.1 464): SeChangeNotifyPrivilege alone is kept, and the door takes exactly that
+    ("sdsvc/sdrunin.c", "the service keeps every privilege",
+     "    if ((tp->Privileges[i].Luid.LowPart == keep.LowPart) && (tp->Privileges[i].Luid.HighPart == keep.HighPart))\n      continue;",
+     "    if (1)\n      continue;"),
+    ("sdsvc/sdrunin.c", "the service removes SeChangeNotifyPrivilege too (whoami.exe broken again)",
+     "    if ((tp->Privileges[i].Luid.LowPart == keep.LowPart) && (tp->Privileges[i].Luid.HighPart == keep.HighPart))\n      continue;",
+     "    if (0)\n      continue;"),
+    ("sdsvc/sdrunin.c", "the service does not read back what is left", "  if ((tp->PrivilegeCount > 1) ||\n", "  if (0 &&\n"),
+    ("win32runin.c", "the door takes any one privilege", "      ((((TOKEN_PRIVILEGES*)pbuf)->PrivilegeCount == 1) &&",
+     "      ((((TOKEN_PRIVILEGES*)pbuf)->PrivilegeCount == 99) &&"),
+    ("win32runin.c", "the door refuses SeChangeNotifyPrivilege (the service's child refused)", "      (((TOKEN_PRIVILEGES*)pbuf)->PrivilegeCount > 1) ||",
+     "      (((TOKEN_PRIVILEGES*)pbuf)->PrivilegeCount > 0) ||"),
 ]
 
 
