@@ -199,7 +199,9 @@ function Invoke-ConIo([int]$TargetPid, [string]$Mode, [string]$Text = '') {
 #               Optional ($true: passed over when the next entry's prompt comes first) } for a console window started by this run
 #               whose process command line matches $ConsoleMatch.  Each fires once, in order.
 #   $Secrets    strings never logged: replaced by <secret> in anything printed.
-# Returns @{ Ok; Why; Screens (list of @{ Name; Text; Shot }); Console (text of every console read); ExitCode }.
+# Returns @{ Ok; Why; Screens (list of @{ Name; Text; Shot }); Console (every buffer the console held, a cleared one first, each
+# followed by $ConClearedMark); ExitCode }.
+$script:ConClearedMark = '----- (the console was cleared here; what follows is its buffer after the clear)'
 function Invoke-UiRun {
     param([hashtable]$Start, [object[]]$Rules, [object[]]$Console = @(), [string]$ConsoleMatch = '', [string[]]$Secrets = @(),
           [int]$TimeoutSec = 1500, [int]$StuckSec = 120)
@@ -211,6 +213,11 @@ function Invoke-UiRun {
     if ($null -eq $p) { $res.Why = 'the program did not start'; return $res }
     $null = $p.Handle   # held, so ExitCode can be read after the process has gone
     $t0 = Get-Date; $lastAct = Get-Date; $lastSig = ''; $fired = @{}; $conNext = 0; $conPid = 0; $conText = ''; $conAt = $null; $conSeen = ''
+    # Opus re-review B-A: a read gives the buffer from its top to the cursor, so a Clear-Host (check-install's sign-out notice) throws
+    # away every step before it.  A buffer that a SHORTER read replaces is kept, and Console returns every kept buffer, then the last.
+    $conHist = New-Object System.Collections.Generic.List[string]
+    $conTake = { param($t) if ($conText -ne '' -and $t.Length -lt $conText.Length) { $conHist.Add($conText) }; $t }
+    $conAll = { (@($conHist) + @($conText)) -join ("`n" + $script:ConClearedMark + "`n") }
     while (((Get-Date) - $t0).TotalSeconds -lt $TimeoutSec) {
         Start-Sleep -Milliseconds 800
         # the tree: the started process and everything under it (Inno's .tmp copy, the uninstaller's copy, PowerShell children)
@@ -230,7 +237,7 @@ function Invoke-UiRun {
         if ($conPid -ne 0 -and $conNext -lt $Console.Count) {
             $r = Invoke-ConIo $conPid 'read'
             if ($r.Ok) {
-                $conText = $r.Text
+                $conText = (& $conTake $r.Text)
                 # a console still printing is progress, not a stuck run
                 if ($conText -ne $conSeen) { $conSeen = $conText; $lastAct = Get-Date }
                 $q = $Console[$conNext]
@@ -247,6 +254,13 @@ function Invoke-UiRun {
                     $null = Save-UiShot ('console-' + $q.Name)
                     $w = Invoke-ConIo $conPid 'type' $q.Send
                     Write-Wit ('  console answer "' + $q.Name + '": ' + $(if ($q.Send -eq "`r") { 'Enter' } else { 'typed (' + $q.Send.TrimEnd("`r").Length + ' characters, not shown) and Enter' }) + $(if ($w.Ok) { '' } else { ' - FAILED: ' + $w.Why }))
+                    # Opus re-review N-b: an answer that could not be typed is not counted as sent; the run stops there, left as it is
+                    if (-not $w.Ok) {
+                        $null = Save-UiShot ('console-' + $q.Name + '-not-typed')
+                        $res.Console = (& $mask (& $conAll))
+                        $res.Why = ('console answer "' + $q.Name + '" could not be typed (' + $w.Why + '); answers sent ' + $conNext + ' of ' + $Console.Count + ', left as it is')
+                        return $res
+                    }
                     $conNext++; $lastAct = Get-Date; $conAt = $conText
                     continue
                 }
@@ -257,8 +271,8 @@ function Invoke-UiRun {
         $wins = @(Get-UiWindows $tree)
         if ($wins.Count -eq 0) {
             if ($live.Count -eq 0 -and -not $conAlive) {
-                if ($conPid -ne 0) { $r = Invoke-ConIo $conPid 'read'; if ($r.Ok) { $conText = $r.Text } }
-                $res.Console = (& $mask $conText)
+                if ($conPid -ne 0) { $r = Invoke-ConIo $conPid 'read'; if ($r.Ok) { $conText = (& $conTake $r.Text) } }
+                $res.Console = (& $mask (& $conAll))
                 $p.Refresh(); try { $res.ExitCode = $p.ExitCode } catch { }
                 $res.Ok = (@($Console | Select-Object -Skip $conNext | Where-Object { -not $_.Optional }).Count -eq 0)
                 $res.Why = $(if ($res.Ok) { 'the program ended' } else { 'the program ended with console answers unsent (' + $conNext + ' of ' + $Console.Count + ')' })
@@ -268,7 +282,7 @@ function Invoke-UiRun {
             if (((Get-Date) - $lastAct).TotalSeconds -gt $StuckSec) {
                 if ($conPid -ne 0) { $r = Invoke-ConIo $conPid 'read'; if ($r.Ok) { Write-WitRaw 'console when stuck' (& $mask $r.Text) } }
                 $null = Save-UiShot 'stuck'
-                $res.Console = (& $mask $conText)
+                $res.Console = (& $mask (& $conAll))
                 $res.Why = ('no window and no console change for ' + $StuckSec + ' s (left as it is; console answers sent ' + $conNext + ' of ' + $Console.Count + ')')
                 return $res
             }
@@ -320,7 +334,7 @@ function Invoke-UiRun {
             foreach ($w in $wins) { Write-WitRaw 'STUCK on this screen (no rule answers it)' (& $mask (Get-UiText $w)) }
             if ($conPid -ne 0) { $r = Invoke-ConIo $conPid 'read'; if ($r.Ok) { Write-WitRaw 'console when stuck' (& $mask $r.Text) } }
             $null = Save-UiShot 'stuck'
-            $res.Console = (& $mask $conText)
+            $res.Console = (& $mask (& $conAll))
             $res.Why = ('no rule answered a screen for ' + $StuckSec + ' s (left as it is)')
             return $res
         }
@@ -328,7 +342,7 @@ function Invoke-UiRun {
     # Opus review S4: the console's text is kept on every ending, a stuck or timed-out one most of all
     foreach ($w in @(Get-UiWindows $tree)) { Write-WitRaw 'TIMEOUT on this screen' (& $mask (Get-UiText $w)) }
     $null = Save-UiShot 'timeout'
-    $res.Console = (& $mask $conText)
+    $res.Console = (& $mask (& $conAll))
     $res.Why = ('not finished in ' + $TimeoutSec + ' s (console answers sent ' + $conNext + ' of ' + $Console.Count + ')')
     return $res
 }

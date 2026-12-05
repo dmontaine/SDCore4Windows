@@ -81,8 +81,9 @@ $tasksMatch = '(?-i)Which additional tasks should be performed'
 # "Press any key to continue." when it has something to say, then "Press any key to close this window.".
 $checkTail = @(
     @{ Name = 'checks'; Prompt = '(?-i)Run the checks now\? \(y/<n>\): *$'; Send = "`r" },
-    @{ Name = 'continue'; Prompt = '(?-i)Press any key to continue\. *$'; Send = "`r"; Optional = $true },
-    @{ Name = 'close'; Prompt = '(?-i)Press any key to close this window\. *$'; Send = "`r" }
+    # Write-Host leaves the cursor on the next row, which the read includes: \s*, not " *" (measured 5 Dec 26 on a scratch console)
+    @{ Name = 'continue'; Prompt = '(?-i)Press any key to continue\.\s*$'; Send = "`r"; Optional = $true },
+    @{ Name = 'close'; Prompt = '(?-i)Press any key to close this window\.\s*$'; Send = "`r" }
 )
 # The finishing console cut at its "n of m: ..." headers, so a verdict reads only its own step (Opus review S2: "Password
 # accepted." and "Password set for account" are printed by more than one step)
@@ -90,7 +91,7 @@ function Get-ConStep([string]$Text, [string]$Header) {
     $out = @(); $in = $false
     foreach ($l in ($Text -split "`n")) {
         if ($l -match '^\d+ of \d+: ') { $in = ($l -match $Header) }
-        elseif ($l -match '^(Run the checks now|SD Core is installed)') { $in = $false }
+        elseif ($l -match '^(Run the checks now|SD Core is installed)' -or $l -eq $script:ConClearedMark) { $in = $false }
         if ($in) { $out += $l }
     }
     return ($out -join "`n")
@@ -305,7 +306,14 @@ if ($sections -contains 'keepinst') {
     $con = @(
         @{ Name = 'sdsys-windows'; Prompt = '(?-i)SDSYS password: *$'; Send = "`r" },
         @{ Name = 'sdsys-sd'; Prompt = '(?-i)(^|\n)New password: *$'; Send = "`r" })
-    $r = Invoke-CoreInstall 'keepinst' $con @() '' '433'
+    # Opus re-review S-A: "kept" means after an uninstall that kept the database - no SD Core uninstall entry, SDSYS's credential
+    # there.  Otherwise this is an upgrade, which says the same words, and nothing about 433's keep is measured.
+    $pre = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'SD Core*' -and $_.DisplayName -notlike '*Solo*' }).Count
+    $preCred = Test-SdsysCred 'keepinst (before)'
+    Write-Wit ('  keepinst before: SD Core uninstall entries ' + $pre + '; SDSYS credential kept ' + $preCred)
+    $r = $null
+    if ($pre -ne 0 -or -not $preCred) { Add-WitResult '433' 'keepinst: an uninstall that kept the database before it' 'NOT-MEASURED' ('SD Core uninstall entries ' + $pre + ', SDSYS credential ' + $preCred + ': not a kept reinstall') }
+    else { $r = Invoke-CoreInstall 'keepinst' $con @() '' '433' }
     if ($null -ne $r) {
         $sdStep = Get-ConStep $r.Console 'SD Core password for SDSYS'
         Write-WitRaw 'keepinst: the SDSYS SD Core step as cut from the console' $sdStep
@@ -332,7 +340,7 @@ if ($sections -contains 'enterinst') {
         $sdStep = Get-ConStep $r.Console 'SD Core password for SDSYS'
         Write-WitRaw 'enterinst: the SDSYS SD Core step as cut from the console' $sdStep
         Set-WitCompare '433' 'enterinst: every console answer was typed and Setup ended' $true $r.Ok $true '' ($r.Why)
-        Set-WitVerdict '433' 'enterinst: the window offers the first sign-in instead' $sdStep '(?-i)Press Enter to set it at SDSYS''s first sign-in instead'
+        Set-WitVerdict '433' 'enterinst: the window offers the first sign-in instead' $sdStep '(?-i)Press\s+Enter\s+to\s+set\s+it\s+at\s+SDSYS''s\s+first\s+sign-in\s+instead'
         Set-WitVerdict '433' 'enterinst: Enter left it to the first sign-in' $sdStep '(?-i)SDSYS PASSWORD: NOT SET \(asked at first sign-in\)' @('(?-i)SDSYS PASSWORD: (SET|FAILED|KEPT)')
         Set-WitCompare '433' 'enterinst: SDSYS has no SD Core credential' $false (Test-SdsysCred 'enterinst')
     }

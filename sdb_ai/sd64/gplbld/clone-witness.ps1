@@ -942,7 +942,11 @@ switch ($Action) {
             }
             $core = $coreDir
             $changed = @(& git -C $core diff-tree -r --name-only $oldCore $coreNow)
-            $shipText = (Get-Content -Raw (Join-Path $PSScriptRoot 'stage.py')) + (Get-Content -Raw (Join-Path $PSScriptRoot 'sd.iss'))
+            # 5 Dec 26 (Opus re-review B-D): whole-line comments do not ship a file - stage.py's comment naming verify-apiadmin.ps1
+            # refused a verifier-only patch.  A name in a trailing comment still refuses (the safe side).
+            $shipText = ((@(Get-Content (Join-Path $PSScriptRoot 'stage.py')) | Where-Object { $_ -notmatch '^\s*#' }) -join "`n") + "`n" +
+                        ((@(Get-Content (Join-Path $PSScriptRoot 'sd.iss')) | Where-Object { $_ -notmatch '^\s*;' }) -join "`n")
+            Say ('shipped-name test: stage.py and sd.iss, whole-line comments left out, ' + $shipText.Length + ' characters')
             $send = @()
             foreach ($f in $changed) {
                 if ($hostOnly -contains $f) { Say ('differs, host only: ' + $f); continue }

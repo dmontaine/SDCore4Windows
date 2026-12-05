@@ -86,6 +86,10 @@ namespace SdCon {
             } finally { CloseHandle(h); }
         }
         public static int Type(string text) {
+            // Opus re-review N-b: every character is checked before the first is typed, so a refusal never leaves half an answer typed
+            foreach (char k in text) {
+                if (k != '\r' && k != '\n' && VkKeyScanW(k) == -1) throw new Exception("no key on this keyboard layout for character code " + (int)k + "; nothing typed");
+            }
             IntPtr h = Open("CONIN$");
             try {
                 int n = 0;
