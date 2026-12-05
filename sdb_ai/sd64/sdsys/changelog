@@ -2,6 +2,22 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+5 Dec 26   OS.EXECUTE AND SH WORK IN A SESSION THAT LOGGED IN OVER THE API.
+
+             What        - A program run over the SD Core API, in an account allowed OS.EXECUTE or the shell, can run
+                           operating system commands, PowerShell included.  They run as the account's own Windows user.
+                           Until now they could not start at all: the program they started was ended by Windows before
+                           it could do anything.
+             Does NOT    - Allow OS.EXECUTE or SH to an account that is not allowed them; the account's switches decide,
+                           as they do over ssh and at the console.
+
+5 Dec 26   whoami AND SIMILAR PROGRAMS WORK UNDER run.in.
+
+             What        - A program run with run.in <account> run (or debug) can run whoami.exe and other programs that
+                           read the Windows account they run as.  They failed before with "The data area passed to a
+                           system call is too small".  The program now holds one Windows privilege, "Bypass traverse
+                           checking", which every Windows sign-in holds; SD still removes every other one.
+
 4 Dec 26   SETUP SAYS WHAT TO DO WHEN A REMOVED ssh SERVER LEFT ITS SETTINGS BEHIND.
 
              What        - On a computer whose OpenSSH server was removed but whose C:\ProgramData\ssh folder is still
