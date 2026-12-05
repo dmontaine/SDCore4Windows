@@ -28,6 +28,8 @@
 #   T4  a's own Windows user signs on over ssh: runs the program SDSYS made, overwrites its source, recompiles, runs it again.
 #   T9  (3 Dec 26, RELEASE_1.1 424, spec B6) SDSYS: OS-ON for a and g, then RUN.IN a RUN BP ZT9 and RUN.IN g RUN BP ZT9, ZT9 printing
 #       OS.EXECUTE whoami: a's own Windows user in a, sdrunin in g (P3), never SDSYS.
+#   T11 (5 Dec 26, RELEASE_1.1 465) SDSYS gives a ssh and the API (BOTH) and sets its SD password; an API session as a (the shipped
+#       sdclilib.dll, in a child PowerShell) runs RUN BP ZT9: the session starts, ZTID is a's own Windows user, ZTERR 0.
 #   T10 SDSYS LOGTO a, RUN BP ZT9: OS.EXECUTE refused (10054; P1, no shell after an administrator's LOGTO); ZT1, no shell, runs.
 #   T8  (3 Dec 26, RELEASE_1.1 429) SDSYS turns SH on for g: MODIFY.ACCOUNT g SH-ON answers 10102 "has SH yes", not the old 10105
 #       ("a group account ... has no shell to permit").
@@ -121,7 +123,7 @@ $computer = $env:COMPUTERNAME
 $sysBp = Join-Path $env:ProgramData 'SD\sdsys\bp'
 $sysObj = Join-Path $env:ProgramData 'SD\sdsys\bp.out'
 $ptrA = 'ZAWP' + $Prefix.ToUpper() + 'A'; $ptrG = 'ZAWP' + $Prefix.ToUpper() + 'G'
-Write-Host 'verify-accountwork (spec B6: T1, T7, T2, T3, T5, T4, T6)'
+Write-Host 'verify-accountwork (spec B6: T1, T7, T2, T3, T5, T4, T9, T11, T10, T8, T6)'
 Write-Host "  accounts : $A (user, voc-on bp-on dict-on)   $N (user, no gate)   $G (group, bp-on, member $N)"
 Write-Host "  computer : $computer"
 
@@ -292,10 +294,11 @@ crt "ZTWHOERR " : os.error()
     Note "T9 RUN.IN $A RUN: the child's token is $A's own Windows user ('ZTID $comp\$A')" 1 ([regex]::Matches($o9, '(?i)ZTID ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count
     Note "T9 RUN.IN $G RUN: the child's token is sdrunin, the group accounts' user ('ZTID $comp\sdrunin')" 1 ([regex]::Matches($o9, '(?i)ZTID ' + [regex]::Escape($comp + [char]92 + 'sdrunin') + '\b')).Count
     Note 'T9 nothing ran as SDSYS (no "ZTID ...\sdsys", no "ZTOS ...\sdsys")' 0 ([regex]::Matches($o9, '(?i)ZT(ID|OS) [^\s]*\\sdsys\b')).Count
-    # 4 Dec 26 (Fable, after c2010729): whoami.exe's failure under RUN.IN is its own row, RELEASE_1.1 464; reported here until it is
-    # fixed, then decisive again (464's Owed says so).
-    Note "T9 whoami.exe under RUN.IN names $A ('ZTOS $comp\$A'; RELEASE_1.1 464)" 1 ([regex]::Matches($o9, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count $false
-    Note "T9 whoami.exe under RUN.IN names sdrunin ('ZTOS $comp\sdrunin'; RELEASE_1.1 464)" 1 ([regex]::Matches($o9, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + 'sdrunin') + '\b')).Count $false
+    # 4 Dec 26 (Fable, after c2010729): whoami.exe's failure under RUN.IN is its own row, RELEASE_1.1 464.  5 Dec 26: 464 built (the
+    # child keeps SeChangeNotifyPrivilege), so these are decisive again, with ZTWHOERR 0 for both.
+    Note "T9 whoami.exe under RUN.IN names $A ('ZTOS $comp\$A'; RELEASE_1.1 464)" 1 ([regex]::Matches($o9, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count
+    Note "T9 whoami.exe under RUN.IN names sdrunin ('ZTOS $comp\sdrunin'; RELEASE_1.1 464)" 1 ([regex]::Matches($o9, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + 'sdrunin') + '\b')).Count
+    Note 'T9 whoami.exe exited 0 under RUN.IN in both ("ZTWHOERR 0")' 2 ([regex]::Matches($o9, '(?m)ZTWHOERR 0\s*$')).Count
     Note 'T9 no OS.EXECUTE refusal (10054) under RUN.IN' 0 (Count-Of $o9 'is not permitted to use OS.EXECUTE')
 
     # 4 Dec 26 - RELEASE_1.1 424: the child now starts with an EMPTY desktop name (sdsvc/sdrunin.c), so Windows gives it the window
@@ -393,6 +396,86 @@ crt "ZTDERR " : os.error()
     Show 'COPY, RUN.IN BASIC, RUN.IN RUN ZTD (T9D)' $o9d
     Note 'T9D ZTD copied into both accounts and compiled there by RUN.IN' 4 ((Count-Of $o9d '1 record(s) copied.') + (Count-Of $o9d 'Compiled 1 program(s) with no errors'))
     Note 'T9D the probe ran in both (two "ZTDL D1 " lines)' 2 ([regex]::Matches($o9d, 'ZTDL D1 ')).Count $false
+
+    # 5 Dec 26 - RELEASE_1.1 465: an API session's child (win32session.c, the user's S4U token) was started on winsta0\default and
+    # anything loading user32 died there (0xC0000142), so OS.EXECUTE's PowerShell exited 127.  It now gets "" (its own logon's
+    # station), witness-gated because this token has no logon SID.  $A gets the API route and its SD password is set again, then a
+    # REAL API session - the shipped client library, sdclilib.dll, loaded in a child PowerShell with a 120 s limit - runs RUN BP ZT9
+    # (compiled in $A by T9, OS-ON since T9).  Decisive: the session starts (PROBE.CONNECT=YES), ZTID is $A's own Windows user and
+    # ZTERR is 0.  Before the fix it would print ZTERR 127 and no user.  whoami.exe there (ZTOS) is reported.
+    Step 'T11' "API: MODIFY.ACCOUNT $A BOTH, then an API session as $A runs RUN BP ZT9 - the session starts, OS.EXECUTE runs as $A"
+    $o11 = Invoke-SDSys @("MODIFY.ACCOUNT $A BOTH", ("MODIFY.PASSWORD " + $A.ToUpper()), $pwA, $pwA)
+    Show "MODIFY.ACCOUNT $A BOTH; MODIFY.PASSWORD (T11)" (($o11 -split "`n" | ForEach-Object { if ($_ -ceq $pwA) { '<password>' } else { $_ } }) -join "`n")
+    Note "T11 $A's routes are ssh and the API (10078)" 1 ([regex]::Matches($o11, '(?i)SD routes for ' + [regex]::Escape($A) + ': ssh and the API\.')).Count
+    Note "T11 no route failure (10081)" 0 (Count-Of $o11 'Unable to change remote access')
+    Note "T11 $A's SD password set ('Password accepted.', no 'Unable to set password')" $true (($o11 -match 'Password accepted\.') -and ($o11 -notmatch 'Unable to set password'))
+    $sdConf11 = Join-Path $env:ProgramData 'SD\sd.conf'
+    $portLine = @(); if (Test-Path -LiteralPath $sdConf11) { $portLine = @(Get-Content -LiteralPath $sdConf11 | Where-Object { $_ -match '^\s*APIPORT\s*=\s*\d+\s*$' }) }
+    $cliDll = Join-Path $env:ProgramFiles 'SD\usr\bin\sdclilib.dll'
+    Write-Host "   sd.conf      : $sdConf11   APIPORT line(s): $(if ($portLine.Count) { $portLine -join ' / ' } else { '(none)' })"
+    Write-Host "   client       : $cliDll   present: $(Test-Path -LiteralPath $cliDll)"
+    Note 'T11 sd.conf has one active APIPORT line' 1 $portLine.Count
+    Note 'T11 the shipped client library is installed' $true (Test-Path -LiteralPath $cliDll)
+    $out11 = ''
+    if ($portLine.Count -eq 1 -and (Test-Path -LiteralPath $cliDll)) {
+        $apiPort = [int](($portLine[0] -split '=')[1].Trim())
+        # The child: the library's own calls (bindings/sdclient.cs's signatures), nothing hand-built.  The password goes by environment, not argv.
+        $child = @'
+$ErrorActionPreference = 'Stop'
+$dll = $env:ZAW_DLL
+Add-Type -TypeDefinition (@"
+using System; using System.Runtime.InteropServices;
+public static class ZawApi {
+  [DllImport(@"$dll", CallingConvention = CallingConvention.Cdecl)] public static extern int SDConnect(byte[] h, int p, byte[] u, byte[] pw, byte[] a);
+  [DllImport(@"$dll", CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr SDExecute(byte[] c, out int err);
+  [DllImport(@"$dll", CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr SDError();
+  [DllImport(@"$dll", CallingConvention = CallingConvention.Cdecl)] public static extern void SDFree(IntPtr p);
+  [DllImport(@"$dll", CallingConvention = CallingConvention.Cdecl)] public static extern void SDDisconnect();
+}
+"@)
+function Z([string]$s) { return [Text.Encoding]::GetEncoding(28591).GetBytes($s + [char]0) }
+function S([IntPtr]$p) { if ($p -eq [IntPtr]::Zero) { return '' } return [Runtime.InteropServices.Marshal]::PtrToStringAnsi($p) }
+Write-Host ("API.CALL SDConnect 127.0.0.1 " + $env:ZAW_PORT + " user " + $env:ZAW_USER + " password <" + $env:ZAW_PW.Length + " chars> account " + $env:ZAW_ACCOUNT)
+if ([ZawApi]::SDConnect((Z '127.0.0.1'), [int]$env:ZAW_PORT, (Z $env:ZAW_USER), (Z $env:ZAW_PW), (Z $env:ZAW_ACCOUNT)) -eq 0) {
+    Write-Host ('PROBE.CONNECT=NO ' + (S ([ZawApi]::SDError()))); exit 1
+}
+Write-Host 'PROBE.CONNECT=YES'
+Write-Host ('API.CALL SDExecute ' + $env:ZAW_CMD)
+$err = 0
+$v = [ZawApi]::SDExecute((Z $env:ZAW_CMD), [ref]$err)
+if ($v -eq [IntPtr]::Zero) { Write-Host ('PROBE.EXECUTE=NO err ' + $err + ' ' + (S ([ZawApi]::SDError()))); [ZawApi]::SDDisconnect(); exit 4 }
+Write-Host ('PROBE.EXECUTE=YES err ' + $err)
+Write-Host '---- begin session output ----'
+Write-Host ((S $v) -replace [char]0xFE, "`n")
+Write-Host '---- end session output ----'
+[ZawApi]::SDFree($v)
+[ZawApi]::SDDisconnect()
+exit 0
+'@
+        $childPs = Join-Path $env:TEMP ('zaw-api-' + $Prefix + '.ps1')
+        $childOut = Join-Path $env:TEMP ('zaw-api-' + $Prefix + '.out')
+        [IO.File]::WriteAllText($childPs, $child)
+        $env:ZAW_DLL = $cliDll; $env:ZAW_PORT = "$apiPort"; $env:ZAW_USER = $A; $env:ZAW_PW = $pwA; $env:ZAW_ACCOUNT = $A.ToUpper(); $env:ZAW_CMD = 'RUN BP ZT9'
+        try {
+            Write-Host "   child        : powershell -NoProfile -ExecutionPolicy Bypass -File $childPs  (limit 120 s)"
+            $pp = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $childPs) `
+                  -RedirectStandardOutput $childOut -NoNewWindow -PassThru
+            $null = $pp.Handle   # without it ExitCode reads back empty after WaitForExit
+            if (-not $pp.WaitForExit(120000)) { try { $pp.Kill() } catch { }; Write-Host '   the API child did not finish in 120 s and was ended' }
+            if (Test-Path -LiteralPath $childOut) { $out11 = [IO.File]::ReadAllText($childOut) }
+            Write-Host "   child exit   : $($pp.ExitCode)"
+        } finally {
+            foreach ($v in @('ZAW_DLL', 'ZAW_PORT', 'ZAW_USER', 'ZAW_PW', 'ZAW_ACCOUNT', 'ZAW_CMD')) { Remove-Item -LiteralPath ('Env:' + $v) -ErrorAction SilentlyContinue }
+            foreach ($f in @($childPs, $childOut)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    Show "API session as $A, RUN BP ZT9 (T11)" (Strip $out11)
+    Note "T11 the API session as $A started (PROBE.CONNECT=YES)" 1 ([regex]::Matches($out11, '(?m)^PROBE\.CONNECT=YES')).Count
+    Note 'T11 the command ran (PROBE.EXECUTE=YES)' 1 ([regex]::Matches($out11, '(?m)^PROBE\.EXECUTE=YES')).Count
+    Note "T11 OS.EXECUTE in the API session runs as $A ('ZTID $comp\$A')" 1 ([regex]::Matches($out11, '(?i)ZTID ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count
+    Note 'T11 PowerShell started there ("ZTERR 0 lines 1"; was 127)' 1 (Count-Of $out11 'ZTERR 0 lines 1')
+    Note 'T11 no OS.EXECUTE refusal (10054) in the API session' 0 (Count-Of $out11 'is not permitted to use OS.EXECUTE')
+    Note "T11 whoami.exe in the API session names $A ('ZTOS $comp\$A')" 1 ([regex]::Matches($out11, '(?i)ZTOS ' + [regex]::Escape($comp + [char]92 + $A) + '\b')).Count $false
 
     Step 'T10' "SDSYS LOGTO $A, RUN BP ZT9: OS.EXECUTE refused (P1); RUN BP ZT1 (no shell) runs"
     $o10 = Invoke-SDInternal @("LOGTO $A", 'RUN BP ZT9', 'RUN BP ZT1', 'LOGTO SDSYS')
