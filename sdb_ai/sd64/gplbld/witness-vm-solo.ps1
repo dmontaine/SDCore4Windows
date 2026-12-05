@@ -25,6 +25,9 @@
 #
 # START-HISTORY:
 # 04 Dec 26  New (RELEASE_1.1 462, "Then Solo"), for clone round H.  Not run.
+# 04 Dec 26  Round H's two instrument faults: Wait-Uninstall waits for the kept state itself (the process names never matched
+#            Inno's .tmp copy, so Keep was judged before it ran); the host keys are printed whole (the first 24 characters of
+#            every ed25519 key are the same).
 # END-HISTORY
 
 param([string[]]$Only = @(), [switch]$List)
@@ -89,10 +92,19 @@ function Wait-Uninstall {
     $deadline = (Get-Date).AddSeconds(180)
     $present = { try { [bool](Test-Path -LiteralPath $unins -ErrorAction Stop) } catch { $true } }
     while ((& $present) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    # Round H (4 Dec 26): the process wait below saw nothing while the uninstaller's copy was still doing the Keep - the check ran
+    # with sdsys\gcat still there and no stamp, and Setup 30 s later found the kept data (KeptWasFound).  Why the names missed the
+    # copy is not measured (likely its .tmp image name); the names are widened and printed, and the wait is on the OUTCOME the checks read:
+    # the stamp written last by KeepDataOnly and the catalogue gone (sd-solo.iss KeptWasFound's own test), up to 120 s.
+    $procs = { @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like '_unins*' -or $_.ProcessName -like 'unins*' -or $_.ProcessName -like '_iu*' }) }
     $deadline = (Get-Date).AddSeconds(60)
-    while ((Get-Process -Name '_unins', 'unins*' -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    while ((& $procs).Count -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    $kept = { (Test-Path -LiteralPath (Join-Path $root '.sdcore-kept')) -and -not (Test-Path -LiteralPath (Join-Path $root 'sdsys\gcat')) }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while (-not (& $kept) -and $sw.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 500 }
     $gone = -not (& $present)
-    Write-Wit ('  uninstaller: unins000.exe gone ' + $gone + '; uninstaller processes left ' + @(Get-Process -Name '_unins', 'unins*' -ErrorAction SilentlyContinue).Count)
+    Write-Wit ('  uninstaller: unins000.exe gone ' + $gone + '; uninstaller processes left ' + (& $procs).Count + ' (' + (((& $procs) | ForEach-Object { $_.ProcessName }) -join ', ') + ')' +
+               '; waited ' + [int]$sw.Elapsed.TotalSeconds + ' s more for the kept state (stamp there, catalogue gone): ' + $(if (& $kept) { 'reached' } else { 'NOT reached in 120 s' }))
     Write-Wit ('  after the uninstall: sd-solo.exe there ' + (Test-Path -LiteralPath $exe) + '; .sdcore-kept there ' + (Test-Path -LiteralPath (Join-Path $root '.sdcore-kept')) +
                '; sdsys\gcat there ' + (Test-Path -LiteralPath (Join-Path $root 'sdsys\gcat')))
     return $gone
@@ -226,14 +238,17 @@ if ($sections -contains 'newkey') {
         return (($o[0] -split '\s+')[2])
     }
     function Get-FileKey { if (Test-Path -LiteralPath $keyPub) { return ((Get-Content -LiteralPath $keyPub -TotalCount 1) -split '\s+')[1] } return '' }
+    # Round H: the first 24 characters of every ed25519 public key are the same, so the evidence printed nothing that told two
+    # keys apart.  A public key is not a secret: printed whole.
+    function Show-Key([string]$K, [string]$None) { if ($K) { return $K } return $None }
     $k1 = Get-FileKey; $s1 = Get-Served
-    Write-Wit ('  before: key file ' + $keyPub + ' ' + $(if ($k1) { $k1.Substring(0, 24) + '...' } else { 'ABSENT' }) + '; served on 4251 ' + $(if ($s1) { $s1.Substring(0, 24) + '...' } else { 'nothing' }))
+    Write-Wit ('  before: key file ' + $keyPub + ' ' + (Show-Key $k1 'ABSENT') + '; served on 4251 ' + (Show-Key $s1 'nothing'))
     $pre = ($k1 -ne '') -and ($s1 -eq $k1)
     Add-WitResult '432' 'newkey precondition: a host key, and sshd on 4251 serves it' $(if ($pre) { 'PASS' } else { 'FAIL' }) 'the before line above'
     if ($pre) {
         $gone = Wait-Uninstall
         $k2 = Get-FileKey
-        Write-Wit ('  after Keep: key file ' + $(if ($k2) { $k2.Substring(0, 24) + '...' } else { 'ABSENT' }))
+        Write-Wit ('  after Keep: key file ' + (Show-Key $k2 'ABSENT') + '; the same as before: ' + ($k2 -eq $k1))
         Add-WitResult '432' 'newkey: the Keep uninstall finished and kept the host key' $(if ($gone -and $k2 -eq $k1 -and (Test-Path -LiteralPath (Join-Path $root '.sdcore-kept'))) { 'PASS' } else { 'FAIL' }) 'the lines above'
         $adminPw = New-SoloPassword; $acctPw = New-SoloPassword
         while ($acctPw -eq $adminPw) { $acctPw = New-SoloPassword }
@@ -245,9 +260,9 @@ if ($sections -contains 'newkey') {
         Set-WitVerdict '432' 'newkey: the kept data was moved aside (either answer does; -NewHostKey above is what says "start clean")' $r.Log 'SD Core Solo: saved data moved to ' $setupBad
         $k3 = ''; $s3 = ''
         for ($i = 0; $i -lt 20 -and $s3 -eq ''; $i++) { $k3 = Get-FileKey; $s3 = Get-Served; if ($s3 -eq '') { Start-Sleep -Seconds 3 } }
-        Write-Wit ('  after start clean: key file ' + $(if ($k3) { $k3.Substring(0, 24) + '...' } else { 'ABSENT' }) + '; served on 4251 ' + $(if ($s3) { $s3.Substring(0, 24) + '...' } else { 'nothing' }))
-        Add-WitResult '432' 'newkey: the key file is new' $(if ($k3 -ne '' -and $k3 -ne $k1) { 'PASS' } else { 'FAIL' }) ('before ' + $k1.Substring(0, 24) + '..., after ' + $(if ($k3) { $k3.Substring(0, 24) + '...' } else { 'ABSENT' }))
-        Add-WitResult '432' 'newkey: sshd on 4251 serves the new key (ssh-keyscan)' $(if ($s3 -ne '' -and $s3 -eq $k3 -and $s3 -ne $k1) { 'PASS' } else { 'FAIL' }) ('served ' + $(if ($s3) { $s3.Substring(0, 24) + '...' } else { 'nothing' }))
+        Write-Wit ('  after start clean: key file ' + (Show-Key $k3 'ABSENT') + '; served on 4251 ' + (Show-Key $s3 'nothing'))
+        Add-WitResult '432' 'newkey: the key file is new' $(if ($k3 -ne '' -and $k3 -ne $k1) { 'PASS' } else { 'FAIL' }) ('before ' + $k1 + ', after ' + (Show-Key $k3 'ABSENT'))
+        Add-WitResult '432' 'newkey: sshd on 4251 serves the new key (ssh-keyscan)' $(if ($s3 -ne '' -and $s3 -eq $k3 -and $s3 -ne $k1) { 'PASS' } else { 'FAIL' }) ('served ' + (Show-Key $s3 'nothing'))
     }
     Write-Wit 'NEWKEY DONE'
 }
