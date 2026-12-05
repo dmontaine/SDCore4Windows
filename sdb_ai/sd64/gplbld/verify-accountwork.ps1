@@ -522,6 +522,10 @@ exit 0
     Step 'T12' "SDSYS: $Z (a USER account whose Windows user is in Administrators), OS-ON, RUN.IN $Z RUN BP ZT12 - the child's token is $Z's, Administrators deny-only, Medium"
     $ctl12 = @(whoami /groups /fo csv /nh | Where-Object { $_ -match 'S-1-5-32-544|Mandatory Label' })
     Show 'this caller''s own token (the parser''s control)' ($ctl12 -join "`n")
+    # 5 Dec 26 (owner, in chat: "go ahead and set"): the round sets LocalAccountTokenFilterPolicy=1 on the clone, so the Network
+    # S4U logon is NOT filtered and a deny-only, Medium child is runin_unelevate's work alone.  Printed, so the reader knows which.
+    $latfp = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name LocalAccountTokenFilterPolicy -ErrorAction SilentlyContinue).LocalAccountTokenFilterPolicy
+    Show 'LocalAccountTokenFilterPolicy on this machine' $(if ($null -eq $latfp) { 'not set (the network logon is filtered too: T12 shows the outcome, not which of the two made it)' } elseif ($latfp -eq 1) { '1 (the network logon is a full token: deny-only and Medium below are sdrunin''s runin_unelevate)' } else { [string]$latfp })
     Note 'T12 control: the parser finds this elevated caller''s Administrators row Enabled and its label High' $true `
          ((@($ctl12 | Where-Object { $_ -match 'S-1-5-32-544' -and $_ -match 'Enabled group' }).Count -eq 1) -and (@($ctl12 | Where-Object { $_ -match 'High Mandatory Level' }).Count -eq 1))
     $pwZ = New-SdTestPassword
