@@ -887,7 +887,8 @@ finally {
         }
 
         try {
-            $out = Invoke-SDSys @("DELETE.ACCOUNT $Prefix", 'Y', 'Y')
+            # 5 Dec 26: one Y - delacc asks one question; a second reached TCL as "Y is not in your VOC".
+            $out = Invoke-SDSys @("DELETE.ACCOUNT $Prefix", 'Y')
             Write-Host $out
         } catch { Write-Host "   DELETE.ACCOUNT threw: $_" }
 

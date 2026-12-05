@@ -548,7 +548,8 @@ finally {
             ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } } }
     foreach ($x in @($G, $A, $N)) {
         if ($made -notcontains $x -and $null -eq (Get-Register $x)) { continue }
-        try { Show "DELETE.ACCOUNT $x" (Invoke-SDSys @("DELETE.ACCOUNT $x", 'Y', 'Y')) } catch { Write-Host "   DELETE.ACCOUNT $x threw: $_" }
+        # 5 Dec 26: one Y - delacc asks one question (delacc input yn); a second Y reached TCL as "Y is not in your VOC".
+        try { Show "DELETE.ACCOUNT $x" (Invoke-SDSys @("DELETE.ACCOUNT $x", 'Y')) } catch { Write-Host "   DELETE.ACCOUNT $x threw: $_" }
         $stillReg = ($null -ne (Get-Register $x))
         $stillWin = [bool](Get-LocalUser -Name $x -ErrorAction SilentlyContinue)
         Write-Host ("   {0}: register {1}   windows user {2}" -f $x, $(if ($stillReg) { 'STILL THERE' } else { 'gone' }), $(if ($stillWin) { 'STILL THERE' } else { 'gone' }))

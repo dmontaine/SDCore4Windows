@@ -475,7 +475,8 @@ finally {
                 Write-Host "   took $Prefix out of sdapi"
             }
         } catch { Write-Host "   could not remove from sdapi: $($_.Exception.Message)" }
-        try { $null = Invoke-SD @("DELETE.ACCOUNT $Prefix", 'Y', 'Y') } catch { }
+        # 5 Dec 26: one Y - delacc asks one question; a second reached TCL as "Y is not in your VOC".
+        try { $null = Invoke-SD @("DELETE.ACCOUNT $Prefix", 'Y') } catch { }
         if (Get-LocalUser -Name $Prefix -ErrorAction SilentlyContinue) {
             try { Remove-LocalUser -Name $Prefix -ErrorAction Stop } catch { }
         }

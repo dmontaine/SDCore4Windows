@@ -333,7 +333,8 @@ finally {
     if ($made) {
         Write-Host ''
         Write-Host "== removing the throwaway account $Prefix"
-        try { Show 'DELETE.ACCOUNT' (Invoke-SDSys @("DELETE.ACCOUNT $Prefix", 'Y', 'Y')) } catch { Write-Host "   DELETE.ACCOUNT threw: $_" }
+        # 5 Dec 26: one Y - delacc asks one question; a second reached TCL as "Y is not in your VOC".
+        try { Show 'DELETE.ACCOUNT' (Invoke-SDSys @("DELETE.ACCOUNT $Prefix", 'Y')) } catch { Write-Host "   DELETE.ACCOUNT threw: $_" }
         $stillReg = Test-Path -LiteralPath (Join-Path $env:ProgramData ('SD\sdsys\accounts\' + $Prefix.ToUpper()))
         $stillWin = [bool](Get-LocalUser -Name $Prefix -ErrorAction SilentlyContinue)
         Write-Host ("   register: {0}   windows user: {1}" -f $(if ($stillReg) { 'STILL THERE' } else { 'gone' }), $(if ($stillWin) { 'STILL THERE' } else { 'gone' }))
