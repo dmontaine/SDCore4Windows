@@ -10,6 +10,7 @@
 #
 # START-HISTORY:
 # 05 Dec 26  New, with witness-vm-uilib.ps1 (finish-install.ps1's prompts on a clone; RELEASE_1.1 433).
+# 05 Dec 26  Opus re-review N-b: every character is checked before the first is typed.
 # END-HISTORY
 
 param([int]$TargetPid = 0, [ValidateSet('read', 'type')][string]$Mode = 'read')

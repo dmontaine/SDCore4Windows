@@ -32,7 +32,9 @@
 # 05 Dec 26  New (the owner's "both", 5 Dec 2026), for the screen rows.  Exercised locally against a scratch Inno installer only.
 # 05 Dec 26  Opus pre-run review (NO-GO) fixed: check-install's question and pauses answered (B1); enterinst types tester's password
 #            (B2); an uninstall must be seen to happen before 434 counts (B3); a TLS handshake makes the identity first (S1); verdicts
-#            read their own console step (S2); message boxes nested in the wizard (S3); field 5 of $cred (S6).  Not re-reviewed.
+#            read their own console step (S2); message boxes nested in the wizard (S3); field 5 of $cred (S6).
+# 05 Dec 26  Opus re-review (NO-GO) fixed: a step ends at the cleared-buffer marker (B-A); the wrapped enterinst anchor (B-B); keepinst
+#            and (delta review) enterinst NOT-MEASURED without their uninstall before them; key prompts end \s*$.  Delta review: GO.
 # END-HISTORY
 
 param([string[]]$Only = @(), [switch]$List)
@@ -334,7 +336,14 @@ if ($sections -contains 'enterinst') {
         @{ Name = 'sdsys-sd'; Prompt = '(?-i)(^|\n)New password: *$'; Send = "`r" },
         @{ Name = 'account'; Prompt = '(?-i) SD password: *$'; Send = ($pt + "`r") },
         @{ Name = 'account-repeat'; Prompt = '(?-i)Enter password again: *$'; Send = ($pt + "`r") })
-    $r = Invoke-CoreInstall 'enterinst' $con @($pt) '' '433'
+    # Opus delta review N5: "no database" means after an uninstall that deleted it - no SD Core uninstall entry, no SDSYS credential.
+    # Otherwise this is an upgrade over a kept one, and its FAIL would be charged to 433.
+    $pre = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'SD Core*' -and $_.DisplayName -notlike '*Solo*' }).Count
+    $preCred = Test-SdsysCred 'enterinst (before)'
+    Write-Wit ('  enterinst before: SD Core uninstall entries ' + $pre + '; SDSYS credential there ' + $preCred)
+    $r = $null
+    if ($pre -ne 0 -or $preCred) { Add-WitResult '433' 'enterinst: an uninstall that deleted the database before it' 'NOT-MEASURED' ('SD Core uninstall entries ' + $pre + ', SDSYS credential ' + $preCred + ': not an install with no database') }
+    else { $r = Invoke-CoreInstall 'enterinst' $con @($pt) '' '433' }
     $pt = $null
     if ($null -ne $r) {
         $sdStep = Get-ConStep $r.Console 'SD Core password for SDSYS'

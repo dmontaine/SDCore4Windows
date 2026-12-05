@@ -23,6 +23,8 @@
 # 05 Dec 26  New, for the owner's "both" (screen driving and the debugger driver).  Not run on a clone.
 # 05 Dec 26  Opus pre-run review: Optional console entries (check-install's "Press any key to continue."); the console's text kept
 #            on a stuck or timed-out run; only a console started by this run is answered.
+# 05 Dec 26  Opus re-review: every buffer a Clear-Host replaced is kept (B-A); an answer that cannot be typed stops the run (N-b).
+#            Delta review: the start time is taken before the start, console hosts are never the target, failed reads are said.
 # END-HISTORY
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
@@ -208,11 +210,14 @@ function Invoke-UiRun {
     $res = @{ Ok = $false; Why = ''; Screens = (New-Object System.Collections.Generic.List[object]); Console = ''; ExitCode = $null }
     $mask = { param($s) foreach ($x in $Secrets) { if ($x -ne '') { $s = $s.Replace($x, '<secret>') } }; $s }
     Write-Wit ('  > start ' + $Start.File + ' ' + (& $mask $Start.Args))
+    # Opus delta review S1: "started by this run" is measured from BEFORE the start - a console the program makes at once was
+    # created before a later $t0 and never found
+    $tStart = (Get-Date).AddSeconds(-1)
     if ([string]::IsNullOrWhiteSpace($Start.Args)) { $p = Start-Process -FilePath $Start.File -PassThru }
     else { $p = Start-Process -FilePath $Start.File -ArgumentList $Start.Args -PassThru }
     if ($null -eq $p) { $res.Why = 'the program did not start'; return $res }
     $null = $p.Handle   # held, so ExitCode can be read after the process has gone
-    $t0 = Get-Date; $lastAct = Get-Date; $lastSig = ''; $fired = @{}; $conNext = 0; $conPid = 0; $conText = ''; $conAt = $null; $conSeen = ''
+    $t0 = Get-Date; $lastAct = Get-Date; $lastSig = ''; $fired = @{}; $conNext = 0; $conPid = 0; $conText = ''; $conAt = $null; $conSeen = ''; $conFail = ''
     # Opus re-review B-A: a read gives the buffer from its top to the cursor, so a Clear-Host (check-install's sign-out notice) throws
     # away every step before it.  A buffer that a SHORTER read replaces is kept, and Console returns every kept buffer, then the last.
     $conHist = New-Object System.Collections.Generic.List[string]
@@ -231,12 +236,16 @@ function Invoke-UiRun {
         # the console window to answer
         if ($ConsoleMatch -ne '' -and $conPid -eq 0) {
             # only a console started by this run (Opus review S5: one left by an earlier section must not be answered)
-            $c = @($procs | Where-Object { [string]$_.CommandLine -match $ConsoleMatch -and $_.CreationDate -gt $t0 } | Select-Object -First 1)
+            # the console HOST (conhost, OpenConsole) is never the target: it is a GUI program and an attach to it fails
+            $c = @($procs | Where-Object { [string]$_.CommandLine -match $ConsoleMatch -and $_.CreationDate -gt $tStart -and $_.Name -notmatch '^(conhost|OpenConsole)\.exe$' } | Select-Object -First 1)
             if ($c.Count) { $conPid = [int]$c[0].ProcessId; Write-Wit ('  console found: pid ' + $conPid + ' ' + (& $mask ([string]$c[0].CommandLine))) }
         }
         if ($conPid -ne 0 -and $conNext -lt $Console.Count) {
             $r = Invoke-ConIo $conPid 'read'
+            # a failed read is said, the first time and whenever its reason changes (instrument rule: show what it did)
+            if (-not $r.Ok -and $r.Why -ne $conFail) { Write-Wit ('  console read FAILED: ' + $r.Why); $conFail = $r.Why }
             if ($r.Ok) {
+                $conFail = ''
                 $conText = (& $conTake $r.Text)
                 # a console still printing is progress, not a stuck run
                 if ($conText -ne $conSeen) { $conSeen = $conText; $lastAct = Get-Date }
