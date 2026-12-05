@@ -13,6 +13,8 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 05 Dec 26 Windows port - RELEASE_1.1 467: comment only - store_acl's base grant covers sdrunin, not a USER account's child,
+ *           which reaches its store through SeChangeNotifyPrivilege alone, pinned by test-runindebug-units.py.
  * 05 Dec 26 Windows port - RELEASE_1.1 464 (owner 4 Dec, "Yes, keep it"): the child keeps SeChangeNotifyPrivilege, every other
  *           privilege still removed (sdrunin_strip_privileges); whoami.exe exits 1 (error 122) on a token holding none.
  * 04 Dec 26 Windows port - RELEASE_1.1 424 (T9): the child's desktop name is "" (its own logon session's window station), not
@@ -432,8 +434,13 @@ static BOOL group_sid(const char* name, BYTE* sid);
    ($pdbg line 67).  With the traverse grant: ENOENT again, a record written and read back, listing the base still refused.
    Traverse is not list: the child reaches only a name it already knows, its own store's, and each store's DACL admits one
    logon.  An account that cannot be looked up (not made yet) gets nothing; no run can start without it anyway.
-   5 Dec 26 (RELEASE_1.1 464): the child now keeps SeChangeNotifyPrivilege, so it has bypass-traverse; the grant stays, so the
-   store does not depend on a privilege a later change could take away. */
+   5 Dec 26 (RELEASE_1.1 464): the child now keeps SeChangeNotifyPrivilege, so it has bypass-traverse; the grant stays, so a
+   GROUP account's store (its child is sdrunin) does not depend on a privilege a later change could take away.
+   5 Dec 26 (RELEASE_1.1 467): A USER ACCOUNT'S CHILD IS NOT COVERED BY THIS GRANT.  Since 43ec4fcc it is the account's own
+   Windows user (sdrunin_start, step 1), which has no entry here: it reaches its store through SeChangeNotifyPrivilege ALONE.
+   Not a grant per user (the base's DACL would grow with every account) and not one to sdusers (every SD user, not only
+   run.in's children): no permission is added.  The privilege is pinned instead - test-runindebug-units.py N6 reads it back
+   and its mutant "the service removes SeChangeNotifyPrivilege too" must be caught - so taking it away fails the free tier. */
 static PACL store_acl(PSID logon) {
   DWORD size = sizeof(ACL) + 5 * (sizeof(ACCESS_ALLOWED_ACE) + SECURITY_MAX_SID_SIZE);
   PACL acl = (PACL)LocalAlloc(LPTR, size);

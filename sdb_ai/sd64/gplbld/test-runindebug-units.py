@@ -934,7 +934,9 @@ MUTANTS = [
     ("sdsvc/sdrunin.c", "the service keeps every privilege",
      "    if ((tp->Privileges[i].Luid.LowPart == keep.LowPart) && (tp->Privileges[i].Luid.HighPart == keep.HighPart))\n      continue;",
      "    if (1)\n      continue;"),
-    ("sdsvc/sdrunin.c", "the service removes SeChangeNotifyPrivilege too (whoami.exe broken again)",
+    # 5 Dec 26 (RELEASE_1.1 467): this mutant is also the pin on a USER account's debug store, which its child reaches through
+    # that privilege alone (sdrunin.c's base grant names sdrunin only)
+    ("sdsvc/sdrunin.c", "the service removes SeChangeNotifyPrivilege too (whoami.exe broken again; a USER account's debug store unreachable)",
      "    if ((tp->Privileges[i].Luid.LowPart == keep.LowPart) && (tp->Privileges[i].Luid.HighPart == keep.HighPart))\n      continue;",
      "    if (0)\n      continue;"),
     ("sdsvc/sdrunin.c", "the service does not read back what is left", "  if ((tp->PrivilegeCount > 1) ||\n", "  if (0 &&\n"),
