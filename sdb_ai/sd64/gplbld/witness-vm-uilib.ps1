@@ -25,6 +25,7 @@
 #            on a stuck or timed-out run; only a console started by this run is answered.
 # 05 Dec 26  Opus re-review: every buffer a Clear-Host replaced is kept (B-A); an answer that cannot be typed stops the run (N-b).
 #            Delta review: the start time is taken before the start, console hosts are never the target, failed reads are said.
+# 05 Dec 26  Send-ConKeys, Read-ConScreen, Wait-ConScreen: a full-screen program at SD's own window (RELEASE_1.1 424, 456).
 # END-HISTORY
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
@@ -187,6 +188,38 @@ function Invoke-ConIo([int]$TargetPid, [string]$Mode, [string]$Text = '') {
     $o = [string]$outT.Result; $e = [string]$errT.Result
     if ($p.ExitCode -ne 0) { return @{ Ok = $false; Text = $o; Why = ('conio exit ' + $p.ExitCode + ': ' + $e.Trim()) } }
     return @{ Ok = $true; Text = $o; Why = '' }
+}
+
+# 5 Dec 26 (RELEASE_1.1 424, 456) - a FULL-SCREEN program in a console (SD's own window: the master files page, the IDE, the
+# debugger).  Keys are named ({F7}, {CTRL-Q}; witness-vm-conio.ps1 -Mode keys) and measured on an MSYS2 program in conhost: each
+# arrives as the VT sequence a keyboard gives (F7 ESC[18~, Ctrl-F7 ESC[18;5~, Ctrl-Q 0x11 once flow control is off, as in raw
+# mode).  The screen is the VISIBLE WINDOW, every row (-Mode screen), its first line "WINDOW <cols>x<rows> ...".
+# Each returns @{ Ok; Text; Why } and prints nothing; the caller logs (Write-WitRaw) what it sent and what it read.
+function Send-ConKeys([int]$TargetPid, [string]$Keys) {
+    if ($Keys -eq '') { return @{ Ok = $false; Text = ''; Why = 'no keys given (refused: nothing would be typed)' } }
+    return (Invoke-ConIo $TargetPid 'keys' $Keys)
+}
+function Read-ConScreen([int]$TargetPid) {
+    $r = Invoke-ConIo $TargetPid 'screen'
+    if ($r.Ok -and $r.Text -notmatch '^WINDOW \d+x\d+ ') { return @{ Ok = $false; Text = $r.Text; Why = 'the screen read has no WINDOW line' } }
+    return $r
+}
+# Reads the screen every $EverySec until $Match (a regex) is on it, or $TimeoutSec pass.  Ok only on a match; Text is the last
+# screen read either way (the evidence of what was there instead), Why says which.  $NotMatch, when given, ends the wait at once as
+# a failure (an error screen), so a run never waits out the timeout on a refusal it can already see.
+function Wait-ConScreen([int]$TargetPid, [string]$Match, [int]$TimeoutSec = 60, [string]$NotMatch = '', [double]$EverySec = 1) {
+    if ($Match -eq '') { return @{ Ok = $false; Text = ''; Why = 'no pattern to wait for (refused)' } }
+    $until = (Get-Date).AddSeconds($TimeoutSec)
+    $last = @{ Ok = $false; Text = ''; Why = 'not read' }
+    do {
+        $r = Read-ConScreen $TargetPid
+        if (-not $r.Ok) { return @{ Ok = $false; Text = $r.Text; Why = ('the screen could not be read: ' + $r.Why) } }
+        $last = $r
+        if ($NotMatch -ne '' -and $r.Text -match $NotMatch) { return @{ Ok = $false; Text = $r.Text; Why = ('the screen shows /' + $NotMatch + '/ instead') } }
+        if ($r.Text -match $Match) { return @{ Ok = $true; Text = $r.Text; Why = '' } }
+        Start-Sleep -Milliseconds ([int]($EverySec * 1000))
+    } while ((Get-Date) -lt $until)
+    return @{ Ok = $false; Text = $last.Text; Why = ('/' + $Match + '/ not on the screen after ' + $TimeoutSec + ' s') }
 }
 
 # ---------------------------------------------------------------------------------------------------- the driver
