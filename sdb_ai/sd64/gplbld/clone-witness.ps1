@@ -62,10 +62,13 @@
 # 05 Dec 26  The release's clients\Windows64 goes beside the installer on the clone too (round J: no client library installed, so
 #            verify-accountwork T11 could not open an API session), and the install is failed unless usr\bin\sdclilib.dll is there.
 # 05 Dec 26  SeedSolo: Solo's account password into the clone's fixtures.json for witness-vm-solo nets448 (RELEASE_1.1 448).
+# 05 Dec 26  InstallCore -Ui: setup at its screens, driven by witness-vm-ui.ps1 -Only coreinst (433, 440), the passwords in
+#            C:\sdw\ui-answers.txt; judged on that witness's exit.  Fetch: a file back through the guest agent in 1 MB parts,
+#            SHA-256 compared (the screenshots' zip; scp cannot reach a clone whose only ssh server listens on itself).
 # END-HISTORY
 
 param(
-    [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'PutTree', 'InstallCore', 'InstallSolo', 'SignInSdsys', 'SignInTester', 'RunStep', 'Remove', 'List',
+    [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'Fetch', 'PutTree', 'InstallCore', 'InstallSolo', 'SignInSdsys', 'SignInTester', 'RunStep', 'Remove', 'List',
                  'Start', 'Stop', 'Snapshot', 'Rollback', 'SeedRadmin', 'SeedSolo', 'RemotePipe')] [string] $Action = 'List',
     [string] $Budget = '',
     [switch] $Patch,
@@ -81,8 +84,10 @@ param(
     [string] $SoloAnswers = 'api=local;ssh=local;os-access=none;start=menu;viewer=none',
     [switch] $RemoveOpenSsh,
     [switch] $KeptReinstall,
-    [switch] $KeepLeftover
+    [switch] $KeepLeftover,
+    [switch] $Ui
 )
+if ($Ui -and $Action -ne 'InstallCore') { Write-Host 'clone-witness: REFUSED - -Ui is for InstallCore (Solo''s screens are witness-vm-ui soloinst, by RunStep)'; exit 2 }
 if ($KeepLeftover -and -not $RemoveOpenSsh) { Write-Host 'clone-witness: REFUSED - -KeepLeftover only means something with -RemoveOpenSsh'; exit 2 }
 
 $ErrorActionPreference = 'Stop'
@@ -389,6 +394,27 @@ switch ($Action) {
         if ($sr[0] -ne 0) { Fail ('scp exit ' + $sr[0]) }
         Say ('got ' + $Remote + ' -> ' + $Local + ' (' + (Get-Item -LiteralPath $Local).Length + ' bytes)')
     }
+    'Fetch' {
+        # 5 Dec 26 - A FILE BACK THROUGH THE GUEST AGENT, NOT scp: after an install with -RemoveOpenSsh the only ssh server is SD's,
+        # listening on the clone only.  Read in 1 MB parts, each base64 on the agent's output; the whole is then compared by SHA-256.
+        if ($Local -eq '' -or $Remote -eq '') { Refuse 'Fetch needs -Remote and -Local' }
+        if ($Remote -notmatch '^[A-Za-z]:\\[A-Za-z0-9_\-\\. ]+$') { Refuse ('-Remote is not a plain path: ' + $Remote) }
+        $r = Invoke-AgentExec ("`$f = Get-Item -LiteralPath '" + $Remote + "'; '' + `$f.Length + ' ' + (Get-FileHash -LiteralPath '" + $Remote + "' -Algorithm SHA256).Hash") 120
+        if ($r[1] -notmatch '^(\d+) ([0-9A-F]{64})') { Fail ('cannot read ' + $Remote + ' on the clone: ' + $r[1]) }
+        $size = [long]$Matches[1]; $want = $Matches[2]
+        $out = [IO.File]::Create($Local)
+        try {
+            for ($off = [long]0; $off -lt $size; $off += 1048576) {
+                $r = Invoke-AgentExec ("`$s = [IO.File]::OpenRead('" + $Remote + "'); try { `$null = `$s.Seek(" + $off + ", 'Begin'); `$b = New-Object byte[] " +
+                                       [Math]::Min(1048576, $size - $off) + "; `$n = `$s.Read(`$b, 0, `$b.Length); [Convert]::ToBase64String(`$b, 0, `$n) } finally { `$s.Close() }") 300
+                $bytes = [Convert]::FromBase64String($r[1].Trim())
+                $out.Write($bytes, 0, $bytes.Length)
+            }
+        } finally { $out.Close() }
+        $got = (Get-FileHash -LiteralPath $Local -Algorithm SHA256).Hash
+        if ($got -ne $want) { Fail ('fetched ' + $Remote + ' but its SHA-256 here is ' + $got + ', on the clone ' + $want) }
+        Say ('fetched ' + $Remote + ' -> ' + $Local + ' (' + $size + ' bytes, SHA-256 ' + $want + ' read back)')
+    }
     { $_ -eq 'InstallCore' -or $_ -eq 'InstallSolo' } {
         if ($Installer -eq '' -or -not (Test-Path -LiteralPath $Installer)) { Refuse ('-Installer not found: ' + $Installer) }
         # 4 Dec 26 - InstallSolo: the same sign-in, task and reboot as InstallCore; what differs is the answers (Solo's control file
@@ -409,6 +435,14 @@ switch ($Action) {
         Assert-FreePass
         $man = Get-Manifest
         Say ('installing ' + $Installer + ' (' + (Get-Item -LiteralPath $Installer).LastWriteTime.ToString('s') + '), source ' + $man[1])
+        # 5 Dec 26 - -Ui (RELEASE_1.1 433, 440): setup is driven at its screens by witness-vm-ui.ps1 -Only coreinst from the tree PutTree
+        # unpacked, so that tree must be the one here; the passwords go in C:\sdw\ui-answers.txt (the witness deletes it on reading),
+        # never as sd-setup.conf, which only a silent install reads.
+        if ($Ui) {
+            $st0 = Read-State
+            if ($st0.tree -ne $man[0]) { Refuse 'the clone''s source tree is not the tree here now: PutTree first (-Ui runs witness-vm-ui.ps1 from it)' }
+            Say ('-Ui: setup at its screens, driven by witness-vm-ui.ps1 -Only coreinst; tasks preselected: ' + $(if ($Tasks) { $Tasks } else { '(none)' }))
+        }
         $ip = Get-Ip
         # three test passwords for THIS clone, kept beside its state (never printed), and an answer file made from them
         $sec = Join-Path $StateDir ($Id.ToString() + '.secrets')
@@ -426,13 +460,15 @@ switch ($Action) {
         if ($isSolo) {
             [IO.File]::WriteAllText($ans, ((@('[install]', ('admin-password=' + $pw['solo-admin-password'])) + $soloLines) -join "`r`n") + "`r`n", [Text.Encoding]::ASCII)
             [IO.File]::WriteAllText($acct, $pw['solo-account-password'] + "`r`n", [Text.Encoding]::ASCII)
+        } elseif ($Ui) {
+            [IO.File]::WriteAllText($ans, ((@(Get-Content -LiteralPath $sec) + @('tasks=' + $Tasks)) -join "`r`n") + "`r`n", [Text.Encoding]::ASCII)
         } else {
             Copy-Item -LiteralPath $sec -Destination $ans -Force
         }
         try {
             & $PSCommandPath -Action Put -Id $Id -Local $Installer -Remote ($dir + '\' + $exeName)
             if ($LASTEXITCODE -ne 0) { Fail 'copying the installer failed' }
-            & $PSCommandPath -Action Put -Id $Id -Local $ans -Remote ($dir + '\' + $(if ($isSolo) { 'sd-solo-setup.conf' } else { 'sd-setup.conf' }))
+            & $PSCommandPath -Action Put -Id $Id -Local $ans -Remote ($dir + '\' + $(if ($isSolo) { 'sd-solo-setup.conf' } elseif ($Ui) { 'ui-answers.txt' } else { 'sd-setup.conf' }))
             if ($LASTEXITCODE -ne 0) { Fail 'copying the answer file failed' }
             if ($isSolo) {
                 & $PSCommandPath -Action Put -Id $Id -Local $acct -Remote ($dir + '\acct.txt')
@@ -490,8 +526,12 @@ switch ($Action) {
             "`$me = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())",
             "('start ' + (Get-Date -Format s) + ' user=' + `$env:USERNAME + ' session=' + (Get-Process -Id `$PID).SessionId + ' elevated=' + `$me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) | Set-Content `$log",
             "('sshd before setup: ' + ((@('C:\Windows\System32\OpenSSH\sshd.exe', 'C:\Program Files\OpenSSH\sshd.exe') | ForEach-Object { `$_ + '=' + (Test-Path -LiteralPath `$_) }) -join ', ')) | Add-Content `$log",
-            "`$p = Start-Process -FilePath '$dir\$exeName' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$dir\setup.log`"$taskArg' -Wait -PassThru",
-            "('setup exit ' + `$p.ExitCode) | Add-Content `$log",
+            $(if ($Ui) {
+                "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$dir\src\sdb_ai\sd64\gplbld\witness-vm-ui.ps1' -Only coreinst *>&1 | Out-File -LiteralPath '$dir\ui-install.log' -Encoding ascii -Width 250; " +
+                "('ui witness exit ' + `$LASTEXITCODE) | Add-Content `$log; ('ui answers file gone: ' + (-not (Test-Path -LiteralPath '$dir\ui-answers.txt'))) | Add-Content `$log"
+            } else {
+                "`$p = Start-Process -FilePath '$dir\$exeName' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$dir\setup.log`"$taskArg' -Wait -PassThru; ('setup exit ' + `$p.ExitCode) | Add-Content `$log"
+            }),
             $soloClean,
             "Set-ItemProperty -Path '$wlKey' -Name AutoAdminLogon -Value '0'",
             "Set-ItemProperty -Path '$wlKey' -Name ForceAutoLogon -Value '0'",
@@ -595,7 +635,7 @@ switch ($Action) {
         $rearm = "`$w='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; Remove-ItemProperty `$w -Name AutoLogonCount -ErrorAction SilentlyContinue; " +
                  "Set-ItemProperty `$w -Name AutoAdminLogon -Value '1'; Set-ItemProperty `$w -Name DefaultUserName -Value 'tester'; " +
                  "Set-ItemProperty `$w -Name DefaultDomainName -Value `$env:COMPUTERNAME; Restart-Computer -Force"
-        for ($i = 0; $i -lt 70 -and -not $done; $i++) {
+        for ($i = 0; $i -lt $(if ($Ui) { 100 } else { 70 }) -and -not $done; $i++) {
             try {
                 $r = Invoke-AgentExec ("'up ' + [int]((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds; " +
                                        "'desktop ' + [bool](Get-Process explorer -ErrorAction SilentlyContinue); " +
@@ -636,6 +676,16 @@ switch ($Action) {
             if ($r[1] -match 'given, refused|IGNORED|asked for|NOT INSTALLED|steps not completed|\(exit [1-9]') { Fail 'setup.log has a refusal, an ignored file, a question or a failed step (above)' }
             $st = Read-State; Set-Field $st 'installedTree' $man[0]; Set-Field $st 'installedManifest' $man[1]; Set-Field $st 'installedProduct' 'Solo'; Save-State $st
             Say ('Solo install done: both answer files deleted, both passwords accepted, solo-setup and solo-machine exit 0; installed from ' + $man[1])
+            exit 0
+        }
+        if ($Ui) {
+            # 5 Dec 26 - -Ui is judged on the witness's own log (its verdicts and summary) and run-install's two lines; the PNGs stay on
+            # the clone in the zip the log names (SHOTS ...), for Fetch.  The installed state is recorded only on a passing witness.
+            $r = Invoke-AgentExec ("Get-Content -LiteralPath '$dir\ui-install.log' -ErrorAction SilentlyContinue") 120
+            Write-Output $r[1]
+            foreach ($w in @('ui witness exit 0', 'ui answers file gone: True')) { if ($runLog -notmatch ('(?m)^' + [regex]::Escape($w) + '\s*$')) { Fail ('run-install.log does not say: ' + $w + ' (the witness log above)') } }
+            $st = Read-State; Set-Field $st 'installedTree' $man[0]; Set-Field $st 'installedManifest' $man[1]; Set-Field $st 'installedProduct' 'Core'; Save-State $st
+            Say ('install done at its screens (witness-vm-ui coreinst exit 0); installed from ' + $man[1])
             exit 0
         }
         $r = Invoke-AgentExec ("'answer file still there: ' + (Test-Path '$dir\sd-setup.conf'); " +
