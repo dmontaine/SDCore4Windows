@@ -95,6 +95,8 @@ namespace SdCon {
                     if (c == '\r' || c == '\n') { c = '\r'; vk = 0x0D; }
                     else {
                         short s = VkKeyScanW(c);
+                        // Opus review N5: a character this keyboard layout has no key for is refused, never typed as VK 0xFF
+                        if (s == -1) throw new Exception("no key on this keyboard layout for character code " + (int)c);
                         vk = (ushort)(s & 0xFF);
                         if ((s & 0x100) != 0) state |= 0x0010;
                         if ((s & 0x200) != 0) state |= 0x0008;

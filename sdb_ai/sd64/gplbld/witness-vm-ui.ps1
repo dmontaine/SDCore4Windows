@@ -30,6 +30,9 @@
 #
 # START-HISTORY:
 # 05 Dec 26  New (the owner's "both", 5 Dec 2026), for the screen rows.  Exercised locally against a scratch Inno installer only.
+# 05 Dec 26  Opus pre-run review (NO-GO) fixed: check-install's question and pauses answered (B1); enterinst types tester's password
+#            (B2); an uninstall must be seen to happen before 434 counts (B3); a TLS handshake makes the identity first (S1); verdicts
+#            read their own console step (S2); message boxes nested in the wizard (S3); field 5 of $cred (S6).  Not re-reviewed.
 # END-HISTORY
 
 param([string[]]$Only = @(), [switch]$List)
@@ -62,15 +65,36 @@ $retired440 = '(?i)computers\s+on\s+your\s+network'
 # ---------------------------------------------------------------------------------------------------- rules shared by the runs
 
 # Inno's own screens; the generic OK and Next come last and are logged like any other (a screen they answer is in the log and a PNG)
+# Opus review S3: a box Setup shows is a CHILD of the wizard in UI Automation's tree, so message-ok is not anchored on a top-level
+# #32770, and it comes before the Wait rules, which would otherwise match the wizard around the box and keep the run waiting.
 $wizardTail = @(
     @{ Name = 'ready'; Match = '(?-i)Ready to Install'; Press = '^Install'; Once = $true },
-    @{ Name = 'installing'; Match = '(?-i)Please wait while Setup installs'; Wait = $true },
     @{ Name = 'finished'; Match = '(?-i)Setup has finished installing|Completing the'; Press = '^&?Finish'; Once = $true },
+    @{ Name = 'message-ok'; Match = '(?s)\n\s*Button OK\b'; Press = '^OK$' },
+    @{ Name = 'installing'; Match = '(?-i)Please wait while Setup installs'; Wait = $true },
     @{ Name = 'console'; Match = '^window \[ConsoleWindowClass\]'; Wait = $true },
-    @{ Name = 'message-ok'; Match = '(?s)^window \[#32770\].*\n\s*Button OK\b'; Press = '^OK$' },
     @{ Name = 'next'; Match = '(?m)^\s*Button &?Next'; Press = '^&?Next' }
 )
-$closeKey = @{ Name = 'close'; Prompt = 'Press any key to close this window\.\s*$'; Send = "`r" }
+# Inno's tasks page, by its own subtitle (the Ready page lists the same task names: Opus review N7)
+$tasksMatch = '(?-i)Which additional tasks should be performed'
+# Opus review B1: sd.iss runs finish-install without -Yes, so check-install asks "Run the checks now? (y/<n>)" (Enter = n), then
+# "Press any key to continue." when it has something to say, then "Press any key to close this window.".
+$checkTail = @(
+    @{ Name = 'checks'; Prompt = '(?-i)Run the checks now\? \(y/<n>\): *$'; Send = "`r" },
+    @{ Name = 'continue'; Prompt = '(?-i)Press any key to continue\. *$'; Send = "`r"; Optional = $true },
+    @{ Name = 'close'; Prompt = '(?-i)Press any key to close this window\. *$'; Send = "`r" }
+)
+# The finishing console cut at its "n of m: ..." headers, so a verdict reads only its own step (Opus review S2: "Password
+# accepted." and "Password set for account" are printed by more than one step)
+function Get-ConStep([string]$Text, [string]$Header) {
+    $out = @(); $in = $false
+    foreach ($l in ($Text -split "`n")) {
+        if ($l -match '^\d+ of \d+: ') { $in = ($l -match $Header) }
+        elseif ($l -match '^(Run the checks now|SD Core is installed)') { $in = $false }
+        if ($in) { $out += $l }
+    }
+    return ($out -join "`n")
+}
 
 function Get-Installer([string]$Filter) {
     $f = @(Get-ChildItem -LiteralPath 'C:\sdw' -Filter $Filter -File -ErrorAction SilentlyContinue)
@@ -121,7 +145,7 @@ function New-UiPassword {
 
 # ---------------------------------------------------------------------------------------------------- Core installs
 
-function Invoke-CoreInstall([string]$Section, [object[]]$Con, [string[]]$Secrets, [string]$Tasks) {
+function Invoke-CoreInstall([string]$Section, [object[]]$Con, [string[]]$Secrets, [string]$Tasks, [string]$Row) {
     $exe = Get-Installer 'sd-setup*.exe'
     if ($exe -eq '') { Add-WitResult '433' ($Section + ': the installer') 'NOT-MEASURED' 'wanted exactly one sd-setup*.exe in C:\sdw'; return $null }
     Set-UiShotDir (Join-Path $shotRoot $Section)
@@ -129,21 +153,23 @@ function Invoke-CoreInstall([string]$Section, [object[]]$Con, [string[]]$Secrets
     $a = '/LOG="' + $log + '"' + $(if ($Tasks -ne '') { ' /TASKS="' + $Tasks + '"' } else { '' })
     $rules = @(
         @{ Name = 'welcome'; Match = '(?-i)Welcome to the'; Press = '^&?Next'; Once = $true },
-        @{ Name = 'tasks'; Match = '(?-i)Provide the SD Core API'; Press = '^&?Next'; Once = $true }
+        @{ Name = 'tasks'; Match = $tasksMatch; Press = '^&?Next'; Once = $true }
     ) + $wizardTail
-    $r = Invoke-UiRun -Start @{ File = $exe; Args = $a } -Rules $rules -Console $Con -ConsoleMatch 'finish-install\.ps1' -Secrets $Secrets -TimeoutSec 1700 -StuckSec 240
+    $r = Invoke-UiRun -Start @{ File = $exe; Args = $a } -Rules $rules -Console ($Con + $checkTail) -ConsoleMatch 'finish-install\.ps1' -Secrets $Secrets -TimeoutSec 1700 -StuckSec 240
     Write-Wit ('  ' + $Section + ': driver ok=' + $r.Ok + ' (' + $r.Why + '), setup exit ' + $r.ExitCode + ', ' + $r.Screens.Count + ' screens')
     Write-WitRaw ($Section + ': the finishing console as last read') $r.Console
     $sl = @(Select-String -LiteralPath $log -Pattern 'SD: |exited [1-9]|refusing' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
     Write-WitRaw ($Section + ': ' + $log + ' (SD lines)') ($sl -join "`n")
-    Test-Screens '440' $Section $r
+    Test-Screens $Row $Section $r
     return $r
 }
-function Test-SdsysCred([string]$Section) {
-    $c = Join-Path $script:WitSdsys '$cred\sdsys'
-    $there = (Test-Path -LiteralPath $c) -and ((Get-Item -LiteralPath $c -ErrorAction SilentlyContinue).Length -gt 0)
-    Write-Wit ('  ' + $Section + ': ' + $c + ' present and not empty: ' + $there)
-    return $there
+# finish-install's own test (Test-SdCredentialSet, Opus review S6): the record exists and its field 5 (the key) is not empty
+function Test-SdsysCred([string]$Section, [string]$Account = 'sdsys') {
+    $c = Join-Path $script:WitSdsys ('$cred\' + $Account)
+    $f = @(); if (Test-Path -LiteralPath $c -PathType Leaf) { $f = @(Get-Content -LiteralPath $c -ErrorAction SilentlyContinue) }
+    $set = ($f.Count -ge 5) -and ($f[4].Trim() -ne '')
+    Write-Wit ('  ' + $Section + ': ' + $c + ' exists ' + (Test-Path -LiteralPath $c) + ', ' + $f.Count + ' field line(s), field 5 set: ' + $set)
+    return $set
 }
 
 if ($sections -contains 'coreinst') {
@@ -164,16 +190,20 @@ if ($sections -contains 'coreinst') {
             @{ Name = 'sdsys-sd'; Prompt = '(?-i)(^|\n)New password: *$'; Send = ($A['sdsys-sd-password'] + "`r") },
             @{ Name = 'sdsys-sd-repeat'; Prompt = '(?-i)Repeat new password: *$'; Send = ($A['sdsys-sd-password'] + "`r") },
             @{ Name = 'account'; Prompt = '(?-i) SD password: *$'; Send = ($A['account-password'] + "`r") },
-            @{ Name = 'account-repeat'; Prompt = '(?-i)Enter password again: *$'; Send = ($A['account-password'] + "`r") },
-            $closeKey)
-        $r = Invoke-CoreInstall 'coreinst' $con @($A['sdsys-password'], $A['sdsys-sd-password'], $A['account-password']) ([string]$A['tasks'])
+            @{ Name = 'account-repeat'; Prompt = '(?-i)Enter password again: *$'; Send = ($A['account-password'] + "`r") })
+        $r = Invoke-CoreInstall 'coreinst' $con @($A['sdsys-password'], $A['sdsys-sd-password'], $A['account-password']) ([string]$A['tasks']) '440'
         $A = @{}
         if ($null -ne $r) {
+            $winStep = Get-ConStep $r.Console 'local Windows sdsys account'
+            $sdStep = Get-ConStep $r.Console 'SD Core password for SDSYS'
+            $acStep = Get-ConStep $r.Console 'Password for \S+''s SD Core account'
+            Write-WitRaw 'coreinst: the three steps as cut from the console' ("[Windows]`n" + $winStep + "`n[SDSYS SD Core]`n" + $sdStep + "`n[account]`n" + $acStep)
             Set-WitCompare '433' 'coreinst: every console answer was typed and Setup ended' $true $r.Ok $true '' ($r.Why)
-            Set-WitVerdict '433' 'coreinst: SDSYS_PW_SETUP set SDSYS''s SD Core password' $r.Console '(?-i)SDSYS PASSWORD: SET' @('(?-i)SDSYS PASSWORD: (FAILED|NOT SET|KEPT)')
-            Set-WitCompare '433' 'coreinst: SDSYS''s SD Core credential exists afterwards' $true (Test-SdsysCred 'coreinst')
-            Set-WitVerdict '433' 'coreinst: SDSYS''s Windows password accepted' $r.Console '(?-i)Password accepted\.' @('(?-i)ERROR: (Windows refused|Three attempts|Passwords do not match)')
-            Set-WitVerdict '433' 'coreinst: tester''s SD Core password set' $r.Console '(?-i)Password (set for account|changed)' @('(?-i)ERROR: Password not changed|Password not changed\.')
+            Set-WitVerdict '433' 'coreinst: SDSYS_PW_SETUP set SDSYS''s SD Core password' $sdStep '(?-i)SDSYS PASSWORD: SET' @('(?-i)SDSYS PASSWORD: (FAILED|NOT SET|KEPT)')
+            Set-WitCompare '433' 'coreinst: SDSYS''s SD Core credential is set afterwards' $true (Test-SdsysCred 'coreinst')
+            Set-WitVerdict '433' 'coreinst: SDSYS''s Windows password accepted' $winStep '(?-i)Password accepted\.' @('(?-i)ERROR: (Windows refused|Three attempts|Passwords do not match)')
+            Set-WitVerdict '433' 'coreinst: tester''s SD Core password set' $acStep '(?-i)Password (set for account|changed|accepted)' @('(?-i)Password not changed|ERROR:')
+            Set-WitCompare '433' 'coreinst: tester''s SD Core credential is set afterwards' $true (Test-SdsysCred 'coreinst' 'tester')
             $t = Get-ScreenText $r 'tasks'
             Set-WitVerdict '440' 'coreinst: the tasks page offers the API to "other computers"' $t '(?-i)Let other computers reach it' @($retired440)
             Set-WitVerdict '440' 'coreinst: the tasks page offers ssh to "other computers"' $t '(?-i)Let other computers connect to this one over ssh \(port 22\)' @($retired440) 'shown only when no ssh server was there (-RemoveOpenSsh)'
@@ -193,6 +223,16 @@ function Invoke-CoreUninstall([string]$Section, [string]$Db, [string]$Conf) {
         $o = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $api[0].FullName -Action on -Entries '192.0.2.0/24' 2>&1 | ForEach-Object { [string]$_ })
         Write-WitRaw ('sd-sdsysapi on (exit ' + $LASTEXITCODE + ')') ($o -join "`n")
     } else { Write-Wit '  sd-sdsysapi.ps1 not found under Program Files\SD' }
+    # Opus review S1: the TLS identity (sd-tls\api.pem) is made at the API's first connection, and a fresh clone has had none.  One
+    # TLS handshake to the API on this computer makes it, as any first client would; the certificate is not checked (nothing is sent).
+    try {
+        $tc = New-Object Net.Sockets.TcpClient('127.0.0.1', 4247)
+        $ssl = New-Object Net.Security.SslStream($tc.GetStream(), $false, ({ $true } -as [Net.Security.RemoteCertificateValidationCallback]))
+        $ssl.AuthenticateAsClient('localhost')
+        Write-Wit ('  TLS handshake with 127.0.0.1:4247: ' + $ssl.SslProtocol + ', server certificate ' + $ssl.RemoteCertificate.Subject)
+        $ssl.Close(); $tc.Close()
+    } catch { Write-Wit ('  TLS handshake with 127.0.0.1:4247 failed: ' + $_.Exception.Message) }
+    Start-Sleep -Seconds 3
     $before = Get-DataState
     Show-DataState 'before' $before
     $block = (Test-Path -LiteralPath $sshdCfg) -and ((Get-Content -Raw -LiteralPath $sshdCfg -ErrorAction SilentlyContinue) -match '# --- BEGIN SD local-only ssh')
@@ -208,11 +248,25 @@ function Invoke-CoreUninstall([string]$Section, [string]$Db, [string]$Conf) {
         @{ Name = 'config'; Match = '(?-i)Remove the SD Core configuration file\?'; Press = $word[$Conf]; Once = $true },
         @{ Name = 'closing'; Match = '(?-i)SD Core database: (KEPT|DELETED|DELETE requested)'; Press = '^OK$'; Once = $true },
         @{ Name = 'removed'; Match = '(?-i)was successfully removed|could not be removed'; Press = '^OK$'; Once = $true },
-        @{ Name = 'progress'; Match = '(?-i)Uninstall Status|Please wait while'; Wait = $true },
-        @{ Name = 'message-ok'; Match = '(?s)^window \[#32770\].*\n\s*Button OK\b'; Press = '^OK$' }
+        @{ Name = 'message-ok'; Match = '(?s)\n\s*Button OK\b'; Press = '^OK$' },
+        @{ Name = 'progress'; Match = '(?-i)Uninstall Status|Please wait while'; Wait = $true }
     )
     $r = Invoke-UiRun -Start @{ File = $u; Args = '' } -Rules $rules -TimeoutSec 900 -StuckSec 240
     Write-Wit ('  ' + $Section + ': driver ok=' + $r.Ok + ' (' + $r.Why + '), uninstaller exit ' + $r.ExitCode + ', ' + $r.Screens.Count + ' screens')
+    # Opus review B3: the uninstall must be SEEN to have happened before anything about what it left counts - its five screens in
+    # order, the driver's clean end, the uninstaller's file and entry gone.  Otherwise "keep everything" would pass on a no-op.
+    $seq = @($r.Screens | ForEach-Object { $_.Name } | Where-Object { $_ -in 'sure', 'database', 'config', 'closing', 'removed' })
+    $inOrder = (($seq -join ',') -eq 'sure,database,config,closing,removed')
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt 60 -and (Test-Path -LiteralPath $u)) { Start-Sleep -Seconds 1 }
+    $gone = -not (Test-Path -LiteralPath $u)
+    $entry = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'SD Core*' -and $_.DisplayName -notlike '*Solo*' }).Count
+    Write-Wit ('  ' + $Section + ': screens seen ' + ($seq -join ',') + '; in order ' + $inOrder + '; ' + $u + ' gone ' + $gone + '; SD Core uninstall entries left ' + $entry)
+    if (-not ($r.Ok -and $inOrder -and $gone -and $entry -eq 0)) {
+        Add-WitResult '434' ($Section + ': the uninstall happened (its screens in order, a clean end, the uninstaller and its entry gone)') 'FAIL' ('driver ' + $r.Why + '; screens ' + ($seq -join ','))
+        return
+    }
+    Add-WitResult '434' ($Section + ': the uninstall happened (sure, database, config, closing, removed; uninstaller and entry gone)') 'INFO'
     # the uninstaller's copy may still be deleting when the original has gone: the tree is read once it is quiet for 10 s
     $prev = ''; $sw = [Diagnostics.Stopwatch]::StartNew(); $quiet = 0
     while ($sw.Elapsed.TotalSeconds -lt 120 -and $quiet -lt 10) { Start-Sleep -Seconds 1; $now = ((Get-DataState).Keys -join '|'); if ($now -eq $prev) { $quiet++ } else { $quiet = 0; $prev = $now } }
@@ -250,29 +304,36 @@ if ($sections -contains 'keepinst') {
     Write-Wit '=== keepinst: SD Core installed again over the kept database; Enter at both SDSYS prompts (433 keep)'
     $con = @(
         @{ Name = 'sdsys-windows'; Prompt = '(?-i)SDSYS password: *$'; Send = "`r" },
-        @{ Name = 'sdsys-sd'; Prompt = '(?-i)(^|\n)New password: *$'; Send = "`r" },
-        $closeKey)
-    $r = Invoke-CoreInstall 'keepinst' $con @() ''
+        @{ Name = 'sdsys-sd'; Prompt = '(?-i)(^|\n)New password: *$'; Send = "`r" })
+    $r = Invoke-CoreInstall 'keepinst' $con @() '' '433'
     if ($null -ne $r) {
+        $sdStep = Get-ConStep $r.Console 'SD Core password for SDSYS'
+        Write-WitRaw 'keepinst: the SDSYS SD Core step as cut from the console' $sdStep
         Set-WitCompare '433' 'keepinst: every console answer was typed and Setup ended' $true $r.Ok $true '' ($r.Why)
-        Set-WitVerdict '433' 'keepinst: the window says SDSYS already has an SD Core password' $r.Console '(?-i)SDSYS already has an SD Core password'
-        Set-WitVerdict '433' 'keepinst: Enter kept it' $r.Console '(?-i)SDSYS PASSWORD: KEPT' @('(?-i)SDSYS PASSWORD: (SET|FAILED|NOT SET)')
+        Set-WitVerdict '433' 'keepinst: the window says SDSYS already has an SD Core password' $sdStep '(?-i)SDSYS already has an SD Core password'
+        Set-WitVerdict '433' 'keepinst: Enter kept it' $sdStep '(?-i)SDSYS PASSWORD: KEPT' @('(?-i)SDSYS PASSWORD: (SET|FAILED|NOT SET)')
         Set-WitCompare '433' 'keepinst: SDSYS''s SD Core credential still exists' $true (Test-SdsysCred 'keepinst')
     }
 }
 
 if ($sections -contains 'enterinst') {
-    Write-Wit '=== enterinst: SD Core installed with no database; Enter at every prompt (433 Enter)'
+    Write-Wit '=== enterinst: SD Core installed with no database; Enter at both SDSYS prompts, tester''s password typed (433 Enter)'
+    # Opus review B2: an empty answer at tester's prompt is asked again (Set-AttachedAccountPassword, three tries), so tester's is
+    # typed (made here, never printed); the row is about SDSYS's Enter
+    $pt = New-UiPassword
     $con = @(
         @{ Name = 'sdsys-windows'; Prompt = '(?-i)SDSYS password: *$'; Send = "`r" },
         @{ Name = 'sdsys-sd'; Prompt = '(?-i)(^|\n)New password: *$'; Send = "`r" },
-        @{ Name = 'account'; Prompt = '(?-i) SD password: *$'; Send = "`r" },
-        $closeKey)
-    $r = Invoke-CoreInstall 'enterinst' $con @() ''
+        @{ Name = 'account'; Prompt = '(?-i) SD password: *$'; Send = ($pt + "`r") },
+        @{ Name = 'account-repeat'; Prompt = '(?-i)Enter password again: *$'; Send = ($pt + "`r") })
+    $r = Invoke-CoreInstall 'enterinst' $con @($pt) '' '433'
+    $pt = $null
     if ($null -ne $r) {
+        $sdStep = Get-ConStep $r.Console 'SD Core password for SDSYS'
+        Write-WitRaw 'enterinst: the SDSYS SD Core step as cut from the console' $sdStep
         Set-WitCompare '433' 'enterinst: every console answer was typed and Setup ended' $true $r.Ok $true '' ($r.Why)
-        Set-WitVerdict '433' 'enterinst: the window offers the first sign-in instead' $r.Console '(?-i)Press Enter to set it at SDSYS''s first sign-in instead'
-        Set-WitVerdict '433' 'enterinst: Enter left it to the first sign-in' $r.Console '(?-i)SDSYS PASSWORD: NOT SET \(asked at first sign-in\)' @('(?-i)SDSYS PASSWORD: (SET|FAILED|KEPT)')
+        Set-WitVerdict '433' 'enterinst: the window offers the first sign-in instead' $sdStep '(?-i)Press Enter to set it at SDSYS''s first sign-in instead'
+        Set-WitVerdict '433' 'enterinst: Enter left it to the first sign-in' $sdStep '(?-i)SDSYS PASSWORD: NOT SET \(asked at first sign-in\)' @('(?-i)SDSYS PASSWORD: (SET|FAILED|KEPT)')
         Set-WitCompare '433' 'enterinst: SDSYS has no SD Core credential' $false (Test-SdsysCred 'enterinst')
     }
 }
@@ -292,8 +353,8 @@ if ($sections -contains 'solodel') {
             @{ Name = 'keepdelete'; Match = '(?-i)Keep or delete your SD Core Solo data and configuration\?'; Press = '^Delete'; Once = $true },
             @{ Name = 'deleted'; Match = '(?-i)were deleted from|could not be deleted|could not be removed'; Press = '^OK$'; Once = $true },
             @{ Name = 'removed'; Match = '(?-i)was successfully removed'; Press = '^OK$'; Once = $true },
-            @{ Name = 'progress'; Match = '(?-i)Uninstall Status|Please wait while'; Wait = $true },
-            @{ Name = 'message-ok'; Match = '(?s)^window \[#32770\].*\n\s*Button OK\b'; Press = '^OK$' }
+            @{ Name = 'message-ok'; Match = '(?s)\n\s*Button OK\b'; Press = '^OK$' },
+            @{ Name = 'progress'; Match = '(?-i)Uninstall Status|Please wait while'; Wait = $true }
         )
         $r = Invoke-UiRun -Start @{ File = $unins; Args = '' } -Rules $rules -TimeoutSec 600 -StuckSec 180
         Write-Wit ('  solodel: driver ok=' + $r.Ok + ' (' + $r.Why + '), uninstaller exit ' + $r.ExitCode + ', ' + $r.Screens.Count + ' screens')
@@ -325,7 +386,7 @@ if ($sections -contains 'soloinst') {
             @{ Name = 'osaccess'; Match = '(?-i)Shell and OS access'; Press = '^&?Next'; Once = $true },
             @{ Name = 'start'; Match = '(?-i)Where sessions start'; Press = '^&?Next'; Once = $true },
             @{ Name = 'viewer'; Match = '(?-i)PDF reader'; Press = '^&?Next'; Once = $true },
-            @{ Name = 'tasks'; Match = '(?-i)Provide the SD Core API|Select Additional Tasks'; Press = '^&?Next'; Once = $true }
+            @{ Name = 'tasks'; Match = $tasksMatch; Press = '^&?Next'; Once = $true }
         ) + $wizardTail
         $r = Invoke-UiRun -Start @{ File = $exe; Args = '/LOG="C:\sdw\setup-ui-soloinst.log"' } -Rules $rules -Secrets @($pa, $pb) -TimeoutSec 1700 -StuckSec 240
         $pa = $null; $pb = $null

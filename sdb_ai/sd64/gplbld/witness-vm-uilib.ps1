@@ -11,7 +11,8 @@
 # WHAT IT PROVES, AND WHAT IT CANNOT.  Every screen the driver acts on is logged as UI Automation saw it (each element's control
 # type and Name) and saved as a PNG beside the log; the verdicts read the logged text, and a person can look at the PNGs.  Text
 # drawn by a control that does not report it to UI Automation is in the PNG only: such a check is NOT-MEASURED by the text, never
-# passed.  A screen no rule answers is logged, shot, and left: the driver stops and says so (nothing is pressed by guess).
+# passed.  A screen no rule answers is logged, shot, and left: the driver stops and says so.  A caller's generic rule (any
+# message box's OK, any page's Next) presses what it matches, and that screen is logged and shot like any other.
 #
 # THE CONSOLE.  A process has one console, so reading or typing another window's console is done in a short-lived child PowerShell
 # (Invoke-ConIo) that frees its own, attaches to the target's, does the one thing and exits.  What it types arrives on its stdin
@@ -20,6 +21,8 @@
 #
 # START-HISTORY:
 # 05 Dec 26  New, for the owner's "both" (screen driving and the debugger driver).  Not run on a clone.
+# 05 Dec 26  Opus pre-run review: Optional console entries (check-install's "Press any key to continue."); the console's text kept
+#            on a stuck or timed-out run; only a console started by this run is answered.
 # END-HISTORY
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
@@ -192,8 +195,9 @@ function Invoke-ConIo([int]$TargetPid, [string]$Mode, [string]$Text = '') {
 #               Select (regex); Press (regex); Once ($true: the rule fires at most once); Wait ($true: progress, nothing pressed) }.
 #               The first rule that matches the screen acts; $StuckSec seconds with no action, no Wait screen and no console change
 #               stops the run.
-#   $Console    ordered list of @{ Name; Prompt (regex on the console's text, read after the last answer); Send (text; "`r" ends it) }
-#               for a console window whose process command line matches $ConsoleMatch.  Each fires once, in order.
+#   $Console    ordered list of @{ Name; Prompt (regex on the console's text, read after the last answer); Send (text; "`r" ends it);
+#               Optional ($true: passed over when the next entry's prompt comes first) } for a console window started by this run
+#               whose process command line matches $ConsoleMatch.  Each fires once, in order.
 #   $Secrets    strings never logged: replaced by <secret> in anything printed.
 # Returns @{ Ok; Why; Screens (list of @{ Name; Text; Shot }); Console (text of every console read); ExitCode }.
 function Invoke-UiRun {
@@ -219,7 +223,8 @@ function Invoke-UiRun {
         $live = @($procs | Where-Object { $tree -contains [int]$_.ProcessId })
         # the console window to answer
         if ($ConsoleMatch -ne '' -and $conPid -eq 0) {
-            $c = @($procs | Where-Object { [string]$_.CommandLine -match $ConsoleMatch } | Select-Object -First 1)
+            # only a console started by this run (Opus review S5: one left by an earlier section must not be answered)
+            $c = @($procs | Where-Object { [string]$_.CommandLine -match $ConsoleMatch -and $_.CreationDate -gt $t0 } | Select-Object -First 1)
             if ($c.Count) { $conPid = [int]$c[0].ProcessId; Write-Wit ('  console found: pid ' + $conPid + ' ' + (& $mask ([string]$c[0].CommandLine))) }
         }
         if ($conPid -ne 0 -and $conNext -lt $Console.Count) {
@@ -229,6 +234,12 @@ function Invoke-UiRun {
                 # a console still printing is progress, not a stuck run
                 if ($conText -ne $conSeen) { $conSeen = $conText; $lastAct = Get-Date }
                 $q = $Console[$conNext]
+                # an Optional entry whose prompt has not come is passed over once the entry after it is asked for
+                if ($q.Optional -and ($conNext + 1) -lt $Console.Count -and $conText -notmatch $q.Prompt -and $conText -match $Console[$conNext + 1].Prompt -and
+                    ($null -eq $conAt -or $conText -ne $conAt)) {
+                    Write-Wit ('  console "' + $q.Name + '" not asked (optional); the next prompt is on screen')
+                    $conNext++; $q = $Console[$conNext]
+                }
                 # the next answer waits until the console has changed since the last one was typed: a prompt still on screen
                 # because its answer is not yet read must not take the next answer too (finish-install flushes typed-ahead keys)
                 if (($null -eq $conAt -or $conText -ne $conAt) -and $conText -match $q.Prompt) {
@@ -249,7 +260,7 @@ function Invoke-UiRun {
                 if ($conPid -ne 0) { $r = Invoke-ConIo $conPid 'read'; if ($r.Ok) { $conText = $r.Text } }
                 $res.Console = (& $mask $conText)
                 $p.Refresh(); try { $res.ExitCode = $p.ExitCode } catch { }
-                $res.Ok = ($conNext -ge $Console.Count)
+                $res.Ok = (@($Console | Select-Object -Skip $conNext | Where-Object { -not $_.Optional }).Count -eq 0)
                 $res.Why = $(if ($res.Ok) { 'the program ended' } else { 'the program ended with console answers unsent (' + $conNext + ' of ' + $Console.Count + ')' })
                 Write-Wit ('  ' + $res.Why + '; exit ' + $res.ExitCode)
                 return $res
@@ -257,7 +268,8 @@ function Invoke-UiRun {
             if (((Get-Date) - $lastAct).TotalSeconds -gt $StuckSec) {
                 if ($conPid -ne 0) { $r = Invoke-ConIo $conPid 'read'; if ($r.Ok) { Write-WitRaw 'console when stuck' (& $mask $r.Text) } }
                 $null = Save-UiShot 'stuck'
-                $res.Why = ('no window and no console change for ' + $StuckSec + ' s (left as it is)')
+                $res.Console = (& $mask $conText)
+                $res.Why = ('no window and no console change for ' + $StuckSec + ' s (left as it is; console answers sent ' + $conNext + ' of ' + $Console.Count + ')')
                 return $res
             }
             continue
@@ -308,10 +320,15 @@ function Invoke-UiRun {
             foreach ($w in $wins) { Write-WitRaw 'STUCK on this screen (no rule answers it)' (& $mask (Get-UiText $w)) }
             if ($conPid -ne 0) { $r = Invoke-ConIo $conPid 'read'; if ($r.Ok) { Write-WitRaw 'console when stuck' (& $mask $r.Text) } }
             $null = Save-UiShot 'stuck'
+            $res.Console = (& $mask $conText)
             $res.Why = ('no rule answered a screen for ' + $StuckSec + ' s (left as it is)')
             return $res
         }
     }
-    $res.Why = ('not finished in ' + $TimeoutSec + ' s')
+    # Opus review S4: the console's text is kept on every ending, a stuck or timed-out one most of all
+    foreach ($w in @(Get-UiWindows $tree)) { Write-WitRaw 'TIMEOUT on this screen' (& $mask (Get-UiText $w)) }
+    $null = Save-UiShot 'timeout'
+    $res.Console = (& $mask $conText)
+    $res.Why = ('not finished in ' + $TimeoutSec + ' s (console answers sent ' + $conNext + ' of ' + $Console.Count + ')')
     return $res
 }
