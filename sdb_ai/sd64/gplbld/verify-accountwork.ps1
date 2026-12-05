@@ -31,7 +31,11 @@
 #   T11 (5 Dec 26, RELEASE_1.1 465) SDSYS gives a ssh and the API (BOTH) and sets its SD password; an API session as a (the shipped
 #       sdclilib.dll, in a child PowerShell) runs RUN BP ZT9: the session starts, ZTID is a's own Windows user, ZTERR 0.
 #   T10 SDSYS LOGTO a, RUN BP ZT9: OS.EXECUTE refused (10054; P1, no shell after an administrator's LOGTO); ZT1, no shell, runs.
-#   T8  (3 Dec 26, RELEASE_1.1 429) SDSYS turns SH on for g: MODIFY.ACCOUNT g SH-ON answers 10102 "has SH yes", not the old 10105
+#   T12 (5 Dec 26, RELEASE_1.1 424) SDSYS makes z, a USER account whose Windows user is put in Administrators; RUN.IN z RUN BP ZT12:
+#       the child's token is z's, Administrators deny-only, label Medium (sdrunin.c 706-730).  Control: this caller's own token.
+#   T13 (5 Dec 26, RELEASE_1.1 424) ZT13 in SDSYS says admin 1 (control); after SDSYS's LOGTO a, PHANTOM RUN BP ZT13 is in a with
+#       admin 0 (login 747-768).  SYSTEM(1050) is the flag; a user program's CALL $audit_read aborts 1130 (Opus review).
+#   T8 (3 Dec 26, RELEASE_1.1 429) SDSYS turns SH on for g: MODIFY.ACCOUNT g SH-ON answers 10102 "has SH yes", not the old 10105
 #       ("a group account ... has no shell to permit").
 #   T6  n's own Windows user signs on over ssh: BASIC and SH are refused in n (12413, 10053: the controls), then LOGTO g: the
 #       program runs, BASIC compiles, and SH whoami prints n's own Windows user - the group's bp.edit and SH, not n's, and what
@@ -123,7 +127,8 @@ $computer = $env:COMPUTERNAME
 $sysBp = Join-Path $env:ProgramData 'SD\sdsys\bp'
 $sysObj = Join-Path $env:ProgramData 'SD\sdsys\bp.out'
 $ptrA = 'ZAWP' + $Prefix.ToUpper() + 'A'; $ptrG = 'ZAWP' + $Prefix.ToUpper() + 'G'
-Write-Host 'verify-accountwork (spec B6: T1, T7, T2, T3, T5, T4, T9, T11, T10, T8, T6)'
+$Z = $Prefix + 'z'; $ptrZ = 'ZAWP' + $Prefix.ToUpper() + 'Z'      # 5 Dec 26 (T12): a USER account whose Windows user is in Administrators
+Write-Host 'verify-accountwork (spec B6: T1, T7, T2, T3, T5, T4, T9, T11, T10, T12, T13, T8, T6)'
 Write-Host "  accounts : $A (user, voc-on bp-on dict-on)   $N (user, no gate)   $G (group, bp-on, member $N)"
 Write-Host "  computer : $computer"
 
@@ -508,6 +513,83 @@ exit 0
     Note "T10 a program without a shell runs ('ZT1 RAN $A')" $true ($o10 -match ('ZT1 RAN ' + [regex]::Escape($A) + '\b'))
 
     # 3 Dec 26 - RELEASE_1.1 429 (owner, 2 Dec: "429 yes"): a GROUP account may have SH, off until the administrator turns it on.
+    # 5 Dec 26 - RELEASE_1.1 424 owes "one RUN.IN as an administrator-backed account, token read" (sdsvc/sdrunin.c 706-730,
+    # runin_unelevate: Administrators made deny-only, the label lowered to Medium).  $Z is a USER account whose Windows user this
+    # run puts in Administrators.  ZT12 prints its token's user and whoami's Administrators and Mandatory Label rows.  NAMED LIMIT
+    # (Opus review, 5 Dec): the logon is Network S4U, which gives an administrator a FULL token (sdrunin.c 692-694), so deny-only and
+    # Medium are runin_unelevate's work unless the network logon was filtered too (LocalAccountTokenFilterPolicy unset filters it);
+    # this shows the outcome, not which of the two made it.  The parser's control is this caller's own token (elevated: enabled, High).
+    Step 'T12' "SDSYS: $Z (a USER account whose Windows user is in Administrators), OS-ON, RUN.IN $Z RUN BP ZT12 - the child's token is $Z's, Administrators deny-only, Medium"
+    $ctl12 = @(whoami /groups /fo csv /nh | Where-Object { $_ -match 'S-1-5-32-544|Mandatory Label' })
+    Show 'this caller''s own token (the parser''s control)' ($ctl12 -join "`n")
+    Note 'T12 control: the parser finds this elevated caller''s Administrators row Enabled and its label High' $true `
+         ((@($ctl12 | Where-Object { $_ -match 'S-1-5-32-544' -and $_ -match 'Enabled group' }).Count -eq 1) -and (@($ctl12 | Where-Object { $_ -match 'High Mandatory Level' }).Count -eq 1))
+    $pwZ = New-SdTestPassword
+    $o12a = Invoke-SDSys @("CREATE.ACCOUNT USER $Z SSH", $pwZ, $pwZ)
+    Show "CREATE.ACCOUNT USER $Z (T12)" (($o12a -split "`n" | ForEach-Object { if ($_ -ceq $pwZ) { '<password>' } else { $_ } }) -join "`n")
+    if ($null -ne (Get-Register $Z)) { $made += $Z } else { Refuse "$Z was not made - the output above says why." }
+    $admGroup = (Get-LocalGroup -SID 'S-1-5-32-544').Name
+    Add-LocalGroupMember -Group $admGroup -Member $Z
+    # Get-LocalGroupMember throws on a member SID it cannot resolve (Opus review): a read that fails is reported, not a COULD NOT RUN
+    try { $inAdm = @(Get-LocalGroupMember -Group $admGroup -ErrorAction Stop | Where-Object { ($_.Name -split '\\')[-1] -ieq $Z }).Count }
+    catch { $inAdm = 'unreadable: ' + $_.Exception.Message }
+    Note "T12 $Z's Windows user is in $admGroup (read back)" 1 $inAdm
+    $zt12 = @'
+os.execute "[Security.Principal.WindowsIdentity]::GetCurrent().Name" capturing w
+crt "ZTID " : trim(w<1>)
+os.execute "whoami /groups /fo csv /nh" capturing w
+crt "ZTWHOERR " : os.error() : " lines " : dcount(w, @fm)
+n = dcount(w, @fm)
+for i = 1 to n
+   if index(w<i>, "S-1-5-32-544", 1) then crt "ZTGRP " : field(w<i>, ",", 3) : " " : field(w<i>, ",", 4)
+   if index(w<i>, "Mandatory Label", 1) then crt "ZTGRP " : field(w<i>, ",", 1)
+next i
+'@
+    # (Opus script review, 5 Dec: the whole CSV row is about 81 characters; only the SID and attributes, or the label's name, are
+    #  printed, so a wrap at 80 columns cannot split what is matched.)
+    [IO.File]::WriteAllText((Join-Path $sysBp 'zt12'), (($zt12 -replace "`r", '') + "`n"))
+    $o12 = Invoke-SDSys @("SET.FILE $Z bp $ptrZ", "COPY FROM BP TO $ptrZ ZT12", "RUN.IN $Z BASIC BP ZT12", "MODIFY.ACCOUNT $Z OS-ON", "RUN.IN $Z RUN BP ZT12")
+    Show 'SET.FILE, COPY, RUN.IN BASIC, OS-ON, RUN.IN RUN (T12)' $o12
+    $grp12 = @([regex]::Matches($o12, '(?m)^ZTGRP .*$') | ForEach-Object { $_.Value })
+    Note "T12 ZT12 compiled in $Z by RUN.IN" 1 (Count-Of $o12 'Compiled 1 program(s) with no errors')
+    Note "T12 the child's token is $Z's own Windows user ('ZTID $comp\$Z')" 1 ([regex]::Matches($o12, '(?i)ZTID ' + [regex]::Escape($comp + [char]92 + $Z) + '\b')).Count
+    Note 'T12 whoami /groups ran under RUN.IN ("ZTWHOERR 0")' 1 ([regex]::Matches($o12, '(?m)^ZTWHOERR 0 ')).Count
+    Note "T12 Administrators (S-1-5-32-544) is 'Group used for deny only' in the child" 1 (@($grp12 | Where-Object { $_ -match 'S-1-5-32-544' -and $_ -match 'Group used for deny only' })).Count
+    Note "T12 the child's label is Medium ('Mandatory Label\Medium Mandatory Level')" 1 (@($grp12 | Where-Object { $_ -match 'Medium Mandatory Level' })).Count
+    Note 'T12 disqualifiers: no Administrators row Enabled, no High label' 0 (@($grp12 | Where-Object { ($_ -match 'S-1-5-32-544' -and $_ -match 'Enabled group') -or $_ -match 'High Mandatory Level' })).Count
+
+    # 5 Dec 26 - RELEASE_1.1 424 owes "the phantom rule (login 748-762) headless from a LOGTO'd session": a phantom started after
+    # SDSYS's LOGTO into $A enters $A, NOT sdsys, WITHOUT the administrator flag (login:760 clears the seed).  ZT13 writes @WHO, @LOGNAME
+    # and SYSTEM(1050) (MY_ADMIN, op_sys.c; any program may ask it) into zt13.out of its own BP.  The control is ZT13 run in SDSYS's
+    # own session, which must say 1: without it a 0 from the phantom would prove nothing.  ($audit_read was the first instrument; a
+    # user program's CALL of a $ name aborts with 1130 - Opus review, 5 Dec, op_jumps.c 115-119.)
+    Step 'T13' "SDSYS: RUN BP ZT13 (control: admin 1); then LOGTO $A, PHANTOM RUN BP ZT13 - the phantom is in $A, admin 0"
+    $zt13 = @'
+open "BP" to f else crt "ZT13 NO BP" ; stop
+t = "ZTWHO " : @who : @fm : "ZTLOG " : @logname : @fm : "ZTADM " : system(1050) : @fm : "ZTEND"
+write t on f, "zt13.out"
+crt "ZT13 WROTE " : @who
+'@
+    [IO.File]::WriteAllText((Join-Path $sysBp 'zt13'), (($zt13 -replace "`r", '') + "`n"))
+    foreach ($old in @((Find-File $sysBp 'zt13.out'), (Find-File (Join-Path $dirA 'bp') 'zt13.out'))) { if ($null -ne $old) { Remove-Item -LiteralPath $old.FullName -Force } }
+    $o13c = Invoke-SDSys @('BASIC BP ZT13', 'RUN BP ZT13', "COPY FROM BP TO $ptrA ZT13", "RUN.IN $A BASIC BP ZT13")
+    Show 'BASIC, RUN in SDSYS; COPY, RUN.IN BASIC into a (T13)' $o13c
+    $c13 = Find-File $sysBp 'zt13.out'
+    # byte for byte (ISO-8859-1, as Get-Register): read as UTF-8 a raw field mark 0xFE would become U+FFFD and match nothing (Opus review)
+    $c13t = $(if ($null -ne $c13) { ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($c13.FullName)) -replace "\xFE", "`n") -replace "`r", '' } else { '' })
+    Show "SDSYS's zt13.out (the control)" $c13t
+    Note 'T13 control: ZT13 in SDSYS''s own session says it is the administrator ("ZTADM 1")' 1 ([regex]::Matches($c13t, '(?m)^ZTADM 1\s*$')).Count
+    Note "T13 ZT13 compiled in $A by RUN.IN" 1 (Count-Of $o13c 'Compiled 1 program(s) with no errors')
+    $o13 = Invoke-SDInternal @("LOGTO $A", 'PHANTOM RUN BP ZT13', 'LOGTO SDSYS')
+    Show "LOGTO $A; PHANTOM RUN BP ZT13 (T13)" $o13
+    $ph13 = $null
+    for ($i = 0; $i -lt 45 -and $null -eq $ph13; $i++) { Start-Sleep -Seconds 2; $ph13 = Find-File (Join-Path $dirA 'bp') 'zt13.out' }
+    $p13t = $(if ($null -ne $ph13) { ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($ph13.FullName)) -replace "\xFE", "`n") -replace "`r", '' } else { '' })
+    Show "$A's zt13.out (the phantom's; waited up to 90 s)" $p13t
+    Note "T13 the phantom wrote its record in $A" $true ($null -ne $ph13)
+    Note "T13 the phantom is in $A ('ZTWHO $A'), not sdsys" 1 ([regex]::Matches($p13t, '(?im)^ZTWHO ' + [regex]::Escape($A) + '\s*$')).Count
+    Note "T13 the phantom is not the administrator ('ZTADM 0')" 1 ([regex]::Matches($p13t, '(?m)^ZTADM 0\s*$')).Count
+
     Step 'T8' "SDSYS: MODIFY.ACCOUNT $G SH-ON - allowed on a group account now (10102), not refused (10105)"
     $o8 = Invoke-SDSys @("MODIFY.ACCOUNT $G SH-ON")
     Show "MODIFY.ACCOUNT $G SH-ON (T8)" $o8
@@ -542,11 +624,13 @@ catch {
 finally {
     Write-Host ''
     Write-Host '== removing what this run made'
-    try { Show 'pointers' (Invoke-SDSys @("DELETE VOC $ptrA", "DELETE VOC $ptrG")) } catch { Write-Host "   DELETE VOC threw: $_" }
-    foreach ($d in @($sysBp, $sysObj)) { foreach ($p in @('zt1', 'zg6', 'zt9', 'ztw', 'ztd')) {
+    try { Show 'pointers' (Invoke-SDSys @("DELETE VOC $ptrA", "DELETE VOC $ptrG", "DELETE VOC $ptrZ")) } catch { Write-Host "   DELETE VOC threw: $_" }
+    foreach ($d in @($sysBp, $sysObj)) { foreach ($p in @('zt1', 'zg6', 'zt9', 'ztw', 'ztd', 'zt12', 'zt13', 'zt13.out')) {
         @(Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $p }) |
             ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue } } }
-    foreach ($x in @($G, $A, $N)) {
+    # T12 put $Z's Windows user in Administrators: taken out first, so DELETE.ACCOUNT meets the account as it made it
+    try { Remove-LocalGroupMember -Group (Get-LocalGroup -SID 'S-1-5-32-544').Name -Member $Z -ErrorAction Stop; Write-Host "   $Z taken out of Administrators" } catch { }
+    foreach ($x in @($G, $A, $N, $Z)) {
         if ($made -notcontains $x -and $null -eq (Get-Register $x)) { continue }
         # 5 Dec 26: one Y - delacc asks one question (delacc input yn); a second Y reached TCL as "Y is not in your VOC".
         try { Show "DELETE.ACCOUNT $x" (Invoke-SDSys @("DELETE.ACCOUNT $x", 'Y')) } catch { Write-Host "   DELETE.ACCOUNT $x threw: $_" }
