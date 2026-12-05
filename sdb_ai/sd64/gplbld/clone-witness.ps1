@@ -65,6 +65,10 @@
 # 05 Dec 26  InstallCore -Ui: setup at its screens, driven by witness-vm-ui.ps1 -Only coreinst (433, 440), the passwords in
 #            C:\sdw\ui-answers.txt; judged on that witness's exit.  Fetch: a file back through the guest agent in 1 MB parts,
 #            SHA-256 compared (the screenshots' zip; scp cannot reach a clone whose only ssh server listens on itself).
+# 05 Dec 26  Round M halted on one agent status read answering 500 "guest-exec-status failed - got timeout": that read is retried
+#            (5 in a row at most, each said); Fetch reads 256 KB parts, each read again whole up to 3 times (Opus review: the
+#            agent forgets a pid once answered); Fetch writes <local>.part and renames it only once the SHA-256 matched, so a
+#            failed fetch leaves no file to be counted present; RunStep -Patch with only host-only tools differing sends nothing.
 # END-HISTORY
 
 param(
@@ -275,9 +279,22 @@ function Invoke-AgentExec([string] $Cmd, [int] $WaitSec = 600) {
     $r = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/exec') @{
              command = @('powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', $enc) }
     if (-not $r.pid) { $why = 'agent exec gave no pid: ' + ($r | ConvertTo-Json -Compress); if ($script:PveSoft) { throw $why }; Fail $why }
+    $busy = 0
     for ($i = 0; $i -lt ($WaitSec / 2); $i++) {
         Start-Sleep -Seconds 2
-        $s = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/exec-status?pid=' + $r.pid)
+        # 5 Dec 26, round M: the agent answered one status read HTTP 500 "guest-exec-status failed - got timeout" while the
+        # command was still running; that read alone is retried (up to 5 in a row, each said), any other error is not
+        $soft = $script:PveSoft
+        $script:PveSoft = $true
+        try { $s = Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/exec-status?pid=' + $r.pid); $busy = 0 }
+        catch {
+            $why = $_.Exception.Message
+            if ($why -notmatch "guest-exec-status' failed - got timeout" -or $busy -ge 5) { if ($soft) { throw $why }; Fail $why }
+            $busy++
+            # Write-Host, not Say: Say's Write-Output would fold into this function's return value (test-psreturn-units)
+            Write-Host ('clone-witness: agent status read timed out (' + $busy + ' of 5 in a row); reading pid ' + $r.pid + ' again')
+            continue
+        } finally { $script:PveSoft = $soft }
         if ($s.exited) {
             # stderr carries PowerShell's CLIXML: progress records are dropped, its <S S="Error"> records decoded and kept (4 Dec 26:
             # dropping the whole CLIXML hid RunStep's "Access is denied"), and any plain line kept as it is
@@ -402,17 +419,42 @@ switch ($Action) {
         $r = Invoke-AgentExec ("`$f = Get-Item -LiteralPath '" + $Remote + "'; '' + `$f.Length + ' ' + (Get-FileHash -LiteralPath '" + $Remote + "' -Algorithm SHA256).Hash") 120
         if ($r[1] -notmatch '^(\d+) ([0-9A-F]{64})') { Fail ('cannot read ' + $Remote + ' on the clone: ' + $r[1]) }
         $size = [long]$Matches[1]; $want = $Matches[2]
-        $out = [IO.File]::Create($Local)
+        # 5 Dec 26, round M: a failed part left a 0-byte local file that a caller's Test-Path counted as fetched; the local
+        # file now exists only once its SHA-256 matched (a part file is written and renamed)
+        $part = $Local + '.part'
+        $out = [IO.File]::Create($part)
+        $done = $false
         try {
-            for ($off = [long]0; $off -lt $size; $off += 1048576) {
-                $r = Invoke-AgentExec ("`$s = [IO.File]::OpenRead('" + $Remote + "'); try { `$null = `$s.Seek(" + $off + ", 'Begin'); `$b = New-Object byte[] " +
-                                       [Math]::Min(1048576, $size - $off) + "; `$n = `$s.Read(`$b, 0, `$b.Length); [Convert]::ToBase64String(`$b, 0, `$n) } finally { `$s.Close() }") 300
-                $bytes = [Convert]::FromBase64String($r[1].Trim())
+            # 5 Dec 26 (Opus pre-run review, finding 1): the status read most likely to time out is the one carrying the finished
+            # part, and the agent forgets a pid once it has answered it, so a retried STATUS read cannot recover it.  A failed
+            # part is therefore read again whole (it changes nothing on the clone), 3 tries, each said; parts are 256 KB, not 1 MB.
+            $partSize = 262144
+            for ($off = [long]0; $off -lt $size; $off += $partSize) {
+                $want1 = [Math]::Min($partSize, $size - $off)
+                $cmd = "`$s = [IO.File]::OpenRead('" + $Remote + "'); try { `$null = `$s.Seek(" + $off + ", 'Begin'); `$b = New-Object byte[] " +
+                       $want1 + "; `$n = `$s.Read(`$b, 0, `$b.Length); [Convert]::ToBase64String(`$b, 0, `$n) } finally { `$s.Close() }"
+                $bytes = $null
+                for ($try = 1; $try -le 3 -and $null -eq $bytes; $try++) {
+                    $soft = $script:PveSoft
+                    $script:PveSoft = $true
+                    try {
+                        $r = Invoke-AgentExec $cmd 300
+                        $b64 = $r[1].Trim()
+                        $bytes = [Convert]::FromBase64String($b64)
+                        if ($r[0] -ne 0 -or $bytes.Length -ne $want1) { $bytes = $null; throw ('part read exit ' + $r[0] + ', ' + $b64.Length + ' base64 characters, not ' + $want1 + ' bytes') }
+                    } catch {
+                        $bytes = $null
+                        Say ('part at ' + $off + ' (' + $want1 + ' bytes), try ' + $try + ' of 3 failed: ' + $_.Exception.Message)
+                        if ($try -eq 3) { Fail ('fetch of ' + $Remote + ' gave up at offset ' + $off + ' after 3 tries') }
+                    } finally { $script:PveSoft = $soft }
+                }
                 $out.Write($bytes, 0, $bytes.Length)
             }
-        } finally { $out.Close() }
-        $got = (Get-FileHash -LiteralPath $Local -Algorithm SHA256).Hash
-        if ($got -ne $want) { Fail ('fetched ' + $Remote + ' but its SHA-256 here is ' + $got + ', on the clone ' + $want) }
+            $done = $true
+        } finally { $out.Close(); if (-not $done) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue } }
+        $got = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash
+        if ($got -ne $want) { Remove-Item -LiteralPath $part -Force; Fail ('fetched ' + $Remote + ' but its SHA-256 here is ' + $got + ', on the clone ' + $want) }
+        Move-Item -LiteralPath $part -Destination $Local -Force
         Say ('fetched ' + $Remote + ' -> ' + $Local + ' (' + $size + ' bytes, SHA-256 ' + $want + ' read back)')
     }
     { $_ -eq 'InstallCore' -or $_ -eq 'InstallSolo' } {
@@ -955,7 +997,10 @@ switch ($Action) {
                 if ($f -notmatch '^sdb_ai/sd64/gplbld/(verify|witness-vm)-[^/]+\.ps1$' -or $shipText.IndexOf($leaf, [StringComparison]::OrdinalIgnoreCase) -ge 0) { Refuse ('differs and may not be patched: ' + $f) }
                 $send += $f
             }
-            if ($send.Count -eq 0) { Refuse '-Patch with nothing to patch' }
+            # 5 Dec 26 (round M resumed after clone-witness's own Fetch fix): when every file that differs is a host-only tool, the
+            # clone runs exactly what it was installed with; nothing is sent and nothing recorded as patched.  An empty diff still refuses.
+            if ($send.Count -eq 0 -and $changed.Count -eq 0) { Refuse '-Patch with nothing to patch' }
+            if ($send.Count -eq 0) { Say ('-Patch: only host-only tools differ (' + ($changed -join ', ') + '); nothing sent, the clone runs what it was installed with') }
             Assert-FreePass
             # 4 Dec 26 (Fable, second review): recorded BEFORE the first write, so a Fail on a read-back cannot leave an earlier file
             # patched and unrecorded; a Snapshot refuses a patched clone and Rollback clears the field.
