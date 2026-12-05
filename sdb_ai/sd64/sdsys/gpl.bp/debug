@@ -18,6 +18,11 @@
 * 
 * 
 * START-HISTORY:
+* 5 Dec 26 Windows port - RELEASE_1.1 424: dbg.themed is set false at every entry.  It is a local, and exit.debug's theme.out read it
+*               unassigned when an entry left before theme.in: the IDE's silent run-on to its first breakpoint (ib.run), an unmet WATCH
+*               condition, or a program whose source is not found (allocate.new.program's return to exit.debug), on a full-screen
+*               terminal with no alternate screen (run.in's child; clone 201, round O: "Unassigned variable DBG.THEMED at
+*               line 718 of $debug" at the IDE's F7).
 * 14 Nov 26 Windows port - from Linux 64561d81 (S.230, RELEASE_1.1 286): the unused return.key and var.flags are gone.
 * 13 Nov 26 Windows port - RELEASE_1.1 253(b), run.in WITH debug: relay.on (a cross-process stop whose program is run.in's child, dbg.relay set by
 *               !RUNIN_DEBUG) has the full screen, the alternate screen and F4 / V as a program in this session does, because the child's
@@ -130,6 +135,7 @@ $define GUTTER.W               2       ;* the source's gutter: a mark (* a break
    *   to be shown (after the IDE's hand-over and a conditional WATCH may have sent the program straight on).
    alt.on = @false
    main.on = @false
+   dbg.themed = @false                  ;* 5 Dec 26 (RELEASE_1.1 424): a local; exit.debug's theme.out may come before any theme.in of this entry
    if ibk.mode + 0 = IBK.K.ARMED then debug.initialised = @false     ;* 2 Nov 26 (S.98 H2): CPROC does this before each command; an IDE session never passes through it, and a run-on in the 2nd run of a session ran to the end
    if not(debug.initialised) then gosub initialise
 

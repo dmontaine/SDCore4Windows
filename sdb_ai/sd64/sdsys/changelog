@@ -2,6 +2,13 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+5 Dec 26   THE DEBUGGER NO LONGER STOPS WITH "Unassigned variable DBG.THEMED".
+
+             What        - Debugging from the editor (F7) with lines marked, a WATCH whose condition was not met, or a
+                           program whose source could not be found, on a screen that has no alternate screen, ended with
+                           "Unassigned variable DBG.THEMED at line 718 of $debug".  The debugger now goes on as it should
+                           (to the marked line, or on past the WATCH).
+
 5 Dec 26   run.in WORKS FOR AN ACCOUNT WHOSE WINDOWS USER IS AN ADMINISTRATOR.
 
              What        - run.in <account> run (or debug) for a user account whose Windows user is in Administrators was

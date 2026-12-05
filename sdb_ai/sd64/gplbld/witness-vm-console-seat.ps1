@@ -25,6 +25,7 @@
 # NOT SHIPPED.  assert-current exempts every witness- script stage.py and sd.iss do not name.
 # START-HISTORY:
 # 05 Dec 26  New (RELEASE_1.1 424 D1, 456 page D).
+# 05 Dec 26  The leave ladder reads the last non-blank line first (round O: an old "Press Enter to return" above the prompt).
 # END-HISTORY
 
 param([string]$Config = '')
@@ -212,12 +213,16 @@ try {
         $cur = Read-ConScreen $sdPid
         $t = [string]$cur.Text
         $key = 'OFF{ENTER}'; $what = 'a prompt (or nothing known)'
-        if ($t -match 'Press Return to go back|Press Enter to return|SD stopped - the reason') { $key = '{ENTER}'; $what = 'a "press Return" input' }
-        elseif ($t -match '(?i)has changes\.  Save them') { $key = '{RIGHT}{ENTER}'; $what = 'the unsaved-tab box (Save,Discard,Cancel): Discard' }
-        elseif ($t -match 'Autos') { $key = '{F3}'; $what = 'the debugger: Stop' }
+        # the LAST non-blank line decides first: old text above it stays on the main screen (round O: a "Press Enter to return" left
+        # above ten ':' prompts took {ENTER} twelve times and sd.exe was left running)
+        $lastL = [string](@($t -split "`r?`n" | Where-Object { $_.Trim() -ne '' }) | Select-Object -Last 1)
+        # the full-screen boxes first (Opus review: one ending in a short line with ':' would otherwise be taken for the prompt)
+        if ($t -match '(?i)has changes\.  Save them') { $key = '{RIGHT}{ENTER}'; $what = 'the unsaved-tab box (Save,Discard,Cancel): Discard' }
         elseif ($t -match 'Delete this record\?') { $key = '{ESC}'; $what = 'the delete box: Cancel' }
-        # the prompt on the last line wins over old text above it (the program's ZD3 output stays on the main screen)
-        elseif ((@($t -split "`r?`n" | Where-Object { $_.Trim() -ne '' }) | Select-Object -Last 1) -match '^[^\r\n]{0,30}:\s*$') { $key = 'OFF{ENTER}'; $what = 'the prompt' }
+        elseif ($t -match 'Autos' -and $lastL -notmatch 'Press Return to go back') { $key = '{F3}'; $what = 'the debugger: Stop' }
+        elseif ($lastL -match '^[^\r\n]{0,30}:\s*$') { $key = 'OFF{ENTER}'; $what = 'the prompt' }
+        elseif ($lastL -match 'Press Return to go back|Press Enter to return|SD stopped - the reason') { $key = '{ENTER}'; $what = 'a "press Return" input' }
+        elseif ($t -match 'Press Return to go back|Press Enter to return|SD stopped - the reason') { $key = '{ENTER}'; $what = 'a "press Return" input (not on the last line)' }
         elseif ($t -match 'E edit, N new, D delete' -or $t -match 'ZD3') { $key = '{CTRL-Q}'; $what = 'the page or the IDE: leave' }
         if (-not $cur.Ok) { $what = 'an unreadable window (' + $cur.Why + ')' }
         Rep ('LEAVE ' + $i + ': ' + $what + ' -> ' + $key)

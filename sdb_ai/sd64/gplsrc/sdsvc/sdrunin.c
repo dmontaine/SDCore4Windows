@@ -13,6 +13,8 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 05 Dec 26 Windows port - RELEASE_1.1 424: the child's default DACL is UAC's (runin_default_dacl): with LUA_TOKEN alone an
+ *           administrator-backed child kept Administrators GENERIC_ALL there and died at start, 0xC0000142 (clone 201, round O T12).
  * 05 Dec 26 Windows port - RELEASE_1.1 424: runin_unelevate restricts with LUA_TOKEN; an administrator-backed USER account's child
  *           kept S-1-5-114 enabled, stayed elevated and was refused (clone 201, round N, T12).
  * 05 Dec 26 Windows port - RELEASE_1.1 467: comment only - store_acl's base grant covers sdrunin, not a USER account's child,
@@ -691,9 +693,53 @@ static BOOL group_sid(const char* name, BYTE* sid) {
   return LookupAccountNameA(NULL, name, (PSID)sid, &n, dom, &dl, &use);
 }
 
+/* 5 Dec 26 (RELEASE_1.1 424, round O T12): the default DACL UAC gives a filtered token - the token's user GENERIC_ALL, SYSTEM
+   GENERIC_ALL, its logon SID GENERIC_READ | GENERIC_EXECUTE.  An administrator's full token has Administrators GENERIC_ALL in its
+   place, and LUA_TOKEN keeps it while making Administrators deny-only, so the child could not use what it made itself and died
+   at start, 0xC0000142.  Measured on clone 201 as SYSTEM, 5 Dec (probe-unelevate2): LUA_TOKEN alone, 0xC0000142; with this DACL,
+   the child ran; a non-administrator's token, which has this DACL already, ran either way.  1 done; 0 not (why). */
+static int runin_default_dacl(HANDLE tok, char* why, size_t whylen) {
+  BYTE ubuf[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+  BYTE lbuf[sizeof(TOKEN_GROUPS) + SECURITY_MAX_SID_SIZE];
+  DWORD abuf[(sizeof(ACL) + 3 * (sizeof(ACCESS_ALLOWED_ACE) + SECURITY_MAX_SID_SIZE)) / sizeof(DWORD) + 1];
+  TOKEN_GROUPS* lg = (TOKEN_GROUPS*)lbuf;
+  TOKEN_DEFAULT_DACL dd;
+  PSID user;
+  DWORD n = 0;
+
+  if (!GetTokenInformation(tok, TokenUser, ubuf, sizeof(ubuf), &n)) {
+    say(why, whylen, "the account's token's user could not be read (error %lu)", (unsigned long)GetLastError());
+    return 0;
+  }
+  user = ((TOKEN_USER*)ubuf)->User.Sid;
+  n = 0;
+  if (!GetTokenInformation(tok, TokenLogonSid, lbuf, sizeof(lbuf), &n)) {
+    say(why, whylen, "the account's token's logon SID could not be read (error %lu)", (unsigned long)GetLastError());
+    return 0;
+  }
+  if (lg->GroupCount != 1) {
+    say(why, whylen, "the account's token holds %lu logon SIDs, not one", (unsigned long)lg->GroupCount);
+    return 0;
+  }
+  if (!InitializeAcl((PACL)abuf, sizeof(abuf), ACL_REVISION) ||
+      !AddAccessAllowedAce((PACL)abuf, ACL_REVISION, GENERIC_ALL, user) ||
+      !AddAccessAllowedAce((PACL)abuf, ACL_REVISION, GENERIC_ALL, (PSID)runin_system_sid) ||
+      !AddAccessAllowedAce((PACL)abuf, ACL_REVISION, GENERIC_READ | GENERIC_EXECUTE, lg->Groups[0].Sid)) {
+    say(why, whylen, "the child's default DACL could not be made (error %lu)", (unsigned long)GetLastError());
+    return 0;
+  }
+  dd.DefaultDacl = (PACL)abuf;
+  if (!SetTokenInformation(tok, TokenDefaultDacl, &dd, sizeof(dd))) {
+    say(why, whylen, "the child's default DACL could not be set (error %lu)", (unsigned long)GetLastError());
+    return 0;
+  }
+  return 1;
+}
+
 /* 2 Dec 26 (P2): the token a USER account's own Windows user would have from UAC, never more.  S4U gives an administrator a
    FULL token (Administrators enabled, High integrity); the child gets a copy with Administrators deny-only and Medium
-   integrity.  A token that was not an administrator's is copied unchanged.  *out is the new primary token, which the caller
+   integrity.  Every token, an administrator's or not, is filtered with LUA_TOKEN and given UAC's default DACL (a
+   non-administrator's already had that DACL and nothing UAC filters).  *out is the new primary token, which the caller
    closes; 1 done, 0 not (why).  runin_token_ok then asks the result, not this. */
 static int runin_unelevate(HANDLE tok, HANDLE* out, char* why, size_t whylen) {
   SID_AND_ATTRIBUTES dis[1];
@@ -736,6 +782,8 @@ static int runin_unelevate(HANDLE tok, HANDLE* out, char* why, size_t whylen) {
       goto fail;
     }
   }
+  if (!runin_default_dacl(*out, why, whylen))
+    goto fail;
   return 1;
 
 fail:

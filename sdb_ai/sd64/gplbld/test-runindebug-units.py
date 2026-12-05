@@ -650,11 +650,19 @@ def text_rows(t):
                  and '"D:P(A;;GA;;;SY)(A;;GA;;;%s)(A;;GA;;;%s)(A;;0x%lx;;;BA)"' in rs and "(unsigned long)(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE)" in rs, ""))
     st = body(sr, "int sdrunin_strip_privileges(")
     ue = body(sr, "static int runin_unelevate(")
+    dd_ = body(sr, "static int runin_default_dacl(")
     rows.append(("W2", "privileges are REMOVED (never disabled or enabled), all but SeChangeNotifyPrivilege, and what is left is read back; the one "
-                 "integrity the service sets is Medium, and only when it was above; Administrators is made deny-only",
+                 "integrity the service sets is Medium, and only when it was above; Administrators is made deny-only (LUA_TOKEN); the default "
+                 "DACL is UAC's: the user and SYSTEM all, the logon SID read and execute, nothing else",
                  "tp->Privileges[n].Attributes = SE_PRIVILEGE_REMOVED;" in st and "(tp->PrivilegeCount > 1) ||" in st
                  and st.count('"SeChangeNotifyPrivilege"') == 1
-                 and "SE_PRIVILEGE_ENABLED" not in sr and sr.count("SetTokenInformation") == 1 and "SetTokenInformation(*out, TokenIntegrityLevel" in ue
+                 and "SE_PRIVILEGE_ENABLED" not in sr and sr.count("SetTokenInformation(") == 2 and "SetTokenInformation(*out, TokenIntegrityLevel" in ue
+                 and "  if (!runin_default_dacl(*out, why, whylen))\n    goto fail;\n  return 1;" in ue
+                 and "SetTokenInformation(tok, TokenDefaultDacl, &dd, sizeof(dd))" in dd_
+                 and "AddAccessAllowedAce((PACL)abuf, ACL_REVISION, GENERIC_ALL, user)" in dd_
+                 and "AddAccessAllowedAce((PACL)abuf, ACL_REVISION, GENERIC_ALL, (PSID)runin_system_sid)" in dd_
+                 and "AddAccessAllowedAce((PACL)abuf, ACL_REVISION, GENERIC_READ | GENERIC_EXECUTE, lg->Groups[0].Sid)" in dd_
+                 and dd_.count("AddAccessAllowedAce(") == 3
                  and "if (rid > SECURITY_MANDATORY_MEDIUM_RID) {" in ue and "CreateWellKnownSid(WinMediumLabelSid" in ue
                  and "dis[0].Sid = (PSID)runin_admins_sid;" in ue and "CreateRestrictedToken(tok, LUA_TOKEN, 1, dis, 0, NULL, 0, NULL, out)" in ue, ""))
     co = body(sr, "static int runin_client_ok(")
@@ -947,6 +955,10 @@ MUTANTS = [
     # 5 Dec 26 (RELEASE_1.1 424, round N T12): without LUA_TOKEN an administrator's child keeps S-1-5-114 enabled and stays elevated
     ("sdsvc/sdrunin.c", "the child's token is restricted without LUA_TOKEN (an administrator-backed account's child stays elevated)",
      "CreateRestrictedToken(tok, LUA_TOKEN, 1, dis,", "CreateRestrictedToken(tok, 0, 1, dis,"),
+    # 5 Dec 26 (RELEASE_1.1 424, round O T12): without UAC's default DACL an administrator's child dies at start, 0xC0000142
+    ("sdsvc/sdrunin.c", "the child keeps the full token's default DACL (an administrator-backed child dies at start)",
+     "  if (!runin_default_dacl(*out, why, whylen))\n    goto fail;\n", ""),
+    ("sdsvc/sdrunin.c", "the default DACL gives the logon SID all access", "GENERIC_READ | GENERIC_EXECUTE, lg->Groups[0].Sid)", "GENERIC_ALL, lg->Groups[0].Sid)"),
 ]
 
 
