@@ -5,6 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action Put         -Id 201 -Local <file> -Remote 'C:\sdw\x'
 #   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action Get         -Id 201 -Remote 'C:\sdw\x' -Local <file>
 #   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action InstallCore -Id 201 -Installer <sd-setup.exe> [-Tasks '...']
+#   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action InstallSolo -Id 201 -Installer <sd-solo-setup.exe> [-SoloAnswers 'api=local;ssh=local']
 #   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action Remove      -Id 201
 #   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action List
 #   powershell -ExecutionPolicy Bypass -File clone-witness.ps1 -Action Snapshot    -Id 201 -Name installed
@@ -55,10 +56,13 @@
 #            clone's broker.log must show the wall 1a refusal, 443).  New-TestPassword at the top, -Plain for an askpass password.
 # 04 Dec 26  -Patch also sends an unshipped witness-vm-*.ps1 (round E's fixes went to the clone without a second install).
 # 04 Dec 26  Send-CloneFile: a patched file over 60000 bytes goes in parts joined on the clone (round F: the agent's 61440 limit).
+# 04 Dec 26  InstallSolo (RELEASE_1.1 462, "Then Solo"): InstallCore's sign-in and task, with Solo's own control file
+#            (sd-solo-setup.conf beside the installer: admin-password and -SoloAnswers) and /ACCOUNTPASSWORDFILE; both files are
+#            deleted on the clone right after setup; judged on setup.log's control-file, solo-setup and solo-machine lines.
 # END-HISTORY
 
 param(
-    [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'PutTree', 'InstallCore', 'SignInSdsys', 'SignInTester', 'RunStep', 'Remove', 'List',
+    [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'PutTree', 'InstallCore', 'InstallSolo', 'SignInSdsys', 'SignInTester', 'RunStep', 'Remove', 'List',
                  'Start', 'Stop', 'Snapshot', 'Rollback', 'SeedRadmin', 'RemotePipe')] [string] $Action = 'List',
     [string] $Budget = '',
     [switch] $Patch,
@@ -71,6 +75,7 @@ param(
     [string] $Remote = '',
     [string] $Installer = '',
     [string] $Tasks = '',
+    [string] $SoloAnswers = 'api=local;ssh=local;os-access=none;start=menu;viewer=none',
     [switch] $RemoveOpenSsh,
     [switch] $KeptReinstall,
     [switch] $KeepLeftover
@@ -101,7 +106,7 @@ if (-not (Test-Path -LiteralPath $TokenFile)) { Refuse ('no token at ' + $TokenF
 $Token = (Get-Content -LiteralPath $TokenFile -TotalCount 1).Trim()
 if ($Action -ne 'List' -and ($Id -lt 200 -or $Id -gt 299)) { Refuse ('-Id ' + $Id + ' is outside this agent''s range 200-299') }
 # 4 Dec 26 (Fable): Exec of a script file (-Local) is a test run too - run C escaped both gates - so it states a budget as well
-if ((@('New', 'PutTree', 'InstallCore', 'SignInSdsys', 'SignInTester', 'RunStep') -contains $Action) -or ($Action -eq 'Exec' -and $Local -ne '')) {
+if ((@('New', 'PutTree', 'InstallCore', 'InstallSolo', 'SignInSdsys', 'SignInTester', 'RunStep') -contains $Action) -or ($Action -eq 'Exec' -and $Local -ne '')) {
     if ($Budget.Trim() -eq '') { Refuse ('-Action ' + $Action + ' is a test run: give -Budget ''<the runs planned, and which one this is>'' (CLAUDE.md, a testing budget)') }
     Say ('budget: ' + $Budget.Trim())
 }
@@ -381,35 +386,74 @@ switch ($Action) {
         if ($sr[0] -ne 0) { Fail ('scp exit ' + $sr[0]) }
         Say ('got ' + $Remote + ' -> ' + $Local + ' (' + (Get-Item -LiteralPath $Local).Length + ' bytes)')
     }
-    'InstallCore' {
+    { $_ -eq 'InstallCore' -or $_ -eq 'InstallSolo' } {
         if ($Installer -eq '' -or -not (Test-Path -LiteralPath $Installer)) { Refuse ('-Installer not found: ' + $Installer) }
+        # 4 Dec 26 - InstallSolo: the same sign-in, task and reboot as InstallCore; what differs is the answers (Solo's control file
+        # and /ACCOUNTPASSWORDFILE, both shipped installer features) and how the result is judged (setup.log, below).
+        $isSolo = $Action -eq 'InstallSolo'
+        $exeName = Split-Path -Leaf $Installer
+        if ($isSolo -and $exeName -notlike 'sd-solo-setup*.exe') { Refuse ('InstallSolo needs a Solo installer (sd-solo-setup*.exe), not ' + $exeName) }
+        if (-not $isSolo -and $exeName -like 'sd-solo-setup*') { Refuse ('InstallCore was given the Solo installer ' + $exeName + ': use InstallSolo') }
+        $soloLines = @()
+        if ($isSolo) {
+            if ($RemoveOpenSsh -or $KeptReinstall -or $Tasks -ne '') { Refuse 'InstallSolo takes none of -RemoveOpenSsh, -KeptReinstall, -Tasks (its answers are -SoloAnswers)' }
+            foreach ($a in @($SoloAnswers.Split(';') | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+                if ($a -notmatch '^((api|ssh)=(off|local|open)|os-access=(none|sh|os|both)|start=(menu|terminal)|viewer=none)$') { Refuse ('-SoloAnswers item not accepted here: ' + $a) }
+                $soloLines += $a
+            }
+            Say ('Solo control file answers: ' + ($soloLines -join ', ') + ' (and admin-password; the account password goes by /ACCOUNTPASSWORDFILE)')
+        }
         Assert-FreePass
         $man = Get-Manifest
         Say ('installing ' + $Installer + ' (' + (Get-Item -LiteralPath $Installer).LastWriteTime.ToString('s') + '), source ' + $man[1])
         $ip = Get-Ip
         # three test passwords for THIS clone, kept beside its state (never printed), and an answer file made from them
         $sec = Join-Path $StateDir ($Id.ToString() + '.secrets')
-        $pw = @{ 'sdsys-password' = (New-TestPassword); 'sdsys-sd-password' = (New-TestPassword); 'account-password' = (New-TestPassword) }
+        $dir = 'C:\sdw'
+        if ($isSolo) {
+            $pw = @{ 'solo-admin-password' = (New-TestPassword); 'solo-account-password' = (New-TestPassword) }
+            if ($pw['solo-admin-password'] -eq $pw['solo-account-password']) { Fail 'the two generated passwords are the same' }
+        } else {
+            $pw = @{ 'sdsys-password' = (New-TestPassword); 'sdsys-sd-password' = (New-TestPassword); 'account-password' = (New-TestPassword) }
+        }
         ($pw.GetEnumerator() | ForEach-Object { $_.Key + '=' + $_.Value }) | Set-Content -LiteralPath $sec -Encoding ASCII
         Say ('test passwords for clone ' + $Id + ' kept in ' + $sec + ' (not shown)')
         $ans = Join-Path $StateDir ($Id.ToString() + '-sd-setup.conf')
-        Copy-Item -LiteralPath $sec -Destination $ans -Force
-        $dir = 'C:\sdw'
-        $exeName = Split-Path -Leaf $Installer
+        $acct = Join-Path $StateDir ($Id.ToString() + '-acct.txt')
+        if ($isSolo) {
+            [IO.File]::WriteAllText($ans, ((@('[install]', ('admin-password=' + $pw['solo-admin-password'])) + $soloLines) -join "`r`n") + "`r`n", [Text.Encoding]::ASCII)
+            [IO.File]::WriteAllText($acct, $pw['solo-account-password'] + "`r`n", [Text.Encoding]::ASCII)
+        } else {
+            Copy-Item -LiteralPath $sec -Destination $ans -Force
+        }
         try {
             & $PSCommandPath -Action Put -Id $Id -Local $Installer -Remote ($dir + '\' + $exeName)
             if ($LASTEXITCODE -ne 0) { Fail 'copying the installer failed' }
-            & $PSCommandPath -Action Put -Id $Id -Local $ans -Remote ($dir + '\sd-setup.conf')
+            & $PSCommandPath -Action Put -Id $Id -Local $ans -Remote ($dir + '\' + $(if ($isSolo) { 'sd-solo-setup.conf' } else { 'sd-setup.conf' }))
             if ($LASTEXITCODE -ne 0) { Fail 'copying the answer file failed' }
+            if ($isSolo) {
+                & $PSCommandPath -Action Put -Id $Id -Local $acct -Remote ($dir + '\acct.txt')
+                if ($LASTEXITCODE -ne 0) { Fail 'copying the account password file failed' }
+            }
             # 4 Dec 26 - THE RELEASE LAYOUT: an ssh-server\OpenSSH-Win64-*.msi beside the installer goes beside it on the clone too
             # (sd.iss FindBeside), so "Install the OpenSSH server" installs offline as it does from the release folder.
             foreach ($m in @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $Installer) 'ssh-server') -Filter 'OpenSSH-Win64-*.msi' -ErrorAction SilentlyContinue)) {
                 & $PSCommandPath -Action Put -Id $Id -Local $m.FullName -Remote ($dir + '\ssh-server\' + $m.Name)
                 if ($LASTEXITCODE -ne 0) { Fail ('copying ' + $m.Name + ' failed') }
             }
+            # Fable 4 Dec 26: Solo's installer REFUSES a package without ssh-server\*.msi AND python\python-3*-amd64.exe beside it
+            # (sd-solo.iss ~1047, the owner's 27 Sep ruling), with a MsgBox /SUPPRESSMSGBOXES does not answer.  Both go, or no install.
+            if ($isSolo) {
+                $py = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $Installer) 'python') -Filter 'python-3*-amd64.exe' -ErrorAction SilentlyContinue)
+                $ms = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $Installer) 'ssh-server') -Filter '*.msi' -ErrorAction SilentlyContinue)
+                if ($py.Count -lt 1 -or $ms.Count -lt 1) { Fail ('Solo''s package needs ssh-server\*.msi and python\python-3*-amd64.exe beside ' + $Installer + ': found ' + $ms.Count + ' and ' + $py.Count) }
+                & $PSCommandPath -Action Put -Id $Id -Local $py[0].FullName -Remote ($dir + '\python\' + $py[0].Name)
+                if ($LASTEXITCODE -ne 0) { Fail ('copying ' + $py[0].Name + ' failed') }
+                Say ('beside the installer on the clone: ssh-server\' + $ms[0].Name + ', python\' + $py[0].Name)
+            }
         } finally {
-            Remove-Item -LiteralPath $ans -Force -ErrorAction SilentlyContinue
-            Say ('local answer file deleted: ' + (-not (Test-Path -LiteralPath $ans)))
+            Remove-Item -LiteralPath $ans, $acct -Force -ErrorAction SilentlyContinue
+            Say ('local answer files deleted: ' + (-not (Test-Path -LiteralPath $ans) -and -not (Test-Path -LiteralPath $acct)))
         }
         # 03 Dec 26 - FROM A SIGNED-IN DESKTOP, NOT FROM ssh.  The first silent install ran setup from tester's ssh session: SD
         # grants administration only to an elevated process ON A DESKTOP (kernel.c 345-393, the owner's 5 Sep ruling), so every
@@ -418,6 +462,11 @@ switch ($Action) {
         # highest run level on that desktop.  The task script then turns the automatic sign-in off again and removes itself.
         # The password reaches the clone in a script file (scp), never on a command line; that file deletes itself.
         $taskArg = if ($Tasks -ne '') { ' /TASKS="' + $Tasks + '"' } else { '' }
+        if ($isSolo) { $taskArg = ' /ACCOUNTPASSWORDFILE="' + $dir + '\acct.txt"' }
+        # Solo's installer leaves both answer files to its caller ("The file is the caller's to delete", sd-solo.iss): deleted
+        # right after setup, and their absence written to run-install.log, which the judging below requires.
+        $soloClean = if ($isSolo) { "Remove-Item -LiteralPath '$dir\acct.txt', '$dir\sd-solo-setup.conf' -Force -ErrorAction SilentlyContinue; " +
+                                    "('solo answer files gone: ' + (-not (Test-Path -LiteralPath '$dir\acct.txt') -and -not (Test-Path -LiteralPath '$dir\sd-solo-setup.conf'))) | Add-Content `$log" } else { "" }
         $testerPw = New-TestPassword
         Add-Content -LiteralPath $sec -Value ('tester-password=' + $testerPw) -Encoding ASCII
         $wlKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
@@ -430,6 +479,7 @@ switch ($Action) {
             "('sshd before setup: ' + ((@('C:\Windows\System32\OpenSSH\sshd.exe', 'C:\Program Files\OpenSSH\sshd.exe') | ForEach-Object { `$_ + '=' + (Test-Path -LiteralPath `$_) }) -join ', ')) | Add-Content `$log",
             "`$p = Start-Process -FilePath '$dir\$exeName' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$dir\setup.log`"$taskArg' -Wait -PassThru",
             "('setup exit ' + `$p.ExitCode) | Add-Content `$log",
+            $soloClean,
             "Set-ItemProperty -Path '$wlKey' -Name AutoAdminLogon -Value '0'",
             "Set-ItemProperty -Path '$wlKey' -Name ForceAutoLogon -Value '0'",
             "Remove-ItemProperty -Path '$wlKey' -Name DefaultPassword -ErrorAction SilentlyContinue",
@@ -556,6 +606,25 @@ switch ($Action) {
         if ($RemoveOpenSsh -and $runLog -notmatch '(?m)^sshd before setup: .*sshd\.exe=False, .*sshd\.exe=False\s*$') {
             Fail 'an sshd.exe was still on the clone when setup started, after the removal and the reboot'
         }
+        if ($isSolo) {
+            # 4 Dec 26 - SOLO IS JUDGED ON ITS OWN LOG (sd-solo.iss): the control file's and the account file's fate (PasswordFate),
+            # then the two steps' exit lines (AppendSummary).  A refused password, an ignored file, a question asked, "NOT
+            # INSTALLED", "steps not completed" or a non-zero exit fails it.
+            $r = Invoke-AgentExec ("'sd-solo.exe there: ' + (Test-Path -LiteralPath 'C:\Users\tester\SDCoreSolo\usr\bin\sd-solo.exe'); " +
+                                   "Select-String -LiteralPath '$dir\setup.log' -Pattern 'SD Core Solo: (control file|command line account|/ACCOUNTPASSWORDFILE|NOT INSTALLED|steps not completed|solo-setup \(exit|solo-machine \S+ \(exit|python \(exit)' | ForEach-Object { `$_.Line }")
+            Write-Output $r[1]
+            $wants = @('setup exit 0', 'solo answer files gone: True')
+            foreach ($w in $wants) { if ($runLog -notmatch ('(?m)^' + [regex]::Escape($w) + '\s*$')) { Fail ('run-install.log does not say: ' + $w) } }
+            $wants = @('sd-solo.exe there: True', 'sd-solo-setup.conf; admin-password given, accepted', 'acct.txt": given, accepted',
+                       'SD Core Solo: solo-setup (exit 0)', 'SD Core Solo: solo-machine Install (exit 0)')
+            foreach ($w in $wants) { if ($r[1] -notmatch [regex]::Escape($w)) { Fail ('setup.log does not say: ' + $w) } }
+            # Fable 4 Dec 26: only Setup's own lines are read (selected above) - the step reports AppendSummary copies in carry
+            # "0 refused", "must be refused" and "asked for: open" on a good install.
+            if ($r[1] -match 'given, refused|IGNORED|asked for|NOT INSTALLED|steps not completed|\(exit [1-9]') { Fail 'setup.log has a refusal, an ignored file, a question or a failed step (above)' }
+            $st = Read-State; Set-Field $st 'installedTree' $man[0]; Set-Field $st 'installedManifest' $man[1]; Set-Field $st 'installedProduct' 'Solo'; Save-State $st
+            Say ('Solo install done: both answer files deleted, both passwords accepted, solo-setup and solo-machine exit 0; installed from ' + $man[1])
+            exit 0
+        }
         $r = Invoke-AgentExec ("'answer file still there: ' + (Test-Path '$dir\sd-setup.conf'); " +
                                "Select-String -LiteralPath '$dir\setup.log' -Pattern 'SD: silent install|refusing|exited [1-9]' | ForEach-Object { `$_.Line.Substring(24) }; " +
                                "'--- finish-install-silent.log'; Get-Content 'C:\ProgramData\SD\finish-install-silent.log' -ErrorAction SilentlyContinue | " +
@@ -572,7 +641,7 @@ switch ($Action) {
             if ($r[1] -notmatch [regex]::Escape($want)) { Fail ('finish-install''s log does not say: ' + $want) }
         }
         if ($r[1] -match 'a password step FAILED|ERROR:') { Fail 'finish-install reported a failed step (its log above)' }
-        $st = Read-State; Set-Field $st 'installedTree' $man[0]; Set-Field $st 'installedManifest' $man[1]; Save-State $st
+        $st = Read-State; Set-Field $st 'installedTree' $man[0]; Set-Field $st 'installedManifest' $man[1]; Set-Field $st 'installedProduct' 'Core'; Save-State $st
         Say ('install done: answer file deleted, three passwords set, the check ran; installed from ' + $man[1])
     }
     'PutTree' {
@@ -763,6 +832,7 @@ switch ($Action) {
         if ($isWit -and $Sections -notmatch '^[a-z0-9]+(,[a-z0-9]+)*$') { Refuse ('a witness-vm script needs -Sections a[,b...] (letters and digits): ' + $Sections) }
         if (-not $isWit -and $Sections -ne '') { Refuse '-Sections is only for a witness-vm script' }
         $st = Read-State
+        if ($st.installedProduct -eq 'Solo' -and -not $isWit) { Refuse ('the clone has SD Core Solo installed: ' + $Step + ' is a VerifyInstall2 step for SD Core') }
         $now = Get-Manifest
         Say ('here now:          ' + $now[1])
         Say ('source on clone:   ' + $(if ($st.manifest) { $st.manifest } else { '(none: PutTree not run)' }))
@@ -1005,8 +1075,13 @@ namespace SdCw {
         Wait-Task $up ('snapshot ' + $Name)
         Set-Field $st ('snap-' + $Name) ([pscustomobject]@{ tree = $st.tree; manifest = $st.manifest; installedTree = $st.installedTree;
                                                            coreTree = $st.coreTree; soloTree = $st.soloTree;
-                                                           installedManifest = $st.installedManifest; time = (Get-Date -Format s) })
+                                                           installedManifest = $st.installedManifest; installedProduct = $st.installedProduct;
+                                                           time = (Get-Date -Format s) })
         Save-State $st
+        # 4 Dec 26 (Fable): the test passwords belong to the snapshot - InstallSolo/InstallCore rewrite <id>.secrets, and a
+        # rollback to an older snapshot must find that snapshot's.  Kept beside it as <id>.secrets-<name>; never printed.
+        $secNow = Join-Path $StateDir ($Id.ToString() + '.secrets')
+        if (Test-Path -LiteralPath $secNow) { Copy-Item -LiteralPath $secNow -Destination ($secNow + '-' + $Name) -Force; Say ('test passwords kept with snapshot ' + $Name + ' (not shown)') }
         $have = @(Invoke-Pve 'GET' ('/nodes/' + $Node + '/qemu/' + $Id + '/snapshot') | ForEach-Object { $_.name })
         Say ('snapshots now: ' + ($have -join ', ') + '; ' + $Name + ' holds ' + $desc)
         if ($have -notcontains $Name) { Fail ('snapshot ' + $Name + ' is not listed') }
@@ -1070,8 +1145,13 @@ namespace SdCw {
         Say ('host now     ' + (Get-Date).ToUniversalTime().ToString('s'))
         # 4. the manifest goes back with the machine
         foreach ($k in @('tree', 'manifest', 'installedTree', 'installedManifest', 'coreTree', 'soloTree')) { Set-Field $st $k $snap.$k }
+        # 4 Dec 26 - which product the snapshot holds; a snapshot from before InstallSolo existed holds Core or nothing
+        Set-Field $st 'installedProduct' $(if ($snap.installedProduct) { [string]$snap.installedProduct } elseif ($snap.installedTree) { 'Core' } else { '' })
         Set-Field $st 'patched' ''
         Save-State $st
+        $secNow = Join-Path $StateDir ($Id.ToString() + '.secrets')
+        if (Test-Path -LiteralPath ($secNow + '-' + $Name)) { Copy-Item -LiteralPath ($secNow + '-' + $Name) -Destination $secNow -Force; Say ('test passwords of snapshot ' + $Name + ' restored (not shown)') }
+        else { Say ('no test passwords kept with snapshot ' + $Name + ': ' + $secNow + ' left as it is') }
         Say ('clone ' + $Id + ' is back at ' + $Name + ' (' + $snap.time + '): source ' + $(if ($snap.manifest) { $snap.manifest } else { 'none' }) +
              '; installed ' + $(if ($snap.installedManifest) { $snap.installedManifest } else { 'none' }))
     }
