@@ -42,7 +42,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile($target, [ref]$
 if ($err.Count -ne 0) { [Console]::Out.WriteLine("CANNOT RUN: ssh-preflight.ps1 has $($err.Count) parse errors"); exit 2 }
 
 $fn = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-Directives' }, $true))
-$want = @('SdBegin', 'SdEnd', 'RadminBeginPrefix', 'RadminEnd')
+$want = @('SdBegin', 'SdEnd', 'RadminBeginPrefix', 'RadminEnd', 'ListenBegin', 'ListenEnd', 'ListenOurs')
 $assigns = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and
             $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
             $want -contains $n.Left.VariablePath.UserPath }, $false))
@@ -88,6 +88,26 @@ try {
     $rows += , @('P5 CONTROL a directive somebody else added outside both blocks is seen', ($r -match 'PermitRootLogin yes'), $r)
     $r = Get-For 'after' ($stock + $open + @('Match Group developers', '    ForceCommand none'))
     $rows += , @('P6 CONTROL a directive after the fence''s END is seen', (($r -match 'Match Group developers') -and ($r -match 'ForceCommand none')), $r)
+    # 05 Dec 26 - RELEASE_1.1 468: the local-only listen block (allow-ssh-groups.ps1 writes it, and keeps it through an uninstall)
+    $listen = @($ListenBegin, 'ListenAddress 127.0.0.1', 'ListenAddress ::1', $ListenEnd)
+    $r = Get-For 'listen' ($sdBlock + $listen + $stock);  $rows += , @('P7 SD''s local-only listen block is not counted', ($r -ceq $base), $r)
+    $r = Get-For 'listenonly' ($stock + $listen);         $rows += , @('P8 the block left alone after an uninstall is not counted', ($r -ceq $base), $r)
+    $r = Get-For 'listenplus' ($sdBlock + @($ListenBegin, 'ListenAddress 127.0.0.1', 'ListenAddress 0.0.0.0', 'ListenAddress ::1', $ListenEnd) + $stock)
+    $rows += , @('P9 CONTROL any other line inside the listen markers is seen', (($r -match 'ListenAddress 0\.0\.0\.0') -and ($r -notmatch '127\.0\.0\.1')), $r)
+    # P10: the markers are allow-ssh-groups.ps1's, character for character (the writer and this reader must agree)
+    $asgPath = Join-Path (Split-Path -Parent $target) 'allow-ssh-groups.ps1'
+    $asgText = [IO.File]::ReadAllText($asgPath)
+    $asgOk = ($asgText.Contains("`$listenBegin = '" + $ListenBegin + "'")) -and ($asgText -match ('\$listenEnd\s+= ''' + [regex]::Escape($ListenEnd) + ''''))
+    $rows += , @('P10 the listen markers equal allow-ssh-groups.ps1''s $listenBegin / $listenEnd', $asgOk, $asgPath)
+    # P11 MUTANT: Get-Directives without the listen arm (the code before 468) counts the block, as round M's reinstall met it
+    $oldGd = $fn[0].Extent.Text -replace '(?m)^\s*if \(\$inListen -and \(\$ListenOurs -ceq \$d\)\) \{ continue \}\r?\n', ''
+    if ($oldGd -eq $fn[0].Extent.Text) { $rows += , @('P11 MUTANT applied', $false, 'the listen line was not found to remove') }
+    else {
+        Invoke-Expression $oldGd
+        $r = Get-For 'listenmut' ($stock + $listen)
+        $rows += , @('P11 MUTANT without the listen arm the block is counted and caught', ($r -cne $base), $r)
+        Invoke-Expression $fn[0].Extent.Text
+    }
 
     $sys = 'C:\WINDOWS\System32\OpenSSH'; $pf = 'C:\Program Files\OpenSSH'; $dirs = @($sys, $pf)
     $r = Select-SshDir $dirs ($pf + '\sshd.exe') @($sys, $pf);  $rows += , @('S1 both, the service the MSI''s: Program Files', ($r -eq $pf), $r)
@@ -129,6 +149,6 @@ foreach ($row in $rows) {
     if (-not $ok) { $bad++ }
     [Console]::Out.WriteLine(('  [{0}] {1}{2}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $row[0], $(if ($ok) { '' } else { '   <- ' + $row[2] })))
 }
-if ($rows.Count -ne 18) { [Console]::Out.WriteLine("CANNOT RUN: expected 18 rows, made $($rows.Count)"); exit 2 }
+if ($rows.Count -ne 23) { [Console]::Out.WriteLine("CANNOT RUN: expected 23 rows, made $($rows.Count)"); exit 2 }
 [Console]::Out.WriteLine("test-sshpreflight-units: $($rows.Count - $bad) of $($rows.Count) passed")
 if ($bad) { exit 1 } else { exit 0 }

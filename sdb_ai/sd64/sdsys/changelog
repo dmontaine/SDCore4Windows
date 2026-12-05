@@ -2,6 +2,16 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+5 Dec 26   SETUP INSTALLS AGAIN OVER SD'S OWN "THIS COMPUTER ONLY" ssh SETTING.
+
+             What        - Setup no longer refuses with "The Windows ssh server on this computer has already been
+                           configured by somebody ... Added: ListenAddress 127.0.0.1; ListenAddress ::1" when those
+                           two lines are the ones SD wrote to keep ssh to this computer.  An uninstall keeps them, so
+                           installing again after an uninstall was refused, as was installing over an SD whose ssh
+                           was set to this computer only.
+             Does NOT    - Ignore any other line, including one added between SD's own marker lines; Setup still
+                           refuses an ssh configuration somebody else has changed.
+
 5 Dec 26   OS.EXECUTE AND SH WORK IN A SESSION THAT LOGGED IN OVER THE API.
 
              What        - A program run over the SD Core API, in an account allowed OS.EXECUTE or the shell, can run

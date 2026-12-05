@@ -125,6 +125,16 @@ $SdEnd     = '# --- END SD ssh-only model ---'
 $RadminBeginPrefix = '# --- BEGIN SD remote administration (RELEASE_1.1 202)'
 $RadminEnd         = '# --- END SD remote administration ---'
 
+# 05 Dec 26 - RELEASE_1.1 468.  THE LOCAL-ONLY LISTEN BLOCK IS SD'S TOO.  allow-ssh-groups.ps1 writes it (RELEASE_1.1 439, the
+# default: ssh reachable from this computer only) and its -Remove KEEPS it through an uninstall (RELEASE_1.1 450, as Linux keeps
+# its drop-in).  Read as somebody else's settings it refused the reinstall after every such uninstall, and every upgrade over a
+# default install (round M on clone 201: "Added: ListenAddress 127.0.0.1; ListenAddress ::1").  The markers are
+# allow-ssh-groups.ps1's $listenBegin / $listenEnd exactly.  NARROWER THAN THE OTHER TWO: inside these markers only the two
+# loopback lines SD writes are left out; any other line there is counted, so the markers cannot hide a directive.
+$ListenBegin = '# --- BEGIN SD local-only ssh (RELEASE_1.1 439) ---'
+$ListenEnd   = '# --- END SD local-only ssh ---'
+$ListenOurs  = @('ListenAddress 127.0.0.1', 'ListenAddress ::1')
+
 $reasons = New-Object System.Collections.ArrayList
 $verdict = 0
 
@@ -294,15 +304,20 @@ function Get-Directives([string]$path) {
     $out = New-Object System.Collections.ArrayList
     $inOurs = $false
     $inRadmin = $false
+    $inListen = $false
     foreach ($line in (Get-Content -LiteralPath $path -ErrorAction Stop)) {
         $t = $line.Trim()
         if ($t -eq $SdBegin) { $inOurs = $true;  continue }
         if ($t -eq $SdEnd)   { $inOurs = $false; continue }
         if ($t.StartsWith($RadminBeginPrefix)) { $inRadmin = $true;  continue }
         if ($t -eq $RadminEnd)                 { $inRadmin = $false; continue }
+        if ($t -eq $ListenBegin) { $inListen = $true;  continue }
+        if ($t -eq $ListenEnd)   { $inListen = $false; continue }
         if ($inOurs -or $inRadmin) { continue }
         if ($t -eq '' -or $t.StartsWith('#')) { continue }
-        $null = $out.Add(($t -replace '\s+', ' '))   # tabs and spaces compare equal
+        $d = ($t -replace '\s+', ' ')                 # tabs and spaces compare equal
+        if ($inListen -and ($ListenOurs -ceq $d)) { continue }
+        $null = $out.Add($d)
     }
     return $out
 }
