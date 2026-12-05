@@ -13,6 +13,8 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 05 Dec 26 Windows port - RELEASE_1.1 424: runin_unelevate restricts with LUA_TOKEN; an administrator-backed USER account's child
+ *           kept S-1-5-114 enabled, stayed elevated and was refused (clone 201, round N, T12).
  * 05 Dec 26 Windows port - RELEASE_1.1 467: comment only - store_acl's base grant covers sdrunin, not a USER account's child,
  *           which reaches its store through SeChangeNotifyPrivilege alone, pinned by test-runindebug-units.py.
  * 05 Dec 26 Windows port - RELEASE_1.1 464 (owner 4 Dec, "Yes, keep it"): the child keeps SeChangeNotifyPrivilege, every other
@@ -705,7 +707,12 @@ static int runin_unelevate(HANDLE tok, HANDLE* out, char* why, size_t whylen) {
   *out = NULL;
   dis[0].Sid = (PSID)runin_admins_sid;
   dis[0].Attributes = 0;
-  if (!CreateRestrictedToken(tok, 0, 1, dis, 0, NULL, 0, NULL, out)) {
+  /* 5 Dec 26 (RELEASE_1.1 424, round N T12): LUA_TOKEN, Windows' own UAC filter.  Administrators made deny-only ALONE left
+     S-1-5-114 ("Local account and member of Administrators group") enabled, and TokenIsElevated stayed 1, so runin_token_ok
+     refused every administrator-backed USER account ("the child's token would be elevated"; clone 201, LocalAccountTokenFilterPolicy
+     1).  Measured on a full administrator token, 5 Dec: deny 544 only, elevated 1; LUA_TOKEN, 114 and 544 deny-only, elevated 0.
+     LUA_TOKEN also covers the other groups UAC filters (Backup Operators and the rest), which a hand-picked list would miss. */
+  if (!CreateRestrictedToken(tok, LUA_TOKEN, 1, dis, 0, NULL, 0, NULL, out)) {
     say(why, whylen, "the account's token could not be restricted (CreateRestrictedToken error %lu)", (unsigned long)GetLastError());
     *out = NULL;
     return 0;

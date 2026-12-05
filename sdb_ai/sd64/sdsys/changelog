@@ -2,6 +2,14 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+5 Dec 26   run.in WORKS FOR AN ACCOUNT WHOSE WINDOWS USER IS AN ADMINISTRATOR.
+
+             What        - run.in <account> run (or debug) for a user account whose Windows user is in Administrators was
+                           refused with "the child's token would be elevated".  The program now runs as that user with
+                           the rights Windows gives it without elevation, as for any other account.
+             Does NOT    - Give the program administrator rights: the Administrators group is still deny-only and the
+                           program runs at Medium integrity.
+
 5 Dec 26   OS.EXECUTE AND SH WORK IN A SESSION THAT LOGGED IN OVER THE API.
 
              What        - A program run over the SD Core API, in an account allowed OS.EXECUTE or the shell, can run

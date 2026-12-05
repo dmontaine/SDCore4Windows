@@ -24,14 +24,16 @@
 # NOT SHIPPED.  assert-current exempts every witness- script stage.py and sd.iss do not name.
 # START-HISTORY:
 # 05 Dec 26  New (RELEASE_1.1 424, 456; design-console-424-20261205.md, Opus review 5 Dec).
+# 05 Dec 26  -Only is [string[]], as witness-vm-ui's: clone-witness runs "-Only dbg424,del456" inside PowerShell, which passes an
+#            array, and a [string] parameter joined it "dbg424 del456" (round N refused it as one unknown section).
 # END-HISTORY
 
-param([string]$Only = '')
+param([string[]]$Only = @())
 
 $ErrorActionPreference = 'Stop'
 $Gplbld = Split-Path -Parent $MyInvocation.MyCommand.Path
 $known = @('dbg424', 'del456')
-$secs = @($Only -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -ne '' })
+$secs = @(($Only -join ',') -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ -ne '' })
 if ($secs.Count -eq 0) { Write-Host ('witness-vm-console: REFUSED - no -Only; sections: ' + ($known -join ', ')); exit 2 }
 foreach ($s in $secs) { if ($known -notcontains $s) { Write-Host ('witness-vm-console: REFUSED - unknown section ' + $s + '; sections: ' + ($known -join ', ')); exit 2 } }
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()

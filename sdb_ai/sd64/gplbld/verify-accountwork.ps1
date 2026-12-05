@@ -583,7 +583,8 @@ crt "ZT13 WROTE " : @who
     $c13t = $(if ($null -ne $c13) { ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($c13.FullName)) -replace "\xFE", "`n") -replace "`r", '' } else { '' })
     Show "SDSYS's zt13.out (the control)" $c13t
     Note 'T13 control: ZT13 in SDSYS''s own session says it is the administrator ("ZTADM 1")' 1 ([regex]::Matches($c13t, '(?m)^ZTADM 1\s*$')).Count
-    Note "T13 ZT13 compiled in $A by RUN.IN" 1 (Count-Of $o13c 'Compiled 1 program(s) with no errors')
+    # two compiles in this one output: SDSYS's own BASIC BP ZT13 (the control's) and RUN.IN $A BASIC (round N counted 1 and failed)
+    Note "T13 ZT13 compiled twice: in SDSYS, and in $A by RUN.IN" 2 (Count-Of $o13c 'Compiled 1 program(s) with no errors')
     $o13 = Invoke-SDInternal @("LOGTO $A", 'PHANTOM RUN BP ZT13', 'LOGTO SDSYS')
     Show "LOGTO $A; PHANTOM RUN BP ZT13 (T13)" $o13
     $ph13 = $null

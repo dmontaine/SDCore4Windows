@@ -656,7 +656,7 @@ def text_rows(t):
                  and st.count('"SeChangeNotifyPrivilege"') == 1
                  and "SE_PRIVILEGE_ENABLED" not in sr and sr.count("SetTokenInformation") == 1 and "SetTokenInformation(*out, TokenIntegrityLevel" in ue
                  and "if (rid > SECURITY_MANDATORY_MEDIUM_RID) {" in ue and "CreateWellKnownSid(WinMediumLabelSid" in ue
-                 and "dis[0].Sid = (PSID)runin_admins_sid;" in ue and "CreateRestrictedToken(tok, 0, 1, dis, 0, NULL, 0, NULL, out)" in ue, ""))
+                 and "dis[0].Sid = (PSID)runin_admins_sid;" in ue and "CreateRestrictedToken(tok, LUA_TOKEN, 1, dis, 0, NULL, 0, NULL, out)" in ue, ""))
     co = body(sr, "static int runin_client_ok(")
     i1, i2, i3 = co.find("ImpersonateNamedPipeClient(h)"), co.find("OpenThreadToken("), co.find("if (!RevertToSelf())")
     rows.append(("W3", "the asker: impersonate, read the token, revert at once (a failed revert ends the service); elevated, High, Administrators enabled",
@@ -944,6 +944,9 @@ MUTANTS = [
      "      ((((TOKEN_PRIVILEGES*)pbuf)->PrivilegeCount == 99) &&"),
     ("win32runin.c", "the door refuses SeChangeNotifyPrivilege (the service's child refused)", "      (((TOKEN_PRIVILEGES*)pbuf)->PrivilegeCount > 1) ||",
      "      (((TOKEN_PRIVILEGES*)pbuf)->PrivilegeCount > 0) ||"),
+    # 5 Dec 26 (RELEASE_1.1 424, round N T12): without LUA_TOKEN an administrator's child keeps S-1-5-114 enabled and stays elevated
+    ("sdsvc/sdrunin.c", "the child's token is restricted without LUA_TOKEN (an administrator-backed account's child stays elevated)",
+     "CreateRestrictedToken(tok, LUA_TOKEN, 1, dis,", "CreateRestrictedToken(tok, 0, 1, dis,"),
 ]
 
 
