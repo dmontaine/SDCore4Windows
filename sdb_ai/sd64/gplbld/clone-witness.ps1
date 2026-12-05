@@ -61,11 +61,12 @@
 #            deleted on the clone right after setup; judged on setup.log's control-file, solo-setup and solo-machine lines.
 # 05 Dec 26  The release's clients\Windows64 goes beside the installer on the clone too (round J: no client library installed, so
 #            verify-accountwork T11 could not open an API session), and the install is failed unless usr\bin\sdclilib.dll is there.
+# 05 Dec 26  SeedSolo: Solo's account password into the clone's fixtures.json for witness-vm-solo nets448 (RELEASE_1.1 448).
 # END-HISTORY
 
 param(
     [ValidateSet('New', 'Ready', 'Ssh', 'Exec', 'Put', 'Get', 'PutTree', 'InstallCore', 'InstallSolo', 'SignInSdsys', 'SignInTester', 'RunStep', 'Remove', 'List',
-                 'Start', 'Stop', 'Snapshot', 'Rollback', 'SeedRadmin', 'RemotePipe')] [string] $Action = 'List',
+                 'Start', 'Stop', 'Snapshot', 'Rollback', 'SeedRadmin', 'SeedSolo', 'RemotePipe')] [string] $Action = 'List',
     [string] $Budget = '',
     [switch] $Patch,
     [string] $Name = '',
@@ -983,6 +984,33 @@ switch ($Action) {
         if ($r[1] -notmatch '(?m)^fixtures keys: sdradmin\s*$') { Fail 'fixtures.json on the clone does not hold exactly sdradmin' }
         if ($r[1] -match '(?m)^fixtures readers: .*Users') { Fail 'fixtures.json on the clone is still readable by Users' }
         Say ('SDRADMIN''s test password kept in ' + $sec + ' (not shown) and in the clone''s C:\SD-witness\fixtures.json')
+    }
+    'SeedSolo' {
+        # 5 Dec 26 - RELEASE_1.1 448: witness-vm-solo nets448 opens an SD Core Solo session, which asks the account password first.
+        # The password InstallSolo made (solo-account-password in the clone's .secrets) is written on the clone as
+        # C:\SD-witness\fixtures.json {"soloaccount": ...}, SYSTEM and Administrators only, as SeedRadmin does; never printed.
+        # Opus review 5 Dec: REMOTE.API needs an ADMIN-unlocked session, so the administrator password goes too (soloadmin).
+        if ((Read-State).installedProduct -ne 'Solo') { Refuse 'the clone does not have SD Core Solo installed (InstallSolo first)' }
+        $sec = Join-Path $StateDir ($Id.ToString() + '.secrets')
+        $pwLine = @(Get-Content -LiteralPath $sec -ErrorAction SilentlyContinue | Where-Object { $_ -like 'solo-account-password=*' })
+        $adLine = @(Get-Content -LiteralPath $sec -ErrorAction SilentlyContinue | Where-Object { $_ -like 'solo-admin-password=*' })
+        if ($pwLine.Count -ne 1 -or $adLine.Count -ne 1) { Refuse ('no solo-account-password and solo-admin-password for clone ' + $Id + ' in ' + $sec + ': InstallSolo first') }
+        $r = Invoke-AgentExec "New-Item -ItemType Directory -Force -Path C:\SD-witness | Out-Null; 'fixtures there before: ' + (Test-Path -LiteralPath C:\SD-witness\fixtures.json)" 60
+        Write-Output $r[1]
+        if ($r[1] -notmatch 'fixtures there before: False') { Refuse 'C:\SD-witness\fixtures.json is on the clone already (an earlier witness): Rollback first' }
+        $tmpFix = Join-Path $StateDir ($Id.ToString() + '-fixtures.json')
+        try {
+            [IO.File]::WriteAllText($tmpFix, ([ordered]@{ soloaccount = $pwLine[0].Substring('solo-account-password='.Length); soloadmin = $adLine[0].Substring('solo-admin-password='.Length) } | ConvertTo-Json), [Text.Encoding]::ASCII)
+            $null = Invoke-Pve 'POST' ('/nodes/' + $Node + '/qemu/' + $Id + '/agent/file-write') @{ file = 'C:\SD-witness\fixtures.json'; 'content@' = $tmpFix }
+        } finally { Remove-Item -LiteralPath $tmpFix -Force -ErrorAction SilentlyContinue }
+        $pwLine = $null; $adLine = $null
+        $r = Invoke-AgentExec ("`$null = icacls.exe C:\SD-witness\fixtures.json /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F'; " +
+                               "'fixtures keys: ' + (@((Get-Content -LiteralPath C:\SD-witness\fixtures.json -Raw | ConvertFrom-Json).PSObject.Properties.Name) -join ','); " +
+                               "'fixtures readers: ' + (@((Get-Acl C:\SD-witness\fixtures.json).Access | ForEach-Object { [string]`$_.IdentityReference }) -join ',')") 60
+        Write-Output $r[1]
+        if ($r[1] -notmatch '(?m)^fixtures keys: soloaccount,soloadmin\s*$') { Fail 'fixtures.json on the clone does not hold exactly soloaccount,soloadmin' }
+        if ($r[1] -match '(?m)^fixtures readers: .*Users') { Fail 'fixtures.json on the clone is still readable by Users' }
+        Say ('Solo''s account and administrator passwords written to the clone''s C:\SD-witness\fixtures.json (not shown)')
     }
     'RemotePipe' {
         # 4 Dec 26 - RELEASE_1.1 443: THE BROKER'S PIPE OPENED FROM ANOTHER COMPUTER - THIS ONE.  As SDRADMIN over SMB, which is a network

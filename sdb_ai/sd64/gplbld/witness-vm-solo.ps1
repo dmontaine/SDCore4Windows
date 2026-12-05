@@ -18,7 +18,20 @@
 #               with reload-data=yes: both rules still hold exactly 10.10.10.0/24 and -Show says "ON for some addresses only".
 #   newkey      432: the ssh host key before, uninstall with Keep (the key stays), reinstall with reload-data=no ("start clean"):
 #               the key file and the key sshd serves on 4251 (ssh-keyscan) are new; Setup ran the machine step with -NewHostKey.
-# keepaddr and newkey each uninstall and reinstall: run each from a fresh snapshot of the Solo install.
+#   block442    442: an enabled inbound Block rule for TCP 4251 (made here, removed after): solo-ssh-firewall -Open and -Show name
+#               it and it is still there after; api-firewall -Show and solo-ssh-firewall -Show print the rule's Profile.  Control:
+#               -Open names no Block rule before it is made.
+#   nets448     448: the API rule narrowed to Private, the ssh rule to Domain and Private (as an administrator would, in Windows
+#               Firewall): solo-doors -Show says "api networks: Private" / "ssh networks: Domain or Private", and REMOTE.API /
+#               REMOTE.SSH in an ADMIN-unlocked SD session say 12732 for each.  Control: the same session before the narrowing says 15968
+#               ("open: other computers can connect").  Both rules are put back to every network type.  The session is
+#               sd-solo.exe with the account password on its stdin first (as verify-carry-run.py), read from
+#               C:\SD-witness\fixtures.json "soloaccount" (clone-witness SeedSolo); never printed.
+#   keepprof    445 and SOLO 93: the same narrowing, uninstall with Keep through /SILENT /LOG (the progress window shown): its log
+#               says the window was brought to the front and "solo-machine Remove (exit 0)", doors.saved notes api.profiles=Private
+#               and ssh.profiles=Domain,Private; reinstall with reload-data=yes: Setup passes -ApiProfiles Private -SshProfiles
+#               Domain,Private, and both rules hold exactly those network types after it.
+# keepaddr, newkey and keepprof each uninstall and reinstall: run each from a fresh snapshot of the Solo install.
 # The reinstall's passwords (newkey) are made here, written to two files Setup reads, and both files are deleted right after;
 # they are never printed.  Output as every witness-vm script: commands, raw output, before/after, verdicts, a summary and CSV in
 # C:\SD-witness\logs.  Exit 0 passed, 1 FAIL or FINDING, 2 could not run or nothing measured.
@@ -29,6 +42,9 @@
 #            Inno's .tmp copy, so Keep was judged before it ran); the host keys are printed whole (the first 24 characters of
 #            every ed25519 key are the same).  Fable's review: the kept state includes the catalog gone (a failed Keep still
 #            writes the stamp); newkey also requires nothing served on 4251 and only the key pair left after Keep.
+# 05 Dec 26  block442, nets448, keepprof (RELEASE_1.1 442, 448, 445, SOLO 93); Wait-Uninstall -Log (/SILENT /LOG).  Opus review:
+#            the session ADMIN-unlocked, output to a file, both passwords masked case-blind; the 442 control needs -Open's success
+#            line; the 445 reload judged on the firewall scripts' own lines; SOLO 93's window line must sit inside the Remove step.
 # END-HISTORY
 
 param([string[]]$Only = @(), [switch]$List)
@@ -36,7 +52,7 @@ param([string[]]$Only = @(), [switch]$List)
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'witness-vm-lib.ps1')
 
-$known = @('fwrestrict', 'fwopen', 'fw438', 'keepaddr', 'newkey')
+$known = @('fwrestrict', 'fwopen', 'fw438', 'keepaddr', 'newkey', 'block442', 'nets448', 'keepprof')
 if ($List) { Write-Host ('sections: ' + ($known -join ',')); exit 0 }
 $sections = Resolve-WitSections $Only $known
 if ($null -eq $sections) { exit 2 }
@@ -86,10 +102,14 @@ function Show-Profiles([string]$When) {
         Write-Wit ('  ' + $When + ': profile ' + $p.Name + ' Enabled=' + $p.Enabled + ' DefaultInboundAction=' + $p.DefaultInboundAction + ' AllowInboundRules=' + $p.AllowInboundRules)
     }
 }
-function Wait-Uninstall {
+function Wait-Uninstall([string]$Log = '') {
     # As Solo's cycle.ps1 step 5: Inno's uninstaller copies itself and returns, so the wait is on unins000.exe going, then its copy.
-    Write-Wit ('  > ' + $unins + ' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART  (silent = Keep, sd-solo.iss AskDataChoice; up to 4 minutes)')
-    & $unins /VERYSILENT /SUPPRESSMSGBOXES /NORESTART | Out-Null
+    # 05 Dec 26 - SOLO 93: given -Log, /SILENT (the progress window shown, so SetupWindowToFront has a window; still Keep, as
+    # UninstallSilent is true) and /LOG="<Log>", which keepprof reads for the uninstall side's lines.
+    $uArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+    if ($Log -ne '') { $uArgs = @('/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/LOG="' + $Log + '"')) }
+    Write-Wit ('  > ' + $unins + ' ' + ($uArgs -join ' ') + '  (silent = Keep, sd-solo.iss AskDataChoice; up to 4 minutes)')
+    & $unins @uArgs | Out-Null
     $deadline = (Get-Date).AddSeconds(180)
     $present = { try { [bool](Test-Path -LiteralPath $unins -ErrorAction Stop) } catch { $true } }
     while ((& $present) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
@@ -279,6 +299,170 @@ if ($sections -contains 'newkey') {
         Add-WitResult '432' 'newkey: sshd on 4251 serves the new key (ssh-keyscan)' $(if ($s3 -ne '' -and $s3 -eq $k3 -and $s3 -ne $k1) { 'PASS' } else { 'FAIL' }) ('served ' + (Show-Key $s3 'nothing'))
     }
     Write-Wit 'NEWKEY DONE'
+}
+
+# 05 Dec 26 - the rule's network types as Windows reads them back ("Private", "Domain, Private", "Any"), or ABSENT.
+function Get-RuleProfile([string]$Name) {
+    $r = Get-NetFirewallRule -Name $Name -ErrorAction SilentlyContinue
+    if ($null -eq $r) { return 'ABSENT' }
+    return [string]$r.Profile
+}
+function Set-Narrowed {
+    Set-NetFirewallRule -Name $apiRule -Profile Private
+    Set-NetFirewallRule -Name $sshRule -Profile Domain, Private
+    Write-Wit ('  narrowed: ' + $apiRule + ' profile ' + (Get-RuleProfile $apiRule) + '; ' + $sshRule + ' profile ' + (Get-RuleProfile $sshRule))
+}
+# 05 Dec 26 - RELEASE_1.1 448: one SD session in Solo's own shape (verify-solo.ps1 Invoke-Sd / Invoke-Pe): sd-solo.exe under cmd with
+# its output to a FILE, never a pipe (a child holding a pipe open would hang the witness; verify-carry-run.py says the same); stdin the
+# account password, ADMIN and the administrator password (REMOTE.API / REMOTE.SSH need an unlocked session, remotedoor 76; elevation
+# gives nothing, kernel.c 377), TERM 200,9999, $Lines, three OFF; ASCII bytes, refused if the writer would send a preamble.  Both
+# passwords are masked in the output, without regard to case, and never echoed.  Returns the session's text ('' if it did not run).
+function Invoke-SoloSession([string[]]$Lines, [string]$Pw, [string]$AdminPw, [string]$Label) {
+    Write-Wit ('  > ' + $exe + '   stdin: <account password>, ADMIN, <administrator password>, TERM 200,9999, ' + ($Lines -join ', ') + ', OFF, OFF, OFF')
+    $out = Join-Path $env:TEMP ('solosession-' + [Guid]::NewGuid().ToString('N') + '.txt')
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $env:ComSpec
+    $psi.Arguments = '/d /s /c ""' + $exe + '" >"' + $out + '" 2>&1"'
+    $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.WorkingDirectory = (Split-Path -Parent $exe)
+    try { $p = [Diagnostics.Process]::Start($psi) } catch { Write-Wit ('  the session did not start: ' + $_.Exception.Message); return '' }
+    $pre = $p.StandardInput.Encoding.GetPreamble().Length
+    if ($pre -ne 0) { Write-Wit ('  REFUSED TO SEND: the stdin writer writes a ' + $pre + '-byte preamble') }
+    else {
+        $bytes = [Text.Encoding]::ASCII.GetBytes(((@($Pw, 'ADMIN', $AdminPw, 'TERM 200,9999') + $Lines + @('OFF', 'OFF', 'OFF')) -join "`n") + "`n")
+        $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length); $p.StandardInput.BaseStream.Flush()
+        [Array]::Clear($bytes, 0, $bytes.Length)
+    }
+    $p.StandardInput.Close()
+    if (-not $p.WaitForExit(120000)) {
+        $null = & taskkill.exe /PID $p.Id /T /F 2>$null
+        Write-Wit '  the session did not end within 120 s: killed with its tree (a throwaway clone)'
+    }
+    $text = ''
+    if (Test-Path -LiteralPath $out) {
+        $fs = [IO.File]::Open($out, 'Open', 'Read', 'ReadWrite')
+        try { $text = (New-Object IO.StreamReader($fs, [Text.Encoding]::GetEncoding(28591))).ReadToEnd() } finally { $fs.Close() }
+        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+    }
+    foreach ($s in @($Pw, $AdminPw)) { if ($s -ne '') { $text = [regex]::Replace($text, [regex]::Escape($s), '<password>', 'IgnoreCase') } }
+    $text = $text -replace "`r", ''
+    Write-WitRaw ($Label + ' (exit ' + $p.ExitCode + ')') (($text -replace [char]27, '^[') -replace [char]7, '^G')
+    return $text
+}
+
+if ($sections -contains 'block442') {
+    Write-Wit ''
+    Write-Wit '=== block442: 442 - a Block rule for TCP 4251 is named, never removed; -Show prints the rule''s Profile'
+    $bName = 'SDW-442-Block'; $bDisp = 'SDW 442 block 4251'
+    $blockRe = 'WARNING - the Windows firewall rule "' + $bDisp + '" \(' + $bName + '\) BLOCKS Solo''s ssh'
+    Show-Rules 'before'
+    Write-Wit ('  Block rule ' + $bName + ' there before: ' + ($null -ne (Get-NetFirewallRule -Name $bName -ErrorAction SilentlyContinue)))
+    $s = Invoke-Fw $sshFw @('-Open')
+    # the control must have opened the door (exit 0, its success line) and named no Block rule; empty or failed output is no control
+    $ctlRan = ($s.Code -eq 0) -and ($s.Text -match 'other computers MAY reach Solo''s ssh on port 4251')
+    Add-WitResult '442' 'block442 control: -Open opened the door and named no Block rule before one is made' $(if (-not $ctlRan) { 'NOT-MEASURED' } elseif ($s.Text -match 'BLOCKS Solo''s ssh') { 'FAIL' } else { 'PASS' }) ('exit ' + $s.Code)
+    try {
+        $null = New-NetFirewallRule -Name $bName -DisplayName $bDisp -Direction Inbound -Action Block -Protocol TCP -LocalPort 4251 -Enabled True
+        Write-Wit ('  made: ' + $bName + ' ' + (Get-RuleState $bName))
+        $s = Invoke-Fw $sshFw @('-Open')
+        Set-WitVerdict '442' 'block442: solo-ssh-firewall -Open names the Block rule' $s.Text $blockRe @('could not read the other firewall rules')
+        $s = Invoke-Fw $sshFw @('-Show')
+        Set-WitVerdict '442' 'block442: solo-ssh-firewall -Show names the Block rule' $s.Text $blockRe @('could not read the other firewall rules')
+        Set-WitVerdict '442' 'block442: solo-ssh-firewall -Show prints the rule''s Profile' $s.Text 'LocalPort 4251  RemoteAddress \S.*  Profile \S+'
+        $a = Invoke-Fw $apiFw @('-Show')
+        Set-WitVerdict '442' 'block442: api-firewall -Show prints the rule''s Profile' $a.Text 'LocalPort 4249  RemoteAddress \S.*  Profile \S+'
+        $still = Get-RuleState $bName
+        Add-WitResult '442' 'block442: the Block rule is still there, enabled, after -Open and -Show' $(if ($still -match '^enabled=True action=Block ') { 'PASS' } else { 'FAIL' }) $still
+    } finally {
+        Remove-NetFirewallRule -Name $bName -ErrorAction SilentlyContinue
+        Write-Wit ('  removed by the witness: ' + $bName + ' now ' + (Get-RuleState $bName))
+    }
+    Write-Wit 'BLOCK442 DONE'
+}
+
+if ($sections -contains 'nets448') {
+    Write-Wit ''
+    Write-Wit '=== nets448: 448 - an open door narrowed to some network types says which, through REMOTE.API and REMOTE.SSH'
+    $fx = Read-WitFixtures
+    $pw = ''; $apw = ''
+    if ($null -ne $fx -and $fx.ContainsKey('soloaccount')) { $pw = $fx['soloaccount'] }
+    if ($null -ne $fx -and $fx.ContainsKey('soloadmin')) { $apw = $fx['soloadmin'] }
+    $adminRe = 'Administrator commands unlocked for this session'; $adminBad = @('Wrong password - administrator commands stay locked', 'Command requires administrator privileges')
+    if ($pw -eq '' -or $apw -eq '') {
+        Add-WitResult '448' 'nets448: both passwords from C:\SD-witness\fixtures.json (clone-witness SeedSolo)' 'NOT-MEASURED' 'no soloaccount or soloadmin key'
+    } else {
+        Show-Rules 'before'
+        $t0 = Invoke-SoloSession @('REMOTE.API', 'REMOTE.SSH') $pw $apw 'control session, every network type'
+        Set-WitVerdict '448' 'nets448 control session: ADMIN unlocked (15892)' $t0 $adminRe $adminBad
+        Set-WitVerdict '448' 'nets448 control: REMOTE.API says open (15968) before the narrowing' $t0 'The API is open: other computers can connect \(port 4249\)' @('open only while Windows calls')
+        Set-WitVerdict '448' 'nets448 control: REMOTE.SSH says open (15968) before the narrowing' $t0 'ssh is open: other computers can connect \(port 4251\)' @('open only while Windows calls')
+        try {
+            Set-Narrowed
+            $d = Invoke-Fw (Join-Path $root 'solo-doors.ps1') @('-Show', '-AppDir', $root)
+            Set-WitVerdict '448' 'nets448: solo-doors -Show says "api networks: Private"' $d.Text '(?m)^api networks: Private\s*$'
+            Set-WitVerdict '448' 'nets448: solo-doors -Show says "ssh networks: Domain or Private"' $d.Text '(?m)^ssh networks: Domain or Private\s*$'
+            $t1 = Invoke-SoloSession @('REMOTE.API', 'REMOTE.SSH') $pw $apw 'session after the narrowing'
+            Set-WitVerdict '448' 'nets448 session after the narrowing: ADMIN unlocked (15892)' $t1 $adminRe $adminBad
+            Set-WitVerdict '448' 'nets448: REMOTE.API says 12732 for Private' $t1 'The API is open only while Windows calls the network Private: on other types of network only this computer can connect \(port 4249\)' @('The API is open: other computers')
+            Set-WitVerdict '448' 'nets448: REMOTE.SSH says 12732 for Domain or Private' $t1 'ssh is open only while Windows calls the network Domain or Private: on other types of network only this computer can connect \(port 4251\)' @('ssh is open: other computers')
+        } finally {
+            Set-NetFirewallRule -Name $apiRule -Profile Any; Set-NetFirewallRule -Name $sshRule -Profile Any
+            Write-Wit ('  put back: ' + $apiRule + ' profile ' + (Get-RuleProfile $apiRule) + '; ' + $sshRule + ' profile ' + (Get-RuleProfile $sshRule))
+        }
+    }
+    $pw = $null; $apw = $null; $fx = $null
+    Write-Wit 'NETS448 DONE'
+}
+
+if ($sections -contains 'keepprof') {
+    Write-Wit ''
+    Write-Wit '=== keepprof: 445 and SOLO 93 - network types narrowed, Keep through a shown uninstall, reinstall with reload'
+    Show-Rules 'installed'
+    Set-Narrowed
+    $pre = ((Get-RuleProfile $apiRule) -eq 'Private') -and ((Get-RuleProfile $sshRule) -eq 'Domain, Private')
+    Add-WitResult '445' 'keepprof precondition: API rule Private, ssh rule Domain, Private' $(if ($pre) { 'PASS' } else { 'FAIL' }) ('api ' + (Get-RuleProfile $apiRule) + ', ssh ' + (Get-RuleProfile $sshRule))
+    if ($pre) {
+        $ulog = 'C:\sdw\uninstall-keepprof.log'
+        Remove-Item -LiteralPath $ulog -Force -ErrorAction SilentlyContinue
+        $gone = Wait-Uninstall $ulog
+        Show-Rules 'after Keep'
+        Add-WitResult '445' 'keepprof: the Keep uninstall finished and left kept data' $(if ($gone -and -not (Test-Path -LiteralPath $exe)) { 'PASS' } else { 'FAIL' }) 'the uninstall lines above'
+        $ul = @(Select-String -LiteralPath $ulog -Pattern 'SD Core Solo: (Setup''s window|data choice|runas |solo-machine \S+ \(exit|the elevated step did not start)' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
+        Write-WitRaw ('uninstall log ' + $ulog + ' (selected lines; there: ' + (Test-Path -LiteralPath $ulog) + ')') ($ul -join "`n")
+        # Opus review 5 Dec: "is already in front" is also what Own = 0 (no window) prints, so the window line must sit between the
+        # Remove step's runas line and its exit line (RunMachineStep calls SetupWindowToFront there), and "brought" is preferred.
+        $ui = -1; $wi = -1; $xi = -1
+        for ($i = 0; $i -lt $ul.Count; $i++) {
+            if ($ui -lt 0 -and $ul[$i] -match 'SD Core Solo: runas .*-Action Remove') { $ui = $i }
+            elseif ($ui -ge 0 -and $wi -lt 0 -and $ul[$i] -match 'SD Core Solo: Setup''s window ') { $wi = $i }
+            elseif ($ui -ge 0 -and $xi -lt 0 -and $ul[$i] -match 'SD Core Solo: solo-machine Remove \(exit') { $xi = $i }
+        }
+        Write-Wit ('  uninstall log order: runas Remove line ' + $ui + ', window line ' + $wi + ', Remove exit line ' + $xi)
+        $win = ''; if ($ui -ge 0 -and $wi -gt $ui -and ($xi -lt 0 -or $wi -lt $xi)) { $win = $ul[$wi] }
+        $wcheck = 'keepprof: between the Remove step''s runas and its exit, the uninstaller brought its window to the front'
+        if ($win -match 'is already in front') { Add-WitResult 'SOLO 93' $wcheck 'NOT-MEASURED' ('"already in front" is also what no window at all prints (sd-solo.iss 1707): ' + $win) }
+        else { Set-WitVerdict 'SOLO 93' $wcheck $win 'SD Core Solo: Setup''s window brought to the front for Windows'' prompt' @('could NOT be brought to the front') }
+        Set-WitVerdict 'SOLO 93' 'keepprof: the uninstall''s machine step: solo-machine Remove (exit 0)' ($ul -join "`n") 'SD Core Solo: solo-machine Remove \(exit 0\)' @('the elevated step did not start', 'solo-machine Remove \(exit -?[1-9]')
+        $saved = Join-Path $root 'doors.saved'
+        $sv = ''; if (Test-Path -LiteralPath $saved) { $sv = (Get-Content -LiteralPath $saved) -join "`n" }
+        Write-WitRaw ('kept ' + $saved) $sv
+        Set-WitVerdict '445' 'keepprof: doors.saved notes api.profiles=Private' $sv '(?m)^api\.profiles=Private\s*$'
+        Set-WitVerdict '445' 'keepprof: doors.saved notes ssh.profiles=Domain,Private' $sv '(?m)^ssh\.profiles=Domain,Private\s*$'
+        $r = Invoke-Reinstall @('reload-data=yes') '' 'keepprof'
+        Show-Rules 'after the reinstall'
+        Set-WitCompare '445' 'keepprof: setup exit' '0' ([string]$r.Code)
+        Set-WitVerdict '445' 'keepprof: Setup passed the kept network types (-ApiProfiles Private, -SshProfiles Domain,Private)' $r.Log 'runas .*-ApiProfiles Private.*-SshProfiles Domain,Private' $setupBad
+        Set-WitVerdict '445' 'keepprof: solo-machine Install exit 0' $r.Log 'SD Core Solo: solo-machine Install \(exit 0\)' @('\(exit [1-9]')
+        # Opus review 5 Dec: Keep leaves the narrowed rules in place (SOLO 96), so reading them back cannot tell "the reload applied the
+        # kept types" from "the reload never touched them"; the firewall scripts' own lines, copied into setup.log, can.
+        $full = ''; $sl = 'C:\sdw\setup-keepprof.log'
+        if (Test-Path -LiteralPath $sl) { $full = (@(Select-String -LiteralPath $sl -Pattern '(api-firewall|solo-ssh-firewall): (created|updated) ' | ForEach-Object { $_.Line })) -join "`n" }
+        Write-WitRaw ('setup log ' + $sl + ' (the firewall scripts'' created/updated lines)') $full
+        Set-WitVerdict '445' 'keepprof: the reload set the API rule on Private networks only' $full 'api-firewall: (created|updated) SD-Solo-API-In-TCP for port 4249, on Private networks only' @('api-firewall: (created|updated) SD-Solo-API-In-TCP for port 4249, (every type of network|on (Domain|Public))')
+        Set-WitVerdict '445' 'keepprof: the reload set the ssh rule on Domain,Private networks only' $full 'solo-ssh-firewall: (created|updated) SD-Solo-SSH-In-TCP for port 4251, on Domain, ?Private networks only' @('solo-ssh-firewall: (created|updated) SD-Solo-SSH-In-TCP for port 4251, (every type of network|on (Private networks|Public))')
+        Set-WitCompare '445' 'keepprof: the API rule holds exactly Private after the reload' 'Private' (Get-RuleProfile $apiRule)
+        Set-WitCompare '445' 'keepprof: the ssh rule holds exactly Domain, Private after the reload' 'Domain, Private' (Get-RuleProfile $sshRule)
+    }
+    Write-Wit 'KEEPPROF DONE'
 }
 
 exit (Complete-Wit)

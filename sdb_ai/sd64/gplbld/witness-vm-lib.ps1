@@ -365,7 +365,8 @@ function Test-WitElevated {
 function Add-WitResult {
     param([string]$Row, [string]$Check, [ValidateSet('PASS', 'FAIL', 'FINDING', 'NOT-MEASURED', 'INFO')][string]$Verdict, [string]$Evidence = '')
     $null = $script:WitResults.Add([pscustomobject]@{ Row = $Row; Check = $Check; Verdict = $Verdict; Evidence = $Evidence })
-    Write-Wit ('  [{0}] RELEASE_1.1 {1}: {2}' -f $Verdict, $Row, $Check)
+    # 05 Dec 26: a Solo-only row is cited as "SOLO <n>", never under RELEASE_1.1
+    Write-Wit ('  [{0}] {1}: {2}' -f $Verdict, $(if ($Row -like 'SOLO *') { $Row } else { 'RELEASE_1.1 ' + $Row }), $Check)
     if ($Evidence -ne '') { Write-Wit ('         evidence: ' + $Evidence) }
 }
 
@@ -408,7 +409,7 @@ function Complete-Wit {
     $rows = @($script:WitResults | Select-Object -ExpandProperty Row -Unique | Sort-Object)
     foreach ($r in $rows) {
         foreach ($x in @($script:WitResults | Where-Object { $_.Row -eq $r })) {
-            Write-Wit ('  {0,-12} {1,-13} {2}' -f ('RELEASE_1.1 ' + $x.Row), $x.Verdict, $x.Check)
+            Write-Wit ('  {0,-12} {1,-13} {2}' -f $(if ($x.Row -like 'SOLO *') { $x.Row } else { 'RELEASE_1.1 ' + $x.Row }), $x.Verdict, $x.Check)
         }
     }
     $n = @{}
