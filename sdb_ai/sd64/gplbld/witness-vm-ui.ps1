@@ -17,8 +17,8 @@
 #              exactly what the answers keep (Linux's rule: the API setting follows the configuration, the TLS identity the
 #              database).  450: the closing box carries "Kept: the ssh server SD Core installed still listens on this computer
 #              only" when sshd_config held SD's local-only block before the uninstall; NOT-MEASURED when it did not.
-#   keepinst   433 "keep": after uninskk, SD Core's installer again; Enter at both SDSYS prompts: "SDSYS PASSWORD: KEPT".
-#   enterinst  433 "Enter": after uninsdd (no database), SD Core's installer again; Enter at every prompt: "SDSYS PASSWORD: NOT SET
+#   keepinst   433 "keep": after an uninstall that kept the database (uninskd or uninskk), SD Core's installer again; Enter at both SDSYS prompts: "SDSYS PASSWORD: KEPT".
+#   enterinst  433 "Enter": after an uninstall that deleted the database (uninsdk or uninsdd), SD Core's installer again; Enter at every prompt: "SDSYS PASSWORD: NOT SET
 #              (asked at first sign-in)".
 #   solodel    SOLO 96: SD Core Solo's uninstaller interactively, answering Delete: both of Solo's firewall rules are gone after it
 #              (control: both there before).
