@@ -69,6 +69,7 @@
 #            (5 in a row at most, each said); Fetch reads 256 KB parts, each read again whole up to 3 times (Opus review: the
 #            agent forgets a pid once answered); Fetch writes <local>.part and renames it only once the SHA-256 matched, so a
 #            failed fetch leaves no file to be counted present; RunStep -Patch with only host-only tools differing sends nothing.
+# 05 Dec 26  witness-reach-host.ps1 is host-only (RELEASE_1.1 458: it probes the clone from this computer, never runs there).
 # END-HISTORY
 
 param(
@@ -961,7 +962,8 @@ switch ($Action) {
             # 4 Dec 26 (round 2 was refused here): HOST-ONLY TOOLS may differ in either tree - they run on this computer, never on
             # the clone - and are reported, not sent.  A named list, not a pattern: anything else that differs is refused.  It holds
             # only while no free guard (six name these files) is ever run on a clone (Fable, 4 Dec: VerifyInstall2 and verify-* never do).
-            $hostOnly = @('sdb_ai/sd64/gplbld/clone-witness.ps1', 'sdb_ai/sd64/gplbld/check-free-tier.ps1', 'sdb_ai/sd64/gplbld/free-pass.ps1')
+            $hostOnly = @('sdb_ai/sd64/gplbld/clone-witness.ps1', 'sdb_ai/sd64/gplbld/check-free-tier.ps1', 'sdb_ai/sd64/gplbld/free-pass.ps1',
+                          'sdb_ai/sd64/gplbld/witness-reach-host.ps1')
             $soloNow = Get-RepoTree 'SDCore4WindowsSolo'
             $coreNow = Get-RepoTree 'SDCore4Windows'
             $coreDir = Join-Path $script:FpProjDir 'SDCore4Windows'
