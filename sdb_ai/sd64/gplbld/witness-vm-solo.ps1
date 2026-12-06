@@ -491,7 +491,8 @@ if ($sections -contains 'lock455') {
             $c1 = Invoke-SoloInternal 'CREATE.FILE ZW455 DIRECTORY' 'internal: the harness file in SDSYS'
             if (-not (Test-Path -LiteralPath $hDir)) { Add-WitResult '455' 'lock455: the harness file' 'NOT-MEASURED' ('no ' + $hDir + ' after CREATE.FILE (' + (($c1 -split "`n" | Where-Object { $_.Trim() }) -join ' | ') + ')') }
             else {
-                $src = @('$internal', 'openpath ''' + $undo + ''' to f else', '   print ''ZL455 NOOPEN '' : status()', '   stop', 'end',
+                # each element in parentheses: in an array the comma binds tighter than + (round M Solo split this line in three)
+                $src = @('$internal', ('openpath ''' + $undo + ''' to f else'), '   print ''ZL455 NOOPEN '' : status()', '   stop', 'end',
                          'call $tk_lockundo(f, ''&bulk.undo&'', ok, why)', 'print ''ZL455 OK '' : ok', 'print ''ZL455 WHY '' : why', 'end')
                 [IO.File]::WriteAllText((Join-Path $hDir 'zl455'), (($src -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
                 Write-WitRaw 'the harness zl455 (sdsys\zw455)' ($src -join "`n")
