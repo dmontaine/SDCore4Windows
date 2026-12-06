@@ -489,13 +489,14 @@ if ($sections -contains 'lock455') {
         if ($b.There -and $bd.There) {
             $hDir = Join-Path $root 'sdsys\zw455'
             $c1 = Invoke-SoloInternal 'CREATE.FILE ZW455 DIRECTORY' 'internal: the harness file in SDSYS'
-            if (-not (Test-Path -LiteralPath $hDir)) { Add-WitResult '455' 'lock455: the harness file' 'NOT-MEASURED' ('no ' + $hDir + ' after CREATE.FILE') }
+            if (-not (Test-Path -LiteralPath $hDir)) { Add-WitResult '455' 'lock455: the harness file' 'NOT-MEASURED' ('no ' + $hDir + ' after CREATE.FILE (' + (($c1 -split "`n" | Where-Object { $_.Trim() }) -join ' | ') + ')') }
             else {
                 $src = @('$internal', 'openpath ''' + $undo + ''' to f else', '   print ''ZL455 NOOPEN '' : status()', '   stop', 'end',
                          'call $tk_lockundo(f, ''&bulk.undo&'', ok, why)', 'print ''ZL455 OK '' : ok', 'print ''ZL455 WHY '' : why', 'end')
                 [IO.File]::WriteAllText((Join-Path $hDir 'zl455'), (($src -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
                 Write-WitRaw 'the harness zl455 (sdsys\zw455)' ($src -join "`n")
                 $c2 = Invoke-SoloInternal 'BASIC ZW455 ZL455' 'internal: BASIC ZW455 ZL455'
+                Set-WitVerdict '455' 'lock455: the harness compiled in the internal session' $c2 'Compiled 1 program\(s\) with no errors' @('Connection terminated', '(?m)^\s*[1-9]\d* error\(s\)', 'Programs can only be compiled')
                 $c3 = Invoke-SoloInternal 'RUN ZW455 ZL455' 'internal: RUN ZW455 ZL455'
                 Set-WitVerdict '455' 'lock455: $tk_lockundo returned ok (ZL455 OK 1)' $c3 '(?m)^ZL455 OK 1\s*$' @('ZL455 NOOPEN', '(?m)^ZL455 OK 0', 'Connection terminated', '(?i)not found')
                 $a = Get-UndoAcl $undo; $ad = Get-UndoAcl ($undo + '.dic')
@@ -505,7 +506,7 @@ if ($sections -contains 'lock455') {
                     Set-WitCompare '455' ('lock455: ' + (Split-Path -Leaf $n) + ' grants exactly SYSTEM and the Solo user') $want $r.Grants $r.There 'the file is gone'
                     Set-WitCompare '455' ('lock455: ' + (Split-Path -Leaf $n) + ' is owned by the Solo user') $me $r.Owner $r.There 'the file is gone'
                     Set-WitCompare '455' ('lock455: ' + (Split-Path -Leaf $n) + ' does not inherit') 'True' ([string]$r.Protected) $r.There 'the file is gone'
-                    Set-WitCompare '455' ('lock455: everything inside ' + (Split-Path -Leaf $n) + ' grants the same') '' $r.BadItem $r.There 'the file is gone'
+                    Set-WitCompare '455' ('lock455: everything inside ' + (Split-Path -Leaf $n) + ' grants the same') '' $r.BadItem ($r.There -and $r.Items -gt 0) 'nothing inside was listed (an empty listing proves nothing)'
                 }
             }
         }
@@ -550,7 +551,7 @@ if ($sections -contains 'import428') {
         Set-WitVerdict '428' 'import428: ADMIN unlocked (15892)' $t $adminRe @('Wrong password - administrator commands stay locked')
         Set-WitVerdict '428' 'import428: check plans to MAKE zimp428 (it was not there)' $t '(?mi)^zimp428\s+make zimp428, \d+ record\(s\)' @('(?mi)^zimp428\s+add to ')
         Set-WitVerdict '428' 'import428: check changed nothing' $t 'check: nothing was changed\.' @()
-        Set-WitVerdict '428' 'import428: the import wrote all 4 records, none failed' $t 'Records: 4 written, 0 kept, 0 moved to a \.dic\.invalid file, 0 could not be written\.' @('COULD NOT BE WRITTEN', 'not a file sdexport wrote')
+        Set-WitVerdict '428' 'import428: the import wrote all 4 records, none failed' $t 'Records: 4 written, 0 kept, 0 moved to a \.dic\.invalid file, 0 could not be written\.' @('(?-i), \d+ COULD NOT BE WRITTEN', 'not a file sdexport wrote')
         Set-WitVerdict '428' 'import428: the VOC sentence was written' $t 'VOC items: 1 written, 0 moved to voc\.invalid, 0 could not be written\.'
         Set-WitVerdict '428' 'import428: sdimport says Solo compiles with basic' $t 'compile each in sduser with basic'
         Set-WitVerdict '428' 'import428: the report was written' $t '(?m)^Report: \S*sdimport-report-' @('FAILED part way', 'The report could not be written')
