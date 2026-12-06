@@ -40,6 +40,16 @@ Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
                            Setup again.  It used to say only that a copy of Windows' ssh configuration was missing.
              Does NOT    - Move or delete the folder: it holds the server's keys.  Setup still stops until it is moved.
 
+3 Dec 26   SD CORE CAN BE INSTALLED SILENTLY, WITH AN ANSWER FILE.
+
+             What        - /SILENT and /VERYSILENT install SD Core when an answer file gives the passwords the last window
+                           would ask for: sd-setup.conf beside the installer, or /ANSWERS=<file>, with sdsys-password= (required),
+                           sdsys-sd-password= and account-password=.  The tick boxes are given with /TASKS=.  The installer
+                           overwrites and deletes the file once it has read it, and writes what it did to
+                           C:\ProgramData\SD\finish-install-silent.log.
+             Does NOT    - Install silently without the file: with no sdsys-password it still refuses and changes nothing.
+                           Run it in a signed-in session on the computer, not over ssh.
+
 3 Dec 26   A FIREWALL RULE YOU NARROWED TO SOME ADDRESSES STAYS NARROWED.
 
              What        - remote.ssh and remote.api report a rule limited to some remote addresses as "ON for some
