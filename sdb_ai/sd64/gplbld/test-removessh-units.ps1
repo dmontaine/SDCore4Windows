@@ -20,10 +20,13 @@
 #   W3 SSHSRVR shows 12991 for 4 and 12990 for 5 on REMOVE
 #   W4 12991 and 12990 exist, one line each, no CR; 12990 names sc.exe privs and remote.ssh
 #   W5 a capability removal that needed no restart exits 3, not 0
+#   W6 the service record names every subkey     W7 sdset only when the descriptor differs
+#   W8 FailureActions' recorded bytes go back only after the same actions are read
 # Exit 0 all pass, 1 a row failed, 2 could not run.
 #
 # START-HISTORY:
 # 28 Nov 26  New (RELEASE_1.1 399): on ACEVM removing the capability also deleted the MSI's sshd service.
+# 06 Dec 26  W6-W8 (RELEASE_1.1 399, clone round T): subkeys recorded, sdset only on a difference, FailureActions bytes.
 # END-HISTORY
 
 $ErrorActionPreference = 'Stop'
@@ -108,6 +111,17 @@ foreach ($id in '12990', '12991') { $p = Join-Path $msgDir $id; $m[$id] = $(if (
 $oneLine = @('12990', '12991' | Where-Object { $m[$_] -ne '' -and $m[$_] -notmatch "`r" -and $m[$_].TrimEnd("`n") -notmatch "`n" }).Count -eq 2
 $rows += , @('W4 12990 and 12991: one line, no CR; 12990 names sc.exe privs and remote.ssh', ($oneLine -and $m['12990'] -match 'sc\.exe privs sshd' -and $m['12990'] -match 'remote\.ssh'), 'missing or wrong shape')
 $rows += , @('W5 a capability removal with no restart exits 3', ($text -match '(?m)^if \(\$atOnce\) \{ exit 3 \}\r?$'), 'no "if ($atOnce) { exit 3 }"')
+# 06 Dec 26 - clone round T (roundT-20261206.log): the restore made a Security subkey the MSI's service never had, and left
+# FailureActions' pointer fields 0 where the MSI wrote 1.  The three changes, read in the functions that carry them.
+$fnText = @{}
+foreach ($f in @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))) { $fnText[$f.Name] = $f.Extent.Text }
+$snapT = [string]$fnText['Get-SvcSnapshot']; $restT = [string]$fnText['Restore-SvcFromSnapshot']
+$rows += , @('W6 the record names every subkey (round T: a Security subkey went unseen)',
+             ($snapT -match 'Get-ChildItem -LiteralPath \$path -Recurse' -and $snapT -match "\`$text\['\(subkey\) ' \+ \`$rel\] = 'present'"), 'Get-SvcSnapshot does not list subkeys')
+$iCmp = $restT.IndexOf('$sdNow -ceq $sd'); $iSet = $restT.IndexOf("@('sdset', 'sshd', `$sd)")
+$rows += , @('W7 sdset only when the descriptor differs from the record', ($iCmp -gt 0 -and $iSet -gt $iCmp), "compare at $iCmp, sdset at $iSet")
+$iConv = $restT.IndexOf('$same = ConvertFrom-FailureActions $nowFa'); $iWrite = $restT.IndexOf('-Name FailureActions -Type Binary -Value $was')
+$rows += , @('W8 the recorded FailureActions bytes go back only after the same actions are read', ($iConv -gt 0 -and $iWrite -gt $iConv -and $restT -match '\$same\.Actions -ne \$fa\.Actions'), "check at $iConv, write at $iWrite")
 
 $bad = 0
 foreach ($row in $rows) {
@@ -115,6 +129,6 @@ foreach ($row in $rows) {
     if (-not $ok) { $bad++ }
     [Console]::Out.WriteLine(('  [{0}] {1}{2}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $row[0], $(if ($ok) { '' } else { '   <- ' + $row[2] })))
 }
-if ($rows.Count -ne 15) { [Console]::Out.WriteLine("CANNOT RUN: expected 15 rows, made $($rows.Count)"); exit 2 }
+if ($rows.Count -ne 18) { [Console]::Out.WriteLine("CANNOT RUN: expected 18 rows, made $($rows.Count)"); exit 2 }
 [Console]::Out.WriteLine("test-removessh-units: $($rows.Count - $bad) of $($rows.Count) passed")
 if ($bad) { exit 1 } else { exit 0 }

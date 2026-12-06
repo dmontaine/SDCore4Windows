@@ -2,6 +2,15 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+6 Dec 26   ssh.server remove KEEPS THE OpenSSH MSI'S SERVER WHEN WINDOWS' OWN IS BESIDE IT.
+
+             What        - On a machine with both the OpenSSH MSI's server and Windows' OpenSSH Server feature (Windows
+                           Update can add the feature to such a machine), ssh.server remove takes the Windows feature
+                           away and keeps the MSI's server.  Removing the feature also deletes the sshd service, so SD
+                           records the service first and puts it back exactly as it was: same settings, same
+                           permissions, running on port 22.  It says so, or says what is not as it was.
+             Does NOT    - Remove the MSI's server, or the ssh client.
+
 5 Dec 26   run.in REFUSES A COMMA IN A FILE OR PROGRAM NAME (FROM SD CORE FOR LINUX).
 
              What        - run.in acct basic bp a,b is refused with "a,b cannot be given to a command by run.in", as a name with

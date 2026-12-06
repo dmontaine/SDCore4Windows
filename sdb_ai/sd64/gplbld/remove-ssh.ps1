@@ -149,6 +149,18 @@ function Get-SvcSnapshot([string]$Name) {
     $ErrorActionPreference = 'Continue'            # as Invoke-Sc
     $sd = (@(& $Sc sdshow $Name 2>$null) | Where-Object { $_ -match '^\s*[DOGS]:' }) -join ''
     $text['(security descriptor)'] = $sd.Trim()
+    # 06 Dec 26 - RELEASE_1.1 399, clone round T: the values alone missed a Security subkey that sc.exe sdset made where the
+    # MSI's service had none.  So every subkey is named, and its values recorded, except Security's, which IS the descriptor
+    # compared above (its bytes need not be the same for the same descriptor).  The restore puts back no subkey but
+    # Security, so any other one ends in "NOT AS IT WAS", which is the truth.
+    foreach ($sk in @(Get-ChildItem -LiteralPath $path -Recurse -ErrorAction SilentlyContinue)) {
+        $rel = $sk.Name.Substring($key.Name.Length + 1)
+        $text['(subkey) ' + $rel] = 'present'
+        if ($rel -eq 'Security') { continue }
+        foreach ($v in @($sk.GetValueNames() | Sort-Object)) {
+            $text['(subkey) ' + $rel + '\' + $v] = Format-RegValue ([string]$sk.GetValueKind($v)) $sk.GetValue($v, $null, 'DoNotExpandEnvironmentNames')
+        }
+    }
     $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
     return @{ Raw = $raw; Text = $text; Running = ($svc -and $svc.Status -eq 'Running') }
 }
@@ -200,9 +212,27 @@ function Restore-SvcFromSnapshot($Snap) {
     }
     if ($fa) {
         if (-not (Invoke-Sc @('failure', 'sshd', 'reset=', [string]$fa.Reset, 'actions=', $fa.Actions))) { return 'sc.exe failure failed' }
+        # 06 Dec 26 - RELEASE_1.1 399, clone round T: the MSI stores 1 in the two pointer fields (reboot message, command) of
+        # FailureActions, sc.exe 0; with no RebootMessage or FailureCommand value both mean "none", but the bytes differed and
+        # the comparison rightly said NOT AS IT WAS.  Once the service manager holds the same actions, the recorded bytes go back.
+        $svcPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\sshd'
+        $nowFa = [byte[]](Get-Item -LiteralPath $svcPath).GetValue('FailureActions', $null)
+        $was = [byte[]]$r['FailureActions'].Value
+        if ($null -ne $nowFa -and (Format-RegValue 'Binary' $nowFa) -ne (Format-RegValue 'Binary' $was)) {
+            $same = ConvertFrom-FailureActions $nowFa
+            if ($null -eq $same -or $same.Reset -ne $fa.Reset -or $same.Actions -ne $fa.Actions) { return 'the failure actions set are not the recorded ones' }
+            try { Set-ItemProperty -LiteralPath $svcPath -Name FailureActions -Type Binary -Value $was -ErrorAction Stop; Note '  FailureActions: the recorded bytes written back (same actions)' }
+            catch { return ('FailureActions could not be written back: ' + $_.Exception.Message) }
+        }
     }
+    # 06 Dec 26 - RELEASE_1.1 399, clone round T: sdset makes a Security subkey even when it sets the descriptor the new
+    # service already has (the MSI's had none), so it runs only when the descriptor differs - or when the record HAD that
+    # subkey, which only sdset makes again (Opus review 6 Dec).
     $sd = $Snap.Text['(security descriptor)']
-    if ($sd) { if (-not (Invoke-Sc @('sdset', 'sshd', $sd))) { return 'sc.exe sdset failed' } }
+    $ErrorActionPreference = 'Continue'            # as Invoke-Sc: sc.exe's stderr under 'Stop' would end the script
+    $sdNow =((@(& $Sc sdshow sshd 2>$null) | Where-Object { $_ -match '^\s*[DOGS]:' }) -join '').Trim()
+    if ($sd -and $sdNow -ceq $sd -and -not $Snap.Text.Contains('(subkey) Security')) { Note '  security descriptor: already the recorded one, not set' }
+    elseif ($sd) { if (-not (Invoke-Sc @('sdset', 'sshd', $sd))) { return 'sc.exe sdset failed' } }
     if ($Snap.Running) {
         try { Start-Service -Name sshd -ErrorAction Stop; Note '  sshd started again' } catch { return ('sshd did not start: ' + $_.Exception.Message) }
     }
