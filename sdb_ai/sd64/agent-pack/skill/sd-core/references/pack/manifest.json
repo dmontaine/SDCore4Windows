@@ -124,7 +124,7 @@
   },
   "voc.type": {
    "chunks": 9,
-   "sha256": "4701572afe68f12ab26eb07eaa492d8c7a6eff25f23dd44122fec1ab2017ede8"
+   "sha256": "0f4bdb3355dea6919a9084279cc3c443b544ecbda68d5e33d5d4866227a1d471"
   },
   "voc.types": {
    "chunks": 1,
@@ -199,7 +199,7 @@
   },
   "reference/voc.md": {
    "chunks": 12,
-   "sha256": "d8f78467f92f7fc743f68a73ac1420404b57571d9d500b0d2747181b5042cf1d",
+   "sha256": "1930d43c5770726f3650f4271e6f6ddc9fd045b3146440d8f3738e32a5d62561",
    "words": 1890
   }
  },
