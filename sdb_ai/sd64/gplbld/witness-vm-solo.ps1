@@ -31,6 +31,15 @@
 #               says the window was brought to the front and "solo-machine Remove (exit 0)", doors.saved notes api.profiles=Private
 #               and ssh.profiles=Domain,Private; reinstall with reload-data=yes: Setup passes -ApiProfiles Private -SshProfiles
 #               Domain,Private, and both rules hold exactly those network types after it.
+#   lock455     455 (Solo): the bulk page's undo file made by the page's own sentence (create.file &bulk.undo&), then a scratch
+#               program bp zl455 opens it and calls $tk_lockundo, the subroutine tool_bulk calls (1198).  The ACL of the file and
+#               its .dic is printed BEFORE and AFTER: after it, each grants exactly SYSTEM and the Solo user, is owned by the user,
+#               and does not inherit; before it Administrators could read it (control).  zl455 prints "ZL455 OK 1".
+#   import428   428 (Solo): sdimport (C:\sdw\am, put there by the round's driver from AccountMigration) copied into sduser's bp,
+#               compiled, and run after ADMIN on a dump written here (sdexport's JSON Lines: a hashed file with one dictionary item
+#               and two records, a directory file with one program, one VOC sentence).  check changes nothing; the import says
+#               "4 written ... 0 could not be written", "VOC items: 1 written" and names its report, which is in the account; the
+#               imported program compiles with basic and runs; COUNT reads both records; the VOC sentence runs.
 # keepaddr, newkey and keepprof each uninstall and reinstall: run each from a fresh snapshot of the Solo install.
 # The reinstall's passwords (newkey) are made here, written to two files Setup reads, and both files are deleted right after;
 # they are never printed.  Output as every witness-vm script: commands, raw output, before/after, verdicts, a summary and CSV in
@@ -45,6 +54,7 @@
 # 05 Dec 26  block442, nets448, keepprof (RELEASE_1.1 442, 448, 445, SOLO 93); Wait-Uninstall -Log (/SILENT /LOG).  Opus review:
 #            the session ADMIN-unlocked, output to a file, both passwords masked case-blind; the 442 control needs -Open's success
 #            line; the 445 reload judged on the firewall scripts' own lines; SOLO 93's window line must sit inside the Remove step.
+# 05 Dec 26  lock455 and import428 (RELEASE_1.1 455's and 428's Solo halves), for the Solo round M.
 # END-HISTORY
 
 param([string[]]$Only = @(), [switch]$List)
@@ -52,7 +62,7 @@ param([string[]]$Only = @(), [switch]$List)
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'witness-vm-lib.ps1')
 
-$known = @('fwrestrict', 'fwopen', 'fw438', 'keepaddr', 'newkey', 'block442', 'nets448', 'keepprof')
+$known = @('fwrestrict', 'fwopen', 'fw438', 'keepaddr', 'newkey', 'block442', 'nets448', 'keepprof', 'lock455', 'import428')
 if ($List) { Write-Host ('sections: ' + ($known -join ',')); exit 0 }
 $sections = Resolve-WitSections $Only $known
 if ($null -eq $sections) { exit 2 }
@@ -411,6 +421,149 @@ if ($sections -contains 'nets448') {
     }
     $pw = $null; $apw = $null; $fx = $null
     Write-Wit 'NETS448 DONE'
+}
+
+# 05 Dec 26 - RELEASE_1.1 455: one "sd-solo.exe -internal <command>" session, the door solo-setup uses (solo-setup.ps1 Invoke-Sd), behind
+# the one-shot marker LOGIN demands (internal-marker.ps1, shipped in the app dir), written just before it.  A $-named subroutine is
+# callable only from internal-mode code (op_jumps.c 113) and $INTERNAL compiles only in an internal session (bcomp 3214), so this is
+# the one way a harness reaches $tk_lockundo; its OS.EXECUTE passes os_permitted() on HDR_INTERNAL exactly as tool_bulk's does.
+# The marker is removed afterwards if LOGIN did not consume it.  Returns the session's text.
+function Invoke-SoloInternal([string]$Cmd, [string]$Label) {
+    $sdsysDir = Join-Path $root 'sdsys'
+    Write-Wit ('  > ' + $exe + ' -internal ' + $Cmd + '   (marker written in ' + $sdsysDir + ' just before)')
+    if (-not (Set-SdInternalMarker -SdsysDir $sdsysDir -Writer 'witness-vm-solo')) { Write-Wit '  the internal marker could not be written'; return '' }
+    $out = Join-Path $env:TEMP ('solointernal-' + [Guid]::NewGuid().ToString('N') + '.txt')
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $env:ComSpec
+    $psi.Arguments = '/d /s /c ""' + $exe + '" -internal ' + $Cmd + ' >"' + $out + '" 2>&1"'
+    $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.WorkingDirectory = (Split-Path -Parent $exe)
+    try { $p = [Diagnostics.Process]::Start($psi) } catch { Write-Wit ('  the session did not start: ' + $_.Exception.Message); $null = Remove-SdInternalMarker -SdsysDir $sdsysDir; return '' }
+    $p.StandardInput.Close()
+    if (-not $p.WaitForExit(120000)) { $null = & taskkill.exe /PID $p.Id /T /F 2>$null; Write-Wit '  the session did not end within 120 s: killed with its tree' }
+    $left = Test-Path -LiteralPath (Join-Path $sdsysDir '$internal')
+    $null = Remove-SdInternalMarker -SdsysDir $sdsysDir
+    $text = ''
+    if (Test-Path -LiteralPath $out) { $text = ([IO.File]::ReadAllText($out, [Text.Encoding]::GetEncoding(28591))) -replace "`r", ''; Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
+    Write-WitRaw ($Label + ' (exit ' + $p.ExitCode + '; marker left unconsumed: ' + $left + ')') (($text -replace [char]27, '^[') -replace [char]7, '^G')
+    return $text
+}
+# 05 Dec 26 - RELEASE_1.1 455: the ACL of one undo-file path, as SIDs: what it grants (sorted, unique), its owner, whether it inherits.
+function Get-UndoAcl([string]$P) {
+    if (-not (Test-Path -LiteralPath $P)) { return [pscustomobject]@{ There = $false; Grants = ''; Owner = ''; Protected = $false; Items = 0; BadItem = '' } }
+    $a = Get-Acl -LiteralPath $P
+    $g = (@($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }) | Sort-Object -Unique) -join ','
+    $o = $a.GetOwner([Security.Principal.SecurityIdentifier]).Value
+    $items = @(Get-ChildItem -LiteralPath $P -Recurse -Force -ErrorAction SilentlyContinue)
+    $bad = ''
+    foreach ($i in $items) {
+        $ia = Get-Acl -LiteralPath $i.FullName
+        $ig = (@($ia.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }) | Sort-Object -Unique) -join ','
+        if ($ig -ne $g -and $bad -eq '') { $bad = $i.FullName + ' grants ' + $ig }
+    }
+    return [pscustomobject]@{ There = $true; Grants = $g; Owner = $o; Protected = $a.AreAccessRulesProtected; Items = $items.Count; BadItem = $bad }
+}
+
+if ($sections -contains 'lock455') {
+    Write-Wit ''
+    Write-Wit '=== lock455: 455 (Solo) - the bulk page''s undo file, after $tk_lockundo, is the Solo user''s and SYSTEM''s alone'
+    . (Join-Path $root 'internal-marker.ps1')
+    $fx = Read-WitFixtures
+    $pw = ''; $apw = ''
+    if ($null -ne $fx -and $fx.ContainsKey('soloaccount')) { $pw = $fx['soloaccount'] }
+    if ($null -ne $fx -and $fx.ContainsKey('soloadmin')) { $apw = $fx['soloadmin'] }
+    $acctDir = Join-Path $root 'user_accounts\sduser'
+    $undo = Join-Path $acctDir '&bulk.undo&'
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $want = (@('S-1-5-18', $me) | Sort-Object) -join ','
+    Write-Wit ('  the Solo user (this witness''s user): ' + $env:USERNAME + ' ' + $me + '; wanted after: grants ' + $want + ', owner ' + $me + ', no inheritance')
+    if ($pw -eq '' -or $apw -eq '') { Add-WitResult '455' 'lock455: both passwords from C:\SD-witness\fixtures.json (clone-witness SeedSolo)' 'NOT-MEASURED' 'no soloaccount or soloadmin key' }
+    elseif (Test-Path -LiteralPath $undo) { Add-WitResult '455' 'lock455: no undo file before (control)' 'NOT-MEASURED' ($undo + ' is there already') }
+    elseif ($undo.IndexOf("'") -ge 0) { Add-WitResult '455' 'lock455: the undo path' 'NOT-MEASURED' 'the path holds a quote' }
+    else {
+        # the page's own sentence (tool_bulk MKUNDO), in an ordinary session of the account
+        $t0 = Invoke-SoloSession @('create.file &bulk.undo&') $pw $apw 'the undo file made by the page''s sentence'
+        $b = Get-UndoAcl $undo; $bd = Get-UndoAcl ($undo + '.dic')
+        Write-Wit ('  before: ' + $undo + ' there=' + $b.There + ' grants=' + $b.Grants + ' owner=' + $b.Owner + ' protected=' + $b.Protected)
+        Write-Wit ('  before: ' + $undo + '.dic there=' + $bd.There + ' grants=' + $bd.Grants + ' owner=' + $bd.Owner + ' protected=' + $bd.Protected)
+        Add-WitResult '455' 'lock455 control: the page''s sentence made the file and its .dic, and Administrators can read them before the lock' $(if ($b.There -and $bd.There -and ($b.Grants -split ',') -contains 'S-1-5-32-544' -and ($bd.Grants -split ',') -contains 'S-1-5-32-544') { 'PASS' } else { 'NOT-MEASURED' }) ('grants ' + $b.Grants + ' / ' + $bd.Grants)
+        if ($b.There -and $bd.There) {
+            $hDir = Join-Path $root 'sdsys\zw455'
+            $c1 = Invoke-SoloInternal 'CREATE.FILE ZW455 DIRECTORY' 'internal: the harness file in SDSYS'
+            if (-not (Test-Path -LiteralPath $hDir)) { Add-WitResult '455' 'lock455: the harness file' 'NOT-MEASURED' ('no ' + $hDir + ' after CREATE.FILE') }
+            else {
+                $src = @('$internal', 'openpath ''' + $undo + ''' to f else', '   print ''ZL455 NOOPEN '' : status()', '   stop', 'end',
+                         'call $tk_lockundo(f, ''&bulk.undo&'', ok, why)', 'print ''ZL455 OK '' : ok', 'print ''ZL455 WHY '' : why', 'end')
+                [IO.File]::WriteAllText((Join-Path $hDir 'zl455'), (($src -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
+                Write-WitRaw 'the harness zl455 (sdsys\zw455)' ($src -join "`n")
+                $c2 = Invoke-SoloInternal 'BASIC ZW455 ZL455' 'internal: BASIC ZW455 ZL455'
+                $c3 = Invoke-SoloInternal 'RUN ZW455 ZL455' 'internal: RUN ZW455 ZL455'
+                Set-WitVerdict '455' 'lock455: $tk_lockundo returned ok (ZL455 OK 1)' $c3 '(?m)^ZL455 OK 1\s*$' @('ZL455 NOOPEN', '(?m)^ZL455 OK 0', 'Connection terminated', '(?i)not found')
+                $a = Get-UndoAcl $undo; $ad = Get-UndoAcl ($undo + '.dic')
+                foreach ($x in @(@($undo, $a), @(($undo + '.dic'), $ad))) {
+                    $n = $x[0]; $r = $x[1]
+                    Write-Wit ('  after: ' + $n + ' there=' + $r.There + ' grants=' + $r.Grants + ' owner=' + $r.Owner + ' protected=' + $r.Protected + ' items inside=' + $r.Items + $(if ($r.BadItem) { ' FIRST ITEM THAT DIFFERS: ' + $r.BadItem } else { '' }))
+                    Set-WitCompare '455' ('lock455: ' + (Split-Path -Leaf $n) + ' grants exactly SYSTEM and the Solo user') $want $r.Grants $r.There 'the file is gone'
+                    Set-WitCompare '455' ('lock455: ' + (Split-Path -Leaf $n) + ' is owned by the Solo user') $me $r.Owner $r.There 'the file is gone'
+                    Set-WitCompare '455' ('lock455: ' + (Split-Path -Leaf $n) + ' does not inherit') 'True' ([string]$r.Protected) $r.There 'the file is gone'
+                    Set-WitCompare '455' ('lock455: everything inside ' + (Split-Path -Leaf $n) + ' grants the same') '' $r.BadItem $r.There 'the file is gone'
+                }
+            }
+        }
+    }
+    $pw = $null; $apw = $null; $fx = $null
+    Write-Wit 'LOCK455 DONE'
+}
+
+if ($sections -contains 'import428') {
+    Write-Wit ''
+    Write-Wit '=== import428: 428 (Solo) - sdimport in sduser after ADMIN'
+    $fx = Read-WitFixtures
+    $pw = ''; $apw = ''
+    if ($null -ne $fx -and $fx.ContainsKey('soloaccount')) { $pw = $fx['soloaccount'] }
+    if ($null -ne $fx -and $fx.ContainsKey('soloadmin')) { $apw = $fx['soloadmin'] }
+    $acctDir = Join-Path $root 'user_accounts\sduser'
+    $amSrc = 'C:\sdw\am\sdimport'
+    $dump = 'C:\sdw\am\dump428.json'
+    $bp = Join-Path $acctDir 'bp'
+    if ($pw -eq '' -or $apw -eq '') { Add-WitResult '428' 'import428: both passwords from C:\SD-witness\fixtures.json (clone-witness SeedSolo)' 'NOT-MEASURED' 'no soloaccount or soloadmin key' }
+    elseif (-not (Test-Path -LiteralPath $amSrc)) { Add-WitResult '428' 'import428: sdimport on the clone' 'NOT-MEASURED' ('no ' + $amSrc + ' (the driver puts it there)') }
+    elseif (-not (Test-Path -LiteralPath $bp)) { Add-WitResult '428' 'import428: sduser''s bp' 'NOT-MEASURED' ('no ' + $bp) }
+    else {
+        Write-Wit ('  sdimport: ' + $amSrc + ' ' + (Get-Item -LiteralPath $amSrc).Length + ' bytes SHA-256 ' + (Get-FileHash -LiteralPath $amSrc -Algorithm SHA256).Hash)
+        Copy-Item -LiteralPath $amSrc -Destination (Join-Path $bp 'sdimport') -Force
+        # sdexport's JSON Lines, as its header documents them: a hashed file with a dictionary item and two records, a directory file
+        # with one program, one VOC sentence; the last line's counts are what the lines hold (4 records with the dictionary item).
+        $lines = @('{"sdexport":1,"account":"OLD428","path":"old428","date":"05 DEC 2026"}',
+                   '{"file":"ZIMP428","part":"dict","kind":"dh"}', '{"id":"NAME","rec":["D","1","","Name","20L","S"]}',
+                   '{"file":"ZIMP428","part":"data","kind":"dh"}', '{"id":"C1","rec":["Ada","100"]}', '{"id":"C2","rec":["Bo","200"]}',
+                   '{"file":"ZIPRG428","part":"data","kind":"dir"}', '{"id":"ZP428","rec":["print \"ZP428 RAN \" : @who","end"]}',
+                   '{"voc":"ZS428","rec":["S","COUNT ZIMP428 WITH @ID = \"C1\""]}',
+                   '{"end":"sdexport","files":2,"records":4,"voc":1,"skipped":0}')
+        Remove-Item -LiteralPath $dump -Force -ErrorAction SilentlyContinue
+        [IO.File]::WriteAllText($dump, (($lines -join "`n") + "`n"), [Text.Encoding]::ASCII)
+        Write-WitRaw ('the dump ' + $dump) ($lines -join "`n")
+        $repBefore = @(Get-ChildItem -LiteralPath $acctDir -Filter 'sdimport-report-*' -ErrorAction SilentlyContinue).Count
+        Write-Wit ('  before: zimp428 in the account ' + (Test-Path -LiteralPath (Join-Path $acctDir 'zimp428')) + '; ziprg428 ' + (Test-Path -LiteralPath (Join-Path $acctDir 'ziprg428')) + '; reports ' + $repBefore)
+        $t = Invoke-SoloSession @('BASIC BP SDIMPORT', ('RUN BP SDIMPORT ' + $dump + ' CHECK ALL'),('RUN BP SDIMPORT ' + $dump + ' ALL'),
+                                  'BASIC ZIPRG428 ZP428', 'RUN ZIPRG428 ZP428', 'COUNT ZIMP428', 'ZS428') $pw $apw 'sdimport in sduser after ADMIN'
+        $adminRe = 'Administrator commands unlocked for this session'
+        Set-WitVerdict '428' 'import428: ADMIN unlocked (15892)' $t $adminRe @('Wrong password - administrator commands stay locked')
+        Set-WitVerdict '428' 'import428: check plans to MAKE zimp428 (it was not there)' $t '(?mi)^zimp428\s+make zimp428, \d+ record\(s\)' @('(?mi)^zimp428\s+add to ')
+        Set-WitVerdict '428' 'import428: check changed nothing' $t 'check: nothing was changed\.' @()
+        Set-WitVerdict '428' 'import428: the import wrote all 4 records, none failed' $t 'Records: 4 written, 0 kept, 0 moved to a \.dic\.invalid file, 0 could not be written\.' @('COULD NOT BE WRITTEN', 'not a file sdexport wrote')
+        Set-WitVerdict '428' 'import428: the VOC sentence was written' $t 'VOC items: 1 written, 0 moved to voc\.invalid, 0 could not be written\.'
+        Set-WitVerdict '428' 'import428: sdimport says Solo compiles with basic' $t 'compile each in sduser with basic'
+        Set-WitVerdict '428' 'import428: the report was written' $t '(?m)^Report: \S*sdimport-report-' @('FAILED part way', 'The report could not be written')
+        Set-WitVerdict '428' 'import428: the imported program compiles with basic and runs in sduser' $t '(?mi)^ZP428 RAN sduser\s*$' @('Programs can only be compiled')
+        Set-WitVerdict '428' 'import428: COUNT reads both imported records' $t '(?m)^\s*2 record\(s\) counted' @()
+        Set-WitVerdict '428' 'import428: the imported VOC sentence runs (1 record, C1)' $t '(?m)^\s*1 record\(s\) counted' @()
+        $reps = @(Get-ChildItem -LiteralPath $acctDir -Filter 'sdimport-report-*' -ErrorAction SilentlyContinue)
+        Write-Wit ('  after: reports in the account: ' + (($reps | ForEach-Object { $_.Name + ' ' + $_.Length + ' bytes' }) -join '; '))
+        Set-WitCompare '428' 'import428: one new report in sduser''s directory' ($repBefore + 1) $reps.Count
+        if ($reps.Count) { Write-WitRaw ('the report ' + $reps[-1].Name) ([IO.File]::ReadAllText($reps[-1].FullName)) }
+    }
+    $pw = $null; $apw = $null; $fx = $null
+    Write-Wit 'IMPORT428 DONE'
 }
 
 if ($sections -contains 'keepprof') {
