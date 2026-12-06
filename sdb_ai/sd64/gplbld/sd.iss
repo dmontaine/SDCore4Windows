@@ -27,8 +27,11 @@
   #define Stage "..\..\stage"
 #endif
 #ifndef AppVer
-  #define AppVer "WC2.0-0"
+  #define AppVer "WC2.0-1"
 #endif
+
+; 06 Dec 26 - AppVer WC2.0-0 -> WC2.0-1, the 2.0-1 release (owner, 6 Dec: "prepare 2.0-1").  The same places move with it
+; as on 22 Nov; AppId is unchanged, so WC2.0-0 -> WC2.0-1 is a recognised upgrade.
 
 ; 22 Nov 26 - AppVer W2.0-0 -> WC2.0-0, owner's instruction: "WC2.0-0 for core, WS2.0-0 for [solo] ... so that the user sees
 ; those release numbers".  The installer becomes sd-setup-WC2.0-0.exe (OutputBaseFilename); the kernel and BASIC stamps

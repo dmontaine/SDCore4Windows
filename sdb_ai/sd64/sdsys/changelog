@@ -1,6 +1,6 @@
-After WC2.0-0 - in progress
----------------------------
-Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
+WC2.0-1 - released 6 December 2026
+----------------------------------
+Changes since WC2.0-0.
 
 6 Dec 26   ssh.server remove KEEPS THE OpenSSH MSI'S SERVER WHEN WINDOWS' OWN IS BESIDE IT.
 

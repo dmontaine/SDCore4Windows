@@ -92,7 +92,7 @@
   },
   "sys.releases": {
    "chunks": 1,
-   "sha256": "126a39c266cd36b1b3a500666a2d6e565ff06cac21eada63ac9476b7b78ebe36"
+   "sha256": "b71c4d4f7bcb69212a7cd16ea89e689ccbfc949880324492ecae77d4b03cce01"
   },
   "sys.syntax": {
    "chunks": 1,
@@ -116,7 +116,7 @@
   },
   "voc.entry": {
    "chunks": 21,
-   "sha256": "777b306669ad4ee0aea28f89616f7e2b43458c5486e48e8b6b3f7e415eb723fd"
+   "sha256": "e8a5b4b727228e1616fed288f0a9aae8923166931816790dd6adefdb9be8508c"
   },
   "voc.layer": {
    "chunks": 2,
@@ -146,11 +146,11 @@
   },
   "examples/voc-entries.md": {
    "chunks": 21,
-   "sha256": "bb9d5c0eea374946f9efca4b50e88105f9c7332d8457e79d3c3cbdfa77445bd4",
+   "sha256": "f697a4b92d4f55af32c00fa16e9903afdd3a41b216aa28d0622f6d1cf0b131d8",
    "words": 571
   },
   "index.json": {
-   "sha256": "5cc4fff710619c5ada61f69fe919b34f80bd9a79e9cc73b84b9be155d33350ae"
+   "sha256": "6b613b1452013fc10205e31abe5556de76b15c165efb76274512e5f0631768ea"
   },
   "reference/basic-functions.md": {
    "chunks": 267,
@@ -184,8 +184,8 @@
   },
   "reference/system.md": {
    "chunks": 107,
-   "sha256": "8b216c8646c45d1efad7e2ceee0af78a161ed9cf448303bfafbc2e1c521932a8",
-   "words": 3025
+   "sha256": "72ba94580ebc87ae8a8ee5594debd664fd2ab5d026fc7f67209fed711503d9ac",
+   "words": 3026
   },
   "reference/tcl-keywords.md": {
    "chunks": 214,
@@ -205,7 +205,7 @@
  },
  "product": "SD Core for Windows",
  "regenerate": "python agent-pack/mkpack.py --write",
- "release_record": "WC2.0-0",
- "rev_stamp": "WC2.0-0",
+ "release_record": "WC2.0-1",
+ "rev_stamp": "WC2.0-1",
  "since_rule": "the oldest changelog section whose entry titles name the item; only names that cannot be plain English count; '-' = not found"
 }
