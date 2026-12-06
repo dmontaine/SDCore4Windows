@@ -185,6 +185,9 @@ static void n1(void) {
     {"SDRUNIN2 debug\tgood\tbp\tprog\\x\twindows\t140\t43", 0, "backslash"},
     {"SDRUNIN2 debug\tgood\tbp\tpr*g\twindows\t140\t43", 0, "asterisk"},
     {"SDRUNIN2 debug\tgood\tbp\tpr\"g\twindows\t140\t43", 0, "quote"},
+    /* 5 Dec 26 (RELEASE_1.1 436, Linux S.331): basic splits a name at a comma */
+    {"SDRUNIN2 debug\tgood\tbp\tA,B\twindows\t140\t43", 0, "comma in the program"},
+    {"SDRUNIN2 run\tgood\tB,P\tprog\twindows\t140\t43", 0, "comma in the file"},
     {"SDRUNIN2 debug\tsdsys\tbp\tprog\twindows\t140\t43", 0, "sdsys"},
     {"SDRUNIN2 debug\tgood\tbp\tprog\twin dows\t140\t43", 0, "blank in term"},
     {"SDRUNIN2 debug\tgood\tbp\tprog\twindows\t19\t43", 0, "19 columns"},
@@ -786,6 +789,10 @@ def text_rows(t):
                  "field must be digits",
                  "         if rd.i = 2 and rd.f[1, 1] = '-' then rd.f = rd.f[2, 99]\n         if not(rd.f matches '1N0N') or len(rd.f) > 12 then rd.ok = @false" in ri
                  and "obj->code.id = -(next_id++); /* Run files have negative ids */" in read("object.c"), ""))
+    # 5 Dec 26 (RELEASE_1.1 436, Linux S.331 5896595): run.in's own check refuses a comma too, before anything reaches the service
+    idw = body(t["../sdsys/gpl.bp/cproc"], "\nri.id.word:", "\n   return\n")
+    rows.append(("W22", "cproc ri.id.word refuses a comma (44) in a file or program name, as Linux's: basic splits a name at a comma",
+                 " or ri.c = 92 or ri.c = 44 then ri.ok = @false" in idw, idw[:400]))
     kh, ik = t["keys.h"], t["../sdsys/gpl.bp/int$keys.h"]
     rows.append(("W18", "the two keys are 84 and 85 in keys.h and in int$keys.h",
                  re.search(r"#define K_RUNIN_CHILD\s+84\b", kh) and re.search(r"#define K_RUNIN_DEBUG\s+85\b", kh)
@@ -880,7 +887,7 @@ MUTANTS = [
     ("sdsvc/sdrunin.c", "the administrator account may be debugged in", '  if (strcmp(field[1], "sdsys") == 0) {', "  if (0) {"),
     # 2 Dec 26 (RELEASE_1.1 424, P2/P3): the new parts
     ("sdsvc/sdrunin.c", "the request may name another command", "  if (!runin_cmd_word(field[0])) {", "  if (0) {"),
-    ("win32runin.h", "an id may hold an asterisk", "(c == '+') || (c == '=') ||\n          (c == ','))", "(c == '+') || (c == '=') || (c == '*') ||\n          (c == ','))"),
+    ("win32runin.h", "an id may hold an asterisk", "(c == '+') || (c == '=')))", "(c == '+') || (c == '=') || (c == '*')))"),   # 5 Dec 26: re-aimed (the comma left, 436)
     ("sdsvc/sdrunin.c", "a user account's child is sdrunin", "rq->account : SD_RUNIN_ACCOUNT;\n  groups[0]", "SD_RUNIN_ACCOUNT : SD_RUNIN_ACCOUNT;\n  groups[0]"),
     ("sdsvc/sdrunin.c", "an administrator's Administrators group stays enabled", "  dis[0].Sid = (PSID)runin_admins_sid;\n", ""),
     ("sdsvc/sdrunin.c", "the child may break away from its job", "LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |", "LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |"),
@@ -958,6 +965,9 @@ MUTANTS = [
     # 5 Dec 26 (RELEASE_1.1 424, round O T12): without UAC's default DACL an administrator's child dies at start, 0xC0000142
     ("sdsvc/sdrunin.c", "the child keeps the full token's default DACL (an administrator-backed child dies at start)",
      "  if (!runin_default_dacl(*out, why, whylen))\n    goto fail;\n", ""),
+    # 5 Dec 26 (RELEASE_1.1 436, Linux S.331): a comma in a name is admitted again, in the service's check and in run.in's
+    ("win32runin.h", "the service admits a comma in a name (basic would split it)", "(c == '+') || (c == '=')))", "(c == '+') || (c == '=') || (c == ',')))"),
+    ("../sdsys/gpl.bp/cproc", "run.in admits a comma in a name (basic would split it)", " or ri.c = 92 or ri.c = 44 then ri.ok = @false", " or ri.c = 92 then ri.ok = @false"),
     ("sdsvc/sdrunin.c", "the default DACL gives the logon SID all access", "GENERIC_READ | GENERIC_EXECUTE, lg->Groups[0].Sid)", "GENERIC_ALL, lg->Groups[0].Sid)"),
 ]
 

@@ -13,6 +13,7 @@
  * GNU General Public License for more details.
  *
  * START-HISTORY:
+ * 05 Dec 26 Windows port - RELEASE_1.1 436 (Linux S.331, 5896595): runin_id_word refuses a comma, as Linux's sd-elevate runin-as.
  * 05 Dec 26 Windows port - RELEASE_1.1 464: the child keeps SeChangeNotifyPrivilege; the door's description says so.
  * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec parity/account-work-spec.md P2 and P3, as Linux d0d859c8 and 6e549956): run.in
  *           RUN as well as DEBUG goes through the service, and the child of a USER account is that account's own Windows user (a
@@ -119,8 +120,9 @@ static inline int runin_plain_word(const char* w, int max) {
 
 /* 2 Dec 26 (P2; Linux 6e549956, whose sd-elevate takes the same set): a FILE or PROGRAM name as run.in passes it on, a record
    id that cproc found in the account in the case it has there.  1 to max characters, the first a letter or a digit (either
-   case), each a letter, a digit or one of . _ - $ % # & + = , - nothing that a command line, a shell or the MSYS2 runtime's
-   argument parsing reads as anything but itself (no space, quote, backslash, * or ?). */
+   case), each a letter, a digit or one of . _ - $ % # & + = - nothing that a command line, a shell or the MSYS2 runtime's
+   argument parsing reads as anything but itself (no space, quote, backslash, * or ?), and no comma (5 Dec 26, Linux S.331:
+   basic splits a name at a comma). */
 static inline int runin_id_word(const char* w, int max) {
   int n;
   char c;
@@ -135,8 +137,7 @@ static inline int runin_id_word(const char* w, int max) {
       return 0;
     c = w[n];
     if (!(((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')) || (c == '.') ||
-          (c == '_') || (c == '-') || (c == '$') || (c == '%') || (c == '#') || (c == '&') || (c == '+') || (c == '=') ||
-          (c == ',')))
+          (c == '_') || (c == '-') || (c == '$') || (c == '%') || (c == '#') || (c == '&') || (c == '+') || (c == '=')))
       return 0;
   }
   return 1;

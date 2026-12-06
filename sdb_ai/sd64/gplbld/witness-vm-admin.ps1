@@ -16,6 +16,8 @@
 #                @WHO lower case), 247 (an API session's line stamped with its own user)
 #   api331       331: remote.sdsys api on a /24 stored as the network, the file's ACL, an ordinary API account refused, off (needs fixtures)
 #   runin201    201: compile.dict, a trigger, no.catalog (sitting 2's block 1, through the seat)
+#   comma436     436 (Linux S.331): run.in refuses a comma in a file or program name (12454), for basic, run and debug; a name without one is
+#                not refused for its name (the control).  Makes the group account zzrunin if it is not there (cleanup deletes it).
 #   job222       222: a backup-all job run by Task Scheduler as SDSYS
 #   print219     219: SPOOLER set to a "Microsoft Print To PDF" printer on a file port (never paper), and a refusal leg
 #   audit247     247 (the writer's pipe, its DACL, remote clients refused, a forged claim stamped with the real user, an injected
@@ -57,7 +59,7 @@ $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'sdsys-seat.ps1')
 . (Join-Path $PSScriptRoot 'sdtestuser.ps1')
 
-$known = @('context', 'fixtures', 'voc', 'api', 'api331', 'runin201', 'job222', 'print219', 'audit247', 'logto275', 'gates266', 'shared260',
+$known = @('context', 'fixtures', 'voc', 'api', 'api331', 'runin201', 'comma436', 'job222', 'print219', 'audit247', 'logto275', 'gates266', 'shared260',
            'ai246', 'runin253', 'mark', 'runinchild', 'afterconsole', 'cleanup')
 if ($List) { Write-Host ('sections: ' + ($known -join ',')); exit 0 }
 $sections = Resolve-WitSections $Only $known
@@ -97,7 +99,7 @@ $FixUsers = @(
 
 # --------------------------------------------------------------------------------------------- gates before any section
 
-$seatSections = @('fixtures', 'voc', 'api', 'api331', 'runin201', 'job222', 'print219', 'audit247', 'logto275', 'gates266', 'shared260', 'ai246', 'runin253', 'cleanup', 'context')
+$seatSections = @('fixtures', 'voc', 'api', 'api331', 'runin201', 'comma436', 'job222', 'print219', 'audit247', 'logto275', 'gates266', 'shared260', 'ai246', 'runin253', 'cleanup', 'context')
 $needSeat = @($sections | Where-Object { $seatSections -contains $_ }).Count -gt 0
 $needCurrent = @($sections | Where-Object { @('runinchild', 'afterconsole', 'mark', 'cleanup') -notcontains $_ }).Count -gt 0
 
@@ -463,6 +465,28 @@ if ($sections -contains 'runin201') {
         $r = Invoke-WitSd -Commands @('run bp zzfix recat', 'run.in zzrunin basic bp zzri no.query') -Label 'and with it put back'
         Set-WitVerdict '201' 'with no.catalog back, run.in basic compiles' $r.Text 'Compiled 1 program\(s\) with no errors' @('not SD''s own entry', 'with errors in')
     }
+}
+
+# ===================================================================================================== comma436
+# 5 Dec 26 - RELEASE_1.1 436 (Linux S.331, 5896595): basic splits a name at a comma, so "run.in acct basic bp a,b" would compile a and b.  cproc's
+# ri.id.word refuses it before any name is looked up, so no file or program has to exist: the refusal is 12454 naming the word as typed.
+if ($sections -contains 'comma436') {
+    Write-Wit ''
+    Write-Wit '=== comma436: run.in refuses a comma in a file or program name (row 436)'
+    if (-not (Test-Registered 'zzrunin')) { $null = Invoke-WitSd -Commands @('CREATE.ACCOUNT GROUP zzrunin NO.QUERY') -Label 'create group zzrunin' }
+    Set-WitCompare '436' 'comma436: group account zzrunin is registered' 'True' ([string](Test-Registered 'zzrunin'))
+    $cases = @(
+        @('run.in zzrunin basic bp zza,zzb no.query', 'zza,zzb', 'the program name a,b (basic)'),
+        @('run.in zzrunin run bp zza,zzb', 'zza,zzb', 'the program name a,b (run)'),
+        @('run.in zzrunin debug b,p zzprog', 'b,p', 'the file name b,p (debug)'))
+    foreach ($c in $cases) {
+        $r = Invoke-WitSd -Commands @($c[0]) -Label ('run.in with ' + $c[2])
+        Set-WitVerdict '436' ('comma436: run.in refuses ' + $c[2] + ' (12454)') $r.Text ('(?i)' + [regex]::Escape($c[1]) + ' cannot be given to a command by run\.in') @('Compiled \d+ program', 'Compiling ', 'run\.in begin')
+    }
+    # the control: the same command without the comma passes the name check and is refused LATER, when the names are looked up in the
+    # account: 15200 (zzab is not in bp) or 12181 (bp is not a file there) - wording the echoed command cannot carry
+    $r = Invoke-WitSd -Commands @('run.in zzrunin basic bp zzab no.query') -Label 'run.in with the program name zzab (the control)'
+    Set-WitVerdict '436' 'comma436 control: zzab (no comma) passes the name check and is looked up in the account (15200 or 12181)' $r.Text '(?i)(zzab is not in bp in account zzrunin|bp is not a file in account zzrunin)' @('cannot be given to a command by run\.in')
 }
 
 # ===================================================================================================== job222

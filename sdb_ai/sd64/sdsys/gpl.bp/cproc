@@ -18,6 +18,8 @@
 * 
 * 
 * START-HISTORY:
+* 05 Dec 26 Windows port - RELEASE_1.1 436 (Linux S.331, 5896595): run.in refuses a comma in a file or program name; basic splits a name at the
+*           comma, so run.in would compile A and B, never A,B.
 * 03 Dec 26 Windows port - RELEASE_1.1 420 (spec B1, as Linux S.319): logto.authorised admits a session that came from SDSYS (K$OS.SDSYS.USER)
 *           to any registered account; SDSYS's own signed-in session was refused at every user account (verify-accountwork w1204, T3).
 * 02 Dec 26 Windows port - RELEASE_1.1 424 (spec P2/P3, as Linux d0d859c8 and 6e549956): run.in RUN, and DEBUG as before, run in a process of
@@ -3641,7 +3643,8 @@ ri.own.words:
 * when ri.why is not ''.
 
 * A record id as run.in takes it for a file or a program (2 Dec 26, P2, Linux 6e549956): 1 to 64 characters, none a space, a mark, a control character, a quote
-*   of any kind or a backslash (the sentence is built from it), a letter or digit first, and not one of SD's keywords in any case.  In: ri.word.  Out: ri.ok.
+*   of any kind or a backslash (the sentence is built from it) or a comma (S.331: basic splits a name at a comma), a letter or digit first, and not one of
+*   SD's keywords in any case.  In: ri.word.  Out: ri.ok.
 *   (What the SD service passes on is narrower still: runin_id_word in win32runin.h, Linux's set.)
 ri.id.word:
    ri.ok = (ri.word # '' and len(ri.word) <= 64)
@@ -3649,7 +3652,7 @@ ri.id.word:
    if ri.ok then
       for ri.i = 1 to len(ri.word)
          ri.c = seq(ri.word[ri.i, 1])
-         if ri.c < 33 or ri.c = 127 or ri.c >= 248 or ri.c = 34 or ri.c = 39 or ri.c = 96 or ri.c = 92 then ri.ok = @false
+         if ri.c < 33 or ri.c = 127 or ri.c >= 248 or ri.c = 34 or ri.c = 39 or ri.c = 96 or ri.c = 92 or ri.c = 44 then ri.ok = @false   ;* 44: a comma (S.331)
       next ri.i
    end
    if ri.ok then

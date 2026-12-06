@@ -2,6 +2,13 @@ After WC2.0-0 - in progress
 ---------------------------
 Changes since WC2.0-0.  NOTHING IN THIS SECTION HAS BEEN RELEASED.
 
+5 Dec 26   run.in REFUSES A COMMA IN A FILE OR PROGRAM NAME (FROM SD CORE FOR LINUX).
+
+             What        - run.in acct basic bp a,b is refused with "a,b cannot be given to a command by run.in", as a name with
+                           a space or a quote already was.  basic splits a name at a comma, so run.in would have compiled a and b,
+                           never a,b.  copy.to.account already refused the comma.
+             Does NOT    - Change basic, run or catalog typed in the account itself.
+
 5 Dec 26   THE DEBUGGER NO LONGER STOPS WITH "Unassigned variable DBG.THEMED".
 
              What        - Debugging from the editor (F7) with lines marked, a WATCH whose condition was not met, or a
