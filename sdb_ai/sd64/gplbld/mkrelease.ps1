@@ -16,6 +16,8 @@
     -DocsRepo    default <Projects>\SDCore4WindowsDocs (Solo: SDCore4WindowsSoloDocs)
     -Readme      README.txt of the package (the owner reads it before anything is distributed; this script does not write one)
     -Books       a folder holding the whole-book PDFs <Product>-<ver>-*.pdf, copied to documentation\
+    -BooksVersion  the <ver> those book names carry, when the manuals are an earlier release's (default -Version); same
+                 product letter, not later than -Version.  WC2.0-2 ships WC2.0-1's books (owner, 11 Dec 2026)
     -Clients     a folder of client folders (Linux64, Linux64-openssl4, Windows64, bindings; never Windows32), copied to clients\.  Each must
                  hold a COMMIT.txt whose sha256 lines name every other file in it, and match them.  Windows64 comes from
                  stage-clients.ps1's output (the clean-room set) and nowhere else: its COMMIT.txt must say so, and a folder
@@ -61,6 +63,9 @@
                 held to its COMMIT.txt as a client folder is.
     21 Nov 26 - RELEASE_1.1 383 (owner: "pull the 32 bit dlls from the release"): a Windows32 client folder is refused, so the
                 32-bit QM set (kept in the private store) cannot reach a package by being left in the folder given.
+    11 Dec 26 - RELEASE_1.1 471 (owner, 11 Dec 2026: "change mkrelease for this release to allow the documentation from 2.0-1 to be
+                included"): -BooksVersion.  2.0-2 is a bug-fix release with no manual change, so its documentation\ holds 2.0-1's
+                bound books under their own names; the summary says which version they are.
 #>
 
 [CmdletBinding()]
@@ -71,6 +76,7 @@ param(
     [string] $DocsRepo = '',
     [string] $Readme = '',
     [string] $Books = '',
+    [string] $BooksVersion = '',
     [string] $Clients = '',
     [string] $Utilities = '',
     [string] $SshServer = '',
@@ -284,9 +290,18 @@ if ($Utilities) {
         $utilDirs += $s
     }
 }
+if ($BooksVersion -and -not $Books) { Die '-BooksVersion needs -Books' }
+if (-not $BooksVersion) { $BooksVersion = $Version }
+if ($BooksVersion -cnotmatch '^W[CS]\d+\.\d+-\d+$' -or $BooksVersion.Substring(0, 2) -cne $Version.Substring(0, 2)) {
+    Die "-BooksVersion $BooksVersion is not a version of this product ($Version)"
+}
+$bvN = [int[]]($BooksVersion.Substring(2) -split '[.-]'); $vN = [int[]]($Version.Substring(2) -split '[.-]')
+if (($bvN[0] * 1000000 + $bvN[1] * 1000 + $bvN[2]) -gt ($vN[0] * 1000000 + $vN[1] * 1000 + $vN[2])) {
+    Die "-BooksVersion $BooksVersion is later than -Version $Version"
+}
 if ($Books) {
-    $bookFiles = @(Get-ChildItem -LiteralPath $Books -Filter ($bookPre + $Version + '-*.pdf') -File -ErrorAction SilentlyContinue)
-    if ($bookFiles.Count -eq 0) { Die "no $bookPre$Version-*.pdf in $Books" }
+    $bookFiles = @(Get-ChildItem -LiteralPath $Books -Filter ($bookPre + $BooksVersion + '-*.pdf') -File -ErrorAction SilentlyContinue)
+    if ($bookFiles.Count -eq 0) { Die "no $bookPre$BooksVersion-*.pdf in $Books" }
     foreach ($b in $bookFiles) { if (-not (Test-PdfMagic $b.FullName)) { Die "$($b.FullName) is not a PDF" } }
 }
 if ($SshServer -and @(Get-ChildItem -LiteralPath $SshServer -Filter 'OpenSSH-Win64-*.msi' -File -ErrorAction SilentlyContinue).Count -ne 1) { Die "-SshServer: one OpenSSH-Win64-*.msi wanted in $SshServer" }
@@ -379,6 +394,7 @@ Write-Host ''
 Say "Made $zipf"
 Say ("  {0} files ({1} chapter PDFs), built from {2} ({3}){4}" -f $got.Count, $nPdf, $commit, $branch, $(if ($Label -eq 'test') { ' - TEST PACKAGE, NOT FOR DISTRIBUTION' } else { '' }))
 if (-not $Readme) { Say '  NOT INCLUDED: README.txt (-Readme FILE; the owner reads it before anything is distributed)' }
+if ($Books) { Say ("  documentation\: {0} book(s) of {1}{2}" -f $bookFiles.Count, $BooksVersion, $(if ($BooksVersion -ne $Version) { " (an earlier release's manuals, -BooksVersion)" } else { '' })) }
 if (-not $Books) { Say '  NOT INCLUDED: documentation\ (-Books DIR; the whole-book PDFs, mkbook.py and mkbookpdf.ps1 in the docs repository)' }
 if (-not $Clients) { Say '  NOT INCLUDED: clients\ (-Clients DIR; Windows64 from stage-clients.ps1 -To <dir>, never transfer\clients)' }
 if (-not $Utilities) { Say '  NOT INCLUDED: utilities\ (-Utilities DIR: transfer_utility\ and account_migration\, each with its COMMIT.txt)' }
