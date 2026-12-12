@@ -17,6 +17,7 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
+ * 11 Dec 26 Windows port - RELEASE_1.1 469: phantom_leave_console() (win32vt.c) declared.
  * 17 Nov 26 Windows port - from Linux 1557e270 (S.62 NETDIRS): account_path_own(), path_in_netdirs() and netdirs_report() (op_dio2.c).
  * 17 Nov 26 Windows port - four-version audit round 1 (P-3095, P-3096): audit_rotate() declared after k_ai(), in Linux's order.
  * 13 Nov 26 Windows port - from Linux b1d496df (RELEASE_1.1 246): k_ai() (op_ai.c), the AI helper's transport.
@@ -672,6 +673,7 @@ bool attach_shared_memory(void);
 void unbind_sysseg(void);
 bool start_sd(void);
 void release_pipe_fds(void); /* 14 Nov 26 Windows port - from Linux e99979d6 (S.241): a detached child gives back a pipe on fds 0-2 */
+void phantom_leave_console(void); /* 11 Dec 26 Windows port - RELEASE_1.1 469 (WIN32VT.C): a phantom leaves its parent's terminal and console */
 bool stop_sd(void);
 bool stop_sd_ex(bool kill_survivors); /* 9 Nov 26 S.177: TRUE for sd -stop / -restart - SIGKILL the SD processes still running after the wait */
 

@@ -1,3 +1,16 @@
+After WC2.0-1 - in progress
+---------------------------
+Changes since WC2.0-1.
+
+11 Dec 26  A PHANTOM NO LONGER HOLDS THE WINDOW IT WAS STARTED FROM.
+
+             What        - A phantom started by typing PHANTOM in an SD window stayed attached to that window, and so did
+                           every program it ran with OS.EXECUTE.  Such a program (PowerShell, cmd) could freeze the window
+                           and take minutes to return, or never return, and closing the window ended the phantom.  A
+                           phantom now leaves the window as it starts, and so do the phantoms it starts; its output goes
+                           to its COMO file, as before.
+             Does NOT    - Change OS.EXECUTE in an ordinary session.
+
 WC2.0-1 - released 6 December 2026
 ----------------------------------
 Changes since WC2.0-0.

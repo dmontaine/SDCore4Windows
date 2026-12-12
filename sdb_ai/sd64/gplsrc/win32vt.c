@@ -45,6 +45,42 @@
 #include <shellapi.h> /* 21 Nov 26: SHELLEXECUTEINFOW, for own_window()'s SDSYS step (RELEASE_1.1 374) */
 #include <string.h>
 #include <wchar.h>
+#include <fcntl.h>  /* 11 Dec 26: open(), for phantom_leave_console() (RELEASE_1.1 469) */
+#include <unistd.h> /* 11 Dec 26: isatty(), dup2(), close() */
+
+/* ======================================================================
+   phantom_leave_console()  -  a phantom has no console of its parent's
+
+   11 Dec 26 Windows port - RELEASE_1.1 469 (a user's report on WC2.0-1, Google group 7-8 Dec; measured here the same
+   day: a phantom typed in an SD window had that window's console host, 12084, as the session did).  op_phantom()'s
+   child calls this after daemon(1, 1) and release_pipe_fds(), before it execs the phantom.  daemon() keeps fds 0-2 and
+   release_pipe_fds() gives back only a pipe, so a phantom typed at a terminal kept the session's window - its fds and,
+   on Windows, the console itself, which every process it starts inherits.  OS.EXECUTE's PowerShell then sat on the
+   session's window: the session froze from the PHANTOM command on, the command returned minutes late or never, and
+   closing the window ended the phantom with it.  A phantom's output goes to its COMO file; it needs no window.
+
+   Each of 0-2 that is a terminal is reopened on /dev/null (read for 0, write for 1 and 2), as release_pipe_fds() does
+   for a pipe; a file or socket is kept.  Then FreeConsole(): the process leaves the console, so the phantom and what
+   it starts have none of the session's (the MSYS2 runtime gives a native program started from a process with no
+   console an invisible one of its own).  OS DEVIATION: Linux's phantom keeps its tty, where no shell command takes the
+   session's input; Windows shares the console itself.  Fails quietly: a phantom with no console has nothing to leave. */
+
+void phantom_leave_console(void) {
+  int fd;
+
+  for (fd = 0; fd <= 2; fd++) {
+    if (!isatty(fd))
+      continue;
+    int null_fd = open("/dev/null", (fd == 0) ? O_RDONLY : O_WRONLY);
+    if (null_fd < 0)
+      continue;
+    if (null_fd != fd) {
+      dup2(null_fd, fd);
+      close(null_fd);
+    }
+  }
+  FreeConsole();
+}
 
 #ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
 /* Present since Windows 10 1511.  Defined here so an older SDK still builds;
