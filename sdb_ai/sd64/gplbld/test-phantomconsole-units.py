@@ -76,7 +76,6 @@ def checks(srcs):
     if calls:
         at = calls[0].start()
         ck("only for a phantom: the call is the body of if (is_phantom)",
-           re.search(r"if\s*\(\s*is_phantom\s*\)\s*$", s[:at].rstrip() + "\n", re.M) or
            re.search(r"if\s*\(\s*is_phantom\s*\)\s*\Z", s[:at].rstrip()))
         com = re.search(r"\bcomlin\s*\(\s*argc\s*,\s*argv\s*\)", s)
         ck("after comlin() (which sets is_phantom from -p)", com and com.start() < at, "comlin %s, call %s" % (com and com.start(), at))
