@@ -92,7 +92,7 @@
   },
   "sys.releases": {
    "chunks": 1,
-   "sha256": "b71c4d4f7bcb69212a7cd16ea89e689ccbfc949880324492ecae77d4b03cce01"
+   "sha256": "17a79619e7b8d87f5e7bdd84e31ef7b11ece48247103d46022df1ecefc7ad950"
   },
   "sys.syntax": {
    "chunks": 1,
@@ -150,7 +150,7 @@
    "words": 571
   },
   "index.json": {
-   "sha256": "6b613b1452013fc10205e31abe5556de76b15c165efb76274512e5f0631768ea"
+   "sha256": "c43b69fd3cffde29ae350980f65a9e02818c8083a923c276d5c96111a38b5d9a"
   },
   "reference/basic-functions.md": {
    "chunks": 267,
@@ -184,8 +184,8 @@
   },
   "reference/system.md": {
    "chunks": 107,
-   "sha256": "72ba94580ebc87ae8a8ee5594debd664fd2ab5d026fc7f67209fed711503d9ac",
-   "words": 3026
+   "sha256": "f0a0e9f2822e9a3f344db5522fa01e80cf143442282aadbfc0717fbac262e2e0",
+   "words": 3029
   },
   "reference/tcl-keywords.md": {
    "chunks": 214,

@@ -17,6 +17,8 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
+ * 11 Dec 26 Windows port - RELEASE_1.1 469: a phantom calls phantom_leave_console() (win32vt.c) right after comlin(): it leaves the
+ *           console of the window PHANTOM was typed in, so OS.EXECUTE's programs no longer sit on that window.
  * 05 Dec 26 Windows port - RELEASE_1.1 464: runin_door's comment says the child keeps SeChangeNotifyPrivilege (comment only).
  * 22 Nov 26 Windows port - sd --version is "SD Core for Windows Version <stamp>", and the start-up log line names the product too
  *           (owner: "Fix the --version for Core"; then, through Linux mail T1030: no "(sd)", no "64 Bit" - no 32-bit version exists).
@@ -224,6 +226,13 @@ int main(int argc, char *argv[]) {
     clean_stop();
     return status; /* TODO: add a custom return value for this failure. */
   }
+
+  /* 11 Dec 26 Windows port - RELEASE_1.1 469: a phantom leaves the console of the window PHANTOM was typed in, HERE, in the phantom
+     itself, before the shared segment is bound or anything uses the terminal (win32vt.c phantom_leave_console()).  Done in
+     op_phantom()'s child before the exec it did not hold: MEASURED, the MSYS2 runtime attaches the exec'd process to the console
+     again (a test program of the same shape, 11 Dec; the installed fix's phantom had the window's console host). */
+  if (is_phantom)
+    phantom_leave_console();
 
   /* 12 Nov 26 Windows port - RELEASE_1.1 245 (owner: "on windows we treat sd as though it was a windows app, it always opens it's own
      window which it controls").  An interactive console session - no command on the line, not a phantom, a scheduled job, the

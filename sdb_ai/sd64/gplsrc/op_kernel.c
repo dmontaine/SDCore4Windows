@@ -17,8 +17,8 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
- * 11 Dec 26 Windows port - RELEASE_1.1 469: op_phantom()'s child calls phantom_leave_console() (win32vt.c): a phantom typed at a
- *           terminal no longer keeps the session's window, which OS.EXECUTE's PowerShell then sat on.
+ * 11 Dec 26 Windows port - RELEASE_1.1 469: op_phantom()'s child says why it does not leave the console itself (the exec undoes
+ *           it); the phantom does, in sd.c (phantom_leave_console(), win32vt.c).
  * 03 Dec 26 Windows port - RELEASE_1.1 431: K_API_LISTEN (89), the running SD's API listener (sdwind reopens it).
  * 02 Dec 26 Windows port - RELEASE_1.1 424 (P2): K_RUNIN_DEBUG 'O' names the command (run or debug) and takes record ids for the file
  *           and the program; 'X' answers the child's exit code.
@@ -2296,7 +2296,8 @@ void op_phantom() {
     if (daemon(1, 1) != 0)
       log_message("phantom: daemon() failed; the phantom runs without detaching");
     release_pipe_fds(); /* 14 Nov 26 S.241: a session run through a pipe must not hand that pipe to its phantom */
-    phantom_leave_console(); /* 11 Dec 26 RELEASE_1.1 469: nor its window - a terminal on 0-2 and the console itself (win32vt.c) */
+    /* 11 Dec 26 RELEASE_1.1 469: NOT HERE - the phantom leaves the window's console itself, in sd.c after comlin().  Measured: a
+       FreeConsole() here is undone, because the MSYS2 runtime attaches the exec'd process to the console again. */
 
     /* 06 Oct 26 Windows port - RELEASE_1.1 119.  THIS BUILT "<sysdir>/bin/sd", WHICH
        HOLDS NO EXECUTABLE IN AN INSTALL (the Windows layout puts the programs in

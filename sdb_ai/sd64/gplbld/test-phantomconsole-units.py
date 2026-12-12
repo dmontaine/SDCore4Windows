@@ -12,10 +12,12 @@ back only a pipe, and the process stayed attached to the session's console.  OS.
 session's window: the session froze, the command returned minutes late or never.  The fix is phantom_leave_console()
 (win32vt.c): each of 0-2 that is a terminal is reopened on /dev/null, then FreeConsole().
 
-***WHAT THIS IS AND IS NOT.***  It reads gplsrc/win32vt.c, op_kernel.c and sd.h as text (comments removed): the function
-tests isatty on 0, 1 and 2 only, reopens on /dev/null, calls FreeConsole(), and op_phantom()'s daemon() is followed by a
-call of it before the exec.  It cannot say a phantom has no console: only a measurement after a cycle can (the
-phantom's console host against the session's; RELEASE_1.1 469's Verified cell names it).  --selftest mutates the source and requires each
+***WHAT THIS IS AND IS NOT.***  It reads gplsrc/win32vt.c, sd.c, op_kernel.c and sd.h as text (comments removed): the
+function tests isatty on 0, 1 and 2 only, reopens on /dev/null and calls FreeConsole(); sd.c calls it for a phantom only,
+after comlin() and before the shared segment is bound; and op_phantom() does NOT call it before its exec, where it was
+MEASURED not to hold (11 Dec: the MSYS2 runtime attaches the exec'd process to the console again; the first build of the
+fix did that and its phantom still had the window's console host).  It cannot say a phantom has no console: only a
+measurement after a cycle can (RELEASE_1.1 469's Verified cell names it).  --selftest mutates the source and requires each
 mutant to be caught.
 """
 
@@ -25,7 +27,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.abspath(os.path.join(HERE, os.pardir, "gplsrc"))
-FILES = ("win32vt.c", "op_kernel.c", "sd.h")
+FILES = ("win32vt.c", "sd.c", "op_kernel.c", "sd.h")
 
 
 def strip_comments(text):
@@ -68,17 +70,24 @@ def checks(srcs):
     ck("it leaves the console (FreeConsole), after the fds are re-pointed", free and free.start() > fds_end,
        "FreeConsole at %s, loop ends at %s" % (free and free.start(), fds_end))
 
+    s = re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', code["sd.c"])
+    calls = list(re.finditer(r"\bphantom_leave_console\s*\(\s*\)\s*;", s))
+    ck("sd.c calls phantom_leave_console() once", len(calls) == 1, "found %d" % len(calls))
+    if calls:
+        at = calls[0].start()
+        ck("only for a phantom: the call is the body of if (is_phantom)",
+           re.search(r"if\s*\(\s*is_phantom\s*\)\s*$", s[:at].rstrip() + "\n", re.M) or
+           re.search(r"if\s*\(\s*is_phantom\s*\)\s*\Z", s[:at].rstrip()))
+        com = re.search(r"\bcomlin\s*\(\s*argc\s*,\s*argv\s*\)", s)
+        ck("after comlin() (which sets is_phantom from -p)", com and com.start() < at, "comlin %s, call %s" % (com and com.start(), at))
+        # main()'s bind_sysseg is the first one after comlin(); an earlier one is a declaration or another function
+        bind = re.compile(r"\bbind_sysseg\s*\(").search(s, com.end()) if com else None
+        ck("before main()'s bind_sysseg() (nothing else has used the terminal)", bind and at < bind.start(),
+           "call %s, bind_sysseg %s" % (at, bind and bind.start()))
+
     c = re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', code["op_kernel.c"])
-    sites = list(re.finditer(r"\bdaemon\s*\(", c))
-    ck("op_kernel.c has one daemon() site (op_phantom)", len(sites) == 1, "found %d" % len(sites))
-    if sites:
-        rest = c[sites[0].end():]
-        ex = re.search(r"\bexec[lv]p?e?\s*\(", rest)
-        rel = re.search(r"\brelease_pipe_fds\s*\(\s*\)\s*;", rest)
-        leave = re.search(r"\bphantom_leave_console\s*\(\s*\)\s*;", rest)
-        ck("op_phantom's daemon() is followed by phantom_leave_console() before the exec",
-           ex and leave and leave.start() < ex.start(), "leave %s, exec %s" % (leave and leave.start(), ex and ex.start()))
-        ck("and after release_pipe_fds() (a pipe is given back first)", rel and leave and rel.start() < leave.start())
+    ck("op_phantom does NOT call it before its exec (measured not to hold: the runtime re-attaches the exec'd process)",
+       not re.search(r"\bphantom_leave_console\s*\(\s*\)\s*;", c))
     return out
 
 
@@ -93,7 +102,19 @@ def mutants(srcs):
         m[f] = srcs[f].replace(old, new, 1)
         res.append((name, m))
 
-    mut("the phantom's call is gone", "op_kernel.c", "    phantom_leave_console(); /* 11 Dec 26", "    /* 11 Dec 26")
+    mut("the phantom's call is gone", "sd.c", "  if (is_phantom)\n    phantom_leave_console();", "  if (is_phantom)\n    ;")
+    mut("every process leaves the console, not only a phantom", "sd.c", "  if (is_phantom)\n    phantom_leave_console();",
+        "  phantom_leave_console();")
+    mut("the call moved back before the exec", "op_kernel.c", "    release_pipe_fds(); /* ",
+        "    phantom_leave_console();\n    release_pipe_fds(); /* ")
+    call = "  if (is_phantom)\n    phantom_leave_console();\n"
+    anchor = "  if (sysseg->flags & SSF_SUSPEND) {"
+    if call in srcs["sd.c"] and anchor in srcs["sd.c"]:
+        m = dict(srcs)
+        m["sd.c"] = srcs["sd.c"].replace(call, "", 1).replace(anchor, call + anchor, 1)
+        res.append(("the call moved after bind_sysseg", m))
+    else:
+        res.append(("the call moved after bind_sysseg", None))
     mut("FreeConsole is gone", "win32vt.c", "  FreeConsole();\n}", "}")
     mut("a terminal is kept (test inverted)", "win32vt.c", "    if (!isatty(fd))\n      continue;", "    if (isatty(fd))\n      continue;")
     mut("the loop stops at fd 1", "win32vt.c", "  for (fd = 0; fd <= 2; fd++) {\n    if (!isatty", "  for (fd = 0; fd <= 1; fd++) {\n    if (!isatty")

@@ -52,18 +52,24 @@
    phantom_leave_console()  -  a phantom has no console of its parent's
 
    11 Dec 26 Windows port - RELEASE_1.1 469 (a user's report on WC2.0-1, Google group 7-8 Dec; measured here the same
-   day: a phantom typed in an SD window had that window's console host, 12084, as the session did).  op_phantom()'s
-   child calls this after daemon(1, 1) and release_pipe_fds(), before it execs the phantom.  daemon() keeps fds 0-2 and
-   release_pipe_fds() gives back only a pipe, so a phantom typed at a terminal kept the session's window - its fds and,
-   on Windows, the console itself, which every process it starts inherits.  OS.EXECUTE's PowerShell then sat on the
-   session's window: the session froze from the PHANTOM command on, the command returned minutes late or never, and
-   closing the window ended the phantom with it.  A phantom's output goes to its COMO file; it needs no window.
+   day: a phantom typed in an SD window had that window's console host, 12084, as the session did).  THE PHANTOM CALLS
+   THIS ITSELF, from sd.c right after comlin() (is_phantom), before the shared segment is bound or the terminal is used.
+   op_phantom()'s child keeps fds 0-2 (daemon(1, 1)) and release_pipe_fds() gives back only a pipe, so a phantom typed
+   at a terminal kept the session's window - its fds and, on Windows, the console itself, which every process it starts
+   inherits.  OS.EXECUTE's PowerShell then sat on the session's window: the session froze from the PHANTOM command on,
+   the command returned minutes late or never, and closing the window ended the phantom with it.  A phantom's output
+   goes to its COMO file; it needs no window.
+
+   NOT BEFORE THE EXEC, MEASURED 11 Dec: called in op_phantom()'s child before execle() (the first build of this fix),
+   FreeConsole() succeeded and the exec'd phantom was on the window's console again - the MSYS2 runtime (3.6.10)
+   attaches the new process.  A test program of the same shape (fork, daemon, execl, then OS.EXECUTE's fork + execv of
+   cmd.exe) gave: leaving before the exec, the phantom shared the session's console host; leaving in the exec'd process,
+   the phantom had none, and cmd.exe got a console of its own (not the session's) and no visible window.
 
    Each of 0-2 that is a terminal is reopened on /dev/null (read for 0, write for 1 and 2), as release_pipe_fds() does
-   for a pipe; a file or socket is kept.  Then FreeConsole(): the process leaves the console, so the phantom and what
-   it starts have none of the session's (the MSYS2 runtime gives a native program started from a process with no
-   console an invisible one of its own).  OS DEVIATION: Linux's phantom keeps its tty, where no shell command takes the
-   session's input; Windows shares the console itself.  Fails quietly: a phantom with no console has nothing to leave. */
+   for a pipe; a file or socket is kept.  Then FreeConsole().  OS DEVIATION: Linux's phantom keeps its tty, where no
+   shell command takes the session's input; Windows shares the console itself.  Fails quietly: a phantom with no
+   console has nothing to leave. */
 
 void phantom_leave_console(void) {
   int fd;
