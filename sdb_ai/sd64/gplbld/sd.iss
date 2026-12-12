@@ -27,9 +27,11 @@
   #define Stage "..\..\stage"
 #endif
 #ifndef AppVer
-  #define AppVer "WC2.0-1"
+  #define AppVer "WC2.0-2"
 #endif
 
+; 11 Dec 26 - AppVer WC2.0-1 -> WC2.0-2, a bug-fix release for Windows only (owner, 11 Dec: "we have to do a 2.0-2 release now
+; for windows only"; RELEASE_1.1 469, a phantom held its window).  AppId unchanged, so WC2.0-1 -> WC2.0-2 is an upgrade.
 ; 06 Dec 26 - AppVer WC2.0-0 -> WC2.0-1, the 2.0-1 release (owner, 6 Dec: "prepare 2.0-1").  The same places move with it
 ; as on 22 Nov; AppId is unchanged, so WC2.0-0 -> WC2.0-1 is a recognised upgrade.
 

@@ -17,6 +17,8 @@
  * Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  * 
  * START-HISTORY:
+ * rev WC2.0-2 11 Dec 26 Windows port - release string WC2.0-2, a Windows-only bug-fix release (owner, 11 Dec; RELEASE_1.1 469).
+ *            Segment numerics unchanged.
  * rev WC2.0-1 06 Dec 26 Windows port - release string WC2.0-1 (owner, 6 Dec: "prepare 2.0-1"; Linux LC2.0-1
  *            565915c9).  Segment numerics unchanged.
  * rev WC2.0-0 22 Nov 26 Windows port - release string WC2.0-0 (owner, 22 Nov: "WC2.0-0 for core, WS2.0-0 for
@@ -55,7 +57,7 @@
 #define MAJOR_REV      1
 #define MINOR_REV      0
 #define BUILD          2
-#define SD_REV_STAMP   "WC2.0-1"
+#define SD_REV_STAMP   "WC2.0-2"
 
 #define SD_COPYRIGHT_YEAR "2007"
 

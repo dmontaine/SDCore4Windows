@@ -60,7 +60,7 @@ VOC record `sdsys/newvoc/$release` (type X), the same in `newvoc` and `voc_templ
 
 ```
 X
-WC2.0-1
+WC2.0-2
 ```
 
 ### voc:entry:accounts
